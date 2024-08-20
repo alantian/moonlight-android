@@ -46,6 +46,19 @@
             android:key="checkbox_use_virtual_display"
             android:summary="@string/summary_checkbox_use_virtual_display"
             android:title="@string/title_checkbox_use_virtual_display" />
+
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_resolution_scale_factor"
+            android:dialogMessage=""
+            seekbar:min="20"
+            android:max="200"
+            seekbar:step="1"
+            seekbar:keyStep="0"
+            seekbar:divisor="1"
+            android:defaultValue="100"
+            android:summary="@string/summary_resolution_scale_factor"
+            android:text="%"
+            android:title="@string/title_resolution_scale_factor" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_audio_settings">
         <ListPreference
