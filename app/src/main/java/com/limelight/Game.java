@@ -533,6 +533,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setVirtualDisplayMode(vDisplayMode)
                 .setResolutionScaleFactor(prefConfig.resolutionScaleFactor)
                 .setApp(app)
+                .setEnableUltraLowLatency(prefConfig.enableUltraLowLatency)
                 .setBitrate(prefConfig.bitrate)
                 .setEnableSops(prefConfig.enableSops)
                 .enableLocalAudioPlayback(prefConfig.playHostAudio)
