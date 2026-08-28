@@ -32,6 +32,7 @@ import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.ui.CompositorHeartbeat;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
 import com.limelight.utils.PyroWaveLinkCalibrator;
@@ -196,6 +197,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean poorConnectionWarning;
     private String pyroWaveLossWarning;
     private TextView performanceOverlayView;
+
+    private CompositorHeartbeat compositorHeartbeat;
 
     // Vibeshine runtime bitrate + hardware metrics (feature-detected)
     private HostRuntimeControl hostRuntimeControl;
@@ -380,6 +383,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         notificationOverlayView = findViewById(R.id.notificationOverlay);
 
         performanceOverlayView = findViewById(R.id.performanceOverlay);
+
+        compositorHeartbeat = new CompositorHeartbeat(findViewById(R.id.tvCompositorHeartbeat));
 
         inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this);
 
@@ -1405,6 +1410,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         super.onDestroy();
         activeInstances--;
 
+        if (compositorHeartbeat != null) {
+            compositorHeartbeat.stop();
+        }
+
         if (steamControllerBle != null) {
             steamControllerBle.stop();
             steamControllerBle = null;
@@ -1568,7 +1577,21 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+
+        if (prefConfig.enableTvCompositorWorkaround && compositorHeartbeat != null) {
+            compositorHeartbeat.start();
+        }
+    }
+
+    @Override
     protected void onStop() {
+
+        if (compositorHeartbeat != null) {
+            compositorHeartbeat.stop();
+        }
+
         super.onStop();
 
         SpinnerDialog.closeDialogs(this);
