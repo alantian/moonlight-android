@@ -563,7 +563,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 getPreferredColorSpace(),
                 getPreferredColorRange() == MoonBridge.COLOR_RANGE_FULL,
                 (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0,
-                pyrowave, pyrowaveRecordFraming, getDisplayRefreshRate(), getPacerTraceDirectory());
+                pyrowave, pyrowaveRecordFraming, prefs.pyrowaveLateFrames, getDisplayRefreshRate(),
+                getPacerTraceDirectory());
         if (renderer != null) {
             LimeLog.info("Using Vulkan renderer");
             if (currentHdrMetadata != null) {
@@ -1516,7 +1517,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public int submitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                 int frameNumber, int frameType, char frameHostProcessingLatency,
                                 long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs,
-                                int[] missingRanges) {
+                                int[] missingRanges, int partialKind) {
         if (stopping) {
             // Don't bother if we're stopping
             return MoonBridge.DR_OK;
@@ -1622,7 +1623,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         if (pyrowave) {
             return submitPyrowaveFrame(decodeUnitData, decodeUnitLength, frameHostProcessingLatency,
-                    receiveTimeUs, enqueueTimeUs, presentationTimeUs, missingRanges);
+                    receiveTimeUs, enqueueTimeUs, presentationTimeUs, missingRanges, partialKind);
         }
 
         boolean csdSubmittedForThisFrame = false;
@@ -1920,7 +1921,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     private int submitPyrowaveFrame(byte[] decodeUnitData, int decodeUnitLength, char frameHostProcessingLatency,
                                     long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs,
-                                    int[] missingRanges) {
+                                    int[] missingRanges, int partialKind) {
         recordFrameReceived(frameHostProcessingLatency, receiveTimeUs, enqueueTimeUs);
         numFramesIn++;
 
@@ -1933,7 +1934,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // Decoding is queued on the GPU, so this is the CPU's share of it: parsing the frame
         // and recording the decode. Kept in nanoseconds, since frames take well under 1 ms.
         long startNs = System.nanoTime();
-        vulkan.submitPyrowaveFrame(decodeUnitData, decodeUnitLength, presentationTimeUs, missingRanges);
+        vulkan.submitPyrowaveFrame(decodeUnitData, decodeUnitLength, presentationTimeUs, enqueueTimeUs,
+                missingRanges, partialKind);
         pyrowaveDecodeNs += System.nanoTime() - startNs;
         long decodeMs = pyrowaveDecodeNs / 1_000_000L;
         pyrowaveDecodeNs -= decodeMs * 1_000_000L;
