@@ -52,6 +52,14 @@ public class UsbDriverService extends Service implements UsbDriverListener {
     }
 
     @Override
+    public void reportControllerMotion(int controllerId, byte motionType, float motionX, float motionY, float motionZ) {
+        // Call through to the client's listener
+        if (listener != null) {
+            listener.reportControllerMotion(controllerId, motionType, motionX, motionY, motionZ);
+        }
+    }
+
+    @Override
     public void deviceRemoved(AbstractController controller) {
         // Remove the the controller from our list (if not removed already)
         controllers.remove(controller);

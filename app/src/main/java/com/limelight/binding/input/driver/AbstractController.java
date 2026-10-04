@@ -1,5 +1,7 @@
 package com.limelight.binding.input.driver;
 
+import com.limelight.nvstream.jni.MoonBridge;
+
 public abstract class AbstractController {
 
     private final int deviceId;
@@ -12,6 +14,8 @@ public abstract class AbstractController {
     protected float leftTrigger, rightTrigger;
     protected float rightStickX, rightStickY;
     protected float leftStickX, leftStickY;
+    protected float gyroX, gyroY, gyroZ;
+    protected float accelX, accelY, accelZ;
     protected short capabilities;
     protected byte type;
 
@@ -51,6 +55,20 @@ public abstract class AbstractController {
     protected void reportInput() {
         listener.reportControllerState(deviceId, buttonFlags, leftStickX, leftStickY,
                 rightStickX, rightStickY, leftTrigger, rightTrigger);
+    }
+
+    // New method to report motion events
+    protected void reportMotion() {
+        listener.reportControllerMotion(deviceId, MoonBridge.LI_MOTION_TYPE_GYRO, gyroX, gyroY, gyroZ);
+        listener.reportControllerMotion(deviceId, MoonBridge.LI_MOTION_TYPE_ACCEL, accelX, accelY, accelZ);
+    }
+
+    protected void reportTouch(byte touchpadIndex, byte eventType, int pointerId, float x, float y, float pressure) {
+        listener.reportControllerTouch(deviceId, touchpadIndex, eventType, pointerId, x, y, pressure);
+    }
+
+    protected void reportBattery(byte batteryState, byte batteryPercentage) {
+        listener.reportControllerBattery(deviceId, batteryState, batteryPercentage);
     }
 
     public abstract boolean start();
