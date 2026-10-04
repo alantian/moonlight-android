@@ -1109,7 +1109,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             return;
         }
         if (steamControllerBle == null) {
-            steamControllerBle = new SteamControllerBleManager(this, controllerHandler, prefConfig.steamControllerMotion);
+            steamControllerBle = new SteamControllerBleManager(this, controllerHandler, prefConfig.steamControllerMotion,
+                    prefConfig.steamControllerSplitPads, SteamControllerBleManager.gripsModeFromPref(prefConfig.steamControllerGrips));
             steamControllerBle.start();
         }
     }
