@@ -118,6 +118,7 @@ public class SteamControllerBle extends AbstractController {
     private boolean announced;
     private volatile boolean stopped;
     private int reconnectAttempts;
+    private boolean everConnected;
     private boolean leftPadTouched, rightPadTouched;
     private short lastLowFreq = -1, lastHighFreq = -1;
 
@@ -150,6 +151,11 @@ public class SteamControllerBle extends AbstractController {
 
     public String getAddress() {
         return device.getAddress();
+    }
+
+    /** True while a GATT connection attempt or link exists. */
+    public boolean isLinkUp() {
+        return gatt != null;
     }
 
     // ----- lifecycle -----
@@ -213,6 +219,7 @@ public class SteamControllerBle extends AbstractController {
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 LimeLog.info("Steam Controller BLE: connected, negotiating");
                 reconnectAttempts = 0;
+                everConnected = true;
                 mtuRequested = true;
                 g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH);
                 if (!g.requestMtu(DESIRED_MTU)) {
@@ -388,6 +395,13 @@ public class SteamControllerBle extends AbstractController {
         if (g == gatt) {
             gatt = null;
         }
+        if (!stopped && !everConnected) {
+            // A bonded controller that is switched off or out of range: connectGatt() times out with
+            // status 133 after ~30 s. Do not loop on it; the manager restarts us when the system sees
+            // it connect (ACL_CONNECTED).
+            LimeLog.info("Steam Controller BLE: " + device.getAddress() + " not reachable; waiting for it to connect");
+            return;
+        }
         if (!stopped && reconnectAttempts++ < MAX_RECONNECT_ATTEMPTS) {
             LimeLog.info("Steam Controller BLE: reconnecting in " + RECONNECT_DELAY_MS + " ms (attempt " + reconnectAttempts + ")");
             handler.postDelayed(() -> {
@@ -539,13 +553,11 @@ public class SteamControllerBle extends AbstractController {
         // Triggers: 0..32767 (SDL maps value*2-32768 onto the full axis)
         leftTrigger = clamp01(s16(p, 5) / 32767f);
         rightTrigger = clamp01(s16(p, 7) / 32767f);
-        // Sticks: signed. The controller reports Y up-positive while ControllerHandler expects the
-        // Android/Linux down-positive convention (it negates on the way out), so flip Y here.
-        // Confirmed on hardware: without the flip both sticks were vertically inverted.
+        // Sticks: signed, up is positive (same convention as the XInput drivers here)
         leftStickX = s16(p, 9) / 32767f;
-        leftStickY = -s16(p, 11) / 32767f;
+        leftStickY = s16(p, 11) / 32767f;
         rightStickX = s16(p, 13) / 32767f;
-        rightStickY = -s16(p, 15) / 32767f;
+        rightStickY = s16(p, 15) / 32767f;
         reportInput();
 
         // Touchpads: normalised 0..1 with (0,0) top-left, as SDL does; pressure 0..1
