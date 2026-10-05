@@ -50,6 +50,7 @@ public class PreferenceConfiguration {
     private static final String STEAM_CONTROLLER_MOTION_PREF_STRING = "checkbox_steam_controller_motion";
     private static final String STEAM_CONTROLLER_SPLIT_PADS_PREF_STRING = "checkbox_steam_controller_split_pads";
     private static final String STEAM_CONTROLLER_GRIPS_PREF_STRING = "steam_controller_grips";
+    private static final String STEAM_CONTROLLER_RUMBLE_HOLD_PREF_STRING = "steam_controller_rumble_hold";
     private static final String VIDEO_FORMAT_PREF_STRING = "video_format";
     private static final String ONSCREEN_CONTROLLER_PREF_STRING = "checkbox_show_onscreen_controls";
     private static final String ONLY_L3_R3_PREF_STRING = "checkbox_only_show_L3R3";
@@ -150,6 +151,7 @@ public class PreferenceConfiguration {
     public boolean steamControllerMotion;   // forward its gyro/accel to the host
     public boolean steamControllerSplitPads; // both pads as halves of one DualShock-style touchpad
     public String steamControllerGrips;      // paddles | ds4 | off
+    public String steamControllerRumbleHold; // milliseconds, "0" = until the host says stop
     public boolean onscreenController;
     public boolean onlyL3R3;
     public boolean showGuideButton;
@@ -632,6 +634,7 @@ public class PreferenceConfiguration {
         config.steamControllerMotion = prefs.getBoolean(STEAM_CONTROLLER_MOTION_PREF_STRING, true);
         config.steamControllerSplitPads = prefs.getBoolean(STEAM_CONTROLLER_SPLIT_PADS_PREF_STRING, true);
         config.steamControllerGrips = prefs.getString(STEAM_CONTROLLER_GRIPS_PREF_STRING, "paddles");
+        config.steamControllerRumbleHold = prefs.getString(STEAM_CONTROLLER_RUMBLE_HOLD_PREF_STRING, "500");
         config.onscreenController = prefs.getBoolean(ONSCREEN_CONTROLLER_PREF_STRING, ONSCREEN_CONTROLLER_DEFAULT);
         config.onlyL3R3 = prefs.getBoolean(ONLY_L3_R3_PREF_STRING, ONLY_L3_R3_DEFAULT);
         config.showGuideButton = prefs.getBoolean(SHOW_GUIDE_BUTTON_PREF_STRING, SHOW_GUIDE_BUTTON_DEFAULT);

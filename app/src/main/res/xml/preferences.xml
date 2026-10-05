@@ -124,6 +124,14 @@
             android:key="steam_controller_grips"
             android:summary="@string/summary_steam_controller_grips"
             android:title="@string/title_steam_controller_grips" />
+        <ListPreference
+            android:defaultValue="500"
+            android:dependency="checkbox_steam_controller_ble"
+            android:entries="@array/steam_controller_rumble_hold_names"
+            android:entryValues="@array/steam_controller_rumble_hold_values"
+            android:key="steam_controller_rumble_hold"
+            android:summary="@string/summary_steam_controller_rumble_hold"
+            android:title="@string/title_steam_controller_rumble_hold" />
         <CheckBoxPreference
             android:key="checkbox_mouse_emulation"
             android:title="@string/title_checkbox_mouse_emulation"
