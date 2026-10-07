@@ -133,6 +133,12 @@
             android:summary="@string/summary_steam_controller_rumble_hold"
             android:title="@string/title_steam_controller_rumble_hold" />
         <CheckBoxPreference
+            android:defaultValue="true"
+            android:dependency="checkbox_steam_controller_ble"
+            android:key="checkbox_steam_controller_stick_rim"
+            android:summary="@string/summary_checkbox_steam_controller_stick_rim"
+            android:title="@string/title_checkbox_steam_controller_stick_rim" />
+        <CheckBoxPreference
             android:key="checkbox_mouse_emulation"
             android:title="@string/title_checkbox_mouse_emulation"
             android:summary="@string/summary_checkbox_mouse_emulation"
