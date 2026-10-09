@@ -51,6 +51,7 @@ public class PreferenceConfiguration {
     private static final String STEAM_CONTROLLER_SPLIT_PADS_PREF_STRING = "checkbox_steam_controller_split_pads";
     private static final String STEAM_CONTROLLER_GRIPS_PREF_STRING = "steam_controller_grips";
     private static final String STEAM_CONTROLLER_RUMBLE_HOLD_PREF_STRING = "steam_controller_rumble_hold";
+    private static final String STEAM_CONTROLLER_RUMBLE_METHOD_PREF_STRING = "steam_controller_rumble_method";
     private static final String STEAM_CONTROLLER_STICK_RIM_PREF_STRING = "checkbox_steam_controller_stick_stretch";
     private static final String VIDEO_FORMAT_PREF_STRING = "video_format";
     private static final String ONSCREEN_CONTROLLER_PREF_STRING = "checkbox_show_onscreen_controls";
@@ -153,6 +154,7 @@ public class PreferenceConfiguration {
     public boolean steamControllerSplitPads; // both pads as halves of one DualShock-style touchpad
     public String steamControllerGrips;      // paddles | ds4 | off
     public String steamControllerRumbleHold; // milliseconds, "0" = until the host says stop
+    public String steamControllerRumbleMethod; // "rumble" (firmware rumble command) or "pulse" (pulse trains)
     public boolean steamControllerStickRim;  // rescale the BLE sticks so a full push reaches the rim
     public boolean onscreenController;
     public boolean onlyL3R3;
@@ -637,6 +639,7 @@ public class PreferenceConfiguration {
         config.steamControllerSplitPads = prefs.getBoolean(STEAM_CONTROLLER_SPLIT_PADS_PREF_STRING, true);
         config.steamControllerGrips = prefs.getString(STEAM_CONTROLLER_GRIPS_PREF_STRING, "paddles");
         config.steamControllerRumbleHold = prefs.getString(STEAM_CONTROLLER_RUMBLE_HOLD_PREF_STRING, "500");
+        config.steamControllerRumbleMethod = prefs.getString(STEAM_CONTROLLER_RUMBLE_METHOD_PREF_STRING, "rumble");
         config.steamControllerStickRim = prefs.getBoolean(STEAM_CONTROLLER_STICK_RIM_PREF_STRING, false);
         config.onscreenController = prefs.getBoolean(ONSCREEN_CONTROLLER_PREF_STRING, ONSCREEN_CONTROLLER_DEFAULT);
         config.onlyL3R3 = prefs.getBoolean(ONLY_L3_R3_PREF_STRING, ONLY_L3_R3_DEFAULT);
