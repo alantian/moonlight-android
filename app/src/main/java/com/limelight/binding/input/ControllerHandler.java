@@ -2286,6 +2286,22 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         // Report rate is restricted to <= 200 Hz without the HIGH_SAMPLING_RATE_SENSORS permission
         reportRateHz = (short) Math.min(200, reportRateHz);
 
+        // Driver-fed controllers (USB/BLE drivers) bring their own IMU; just remember what the
+        // host enabled so reportControllerMotion() only forwards requested sensors.
+        for (int i = 0; i < usbDeviceContexts.size(); i++) {
+            UsbDeviceContext deviceContext = usbDeviceContexts.valueAt(i);
+            if (deviceContext.controllerNumber == controllerNumber) {
+                switch (motionType) {
+                    case MoonBridge.LI_MOTION_TYPE_ACCEL:
+                        deviceContext.accelReportRateHz = reportRateHz;
+                        break;
+                    case MoonBridge.LI_MOTION_TYPE_GYRO:
+                        deviceContext.gyroReportRateHz = reportRateHz;
+                        break;
+                }
+            }
+        }
+
         for (int i = 0; i < inputDeviceContexts.size(); i++) {
             InputDeviceContext deviceContext = inputDeviceContexts.valueAt(i);
 
@@ -2859,6 +2875,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                                       float leftStickX, float leftStickY,
                                       float rightStickX, float rightStickY,
                                       float leftTrigger, float rightTrigger) {
+        if (stopped) {
+            return;
+        }
         GenericControllerContext context = usbDeviceContexts.get(controllerId);
         if (context == null) {
             return;
@@ -2895,8 +2914,18 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     @Override
     public void reportControllerMotion(int controllerId, byte motionType, float motionX, float motionY, float motionZ) {
-        GenericControllerContext context = usbDeviceContexts.get(controllerId);
+        if (stopped) {
+            return;
+        }
+        UsbDeviceContext context = usbDeviceContexts.get(controllerId);
         if (context == null) {
+            return;
+        }
+        // Driver-fed controllers sample at their native rate (the Steam Controller's IMU
+        // at 250 Hz). Only forward what the host enabled; rate 0 means it never asked.
+        short reportRateHz = motionType == MoonBridge.LI_MOTION_TYPE_GYRO
+                ? context.gyroReportRateHz : context.accelReportRateHz;
+        if (reportRateHz == 0) {
             return;
         }
 
@@ -2906,6 +2935,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     @Override
     public void reportControllerTouch(int controllerId, byte touchpadIndex, byte eventType, int pointerId,
                                       float x, float y, float pressure) {
+        if (stopped) {
+            return;
+        }
         GenericControllerContext context = usbDeviceContexts.get(controllerId);
         if (context == null) {
             return;
@@ -2916,6 +2948,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     @Override
     public void reportControllerBattery(int controllerId, byte batteryState, byte batteryPercentage) {
+        if (stopped) {
+            return;
+        }
         GenericControllerContext context = usbDeviceContexts.get(controllerId);
         if (context == null) {
             return;
@@ -3367,6 +3402,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     class UsbDeviceContext extends GenericControllerContext {
         public AbstractController device;
+        public short gyroReportRateHz;
+        public short accelReportRateHz;
 
         @Override
         public void destroy() {
