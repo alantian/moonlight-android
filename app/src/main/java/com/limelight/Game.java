@@ -1190,6 +1190,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             return;
         }
         if (!SteamControllerBleManager.hasPermission(this)) {
+            // Asking on every stream start after a denial just produces a toast each time
+            // (Android stops showing the dialog after two denials). Remember the denial;
+            // granting the permission in system settings clears it (hasPermission is true then).
+            SharedPreferences blePrefs = getSharedPreferences("SteamControllerBle", MODE_PRIVATE);
+            if (blePrefs.getBoolean("permission_denied", false)) {
+                return;
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 requestPermissions(new String[]{SteamControllerBleManager.requiredPermission()}, REQUEST_STEAM_CONTROLLER_BLUETOOTH);
             }
@@ -1216,6 +1223,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 startSteamControllerDriver();
             } else {
+                getSharedPreferences("SteamControllerBle", MODE_PRIVATE).edit().putBoolean("permission_denied", true).apply();
                 Toast.makeText(this, R.string.toast_steam_controller_permission, Toast.LENGTH_LONG).show();
             }
         }
