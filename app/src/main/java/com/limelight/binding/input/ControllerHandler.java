@@ -114,6 +114,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     // Written from the Bluetooth binder thread, the main thread and the connection
     // callback thread; SparseArray's lazy compaction is not safe across them.
     private final ConcurrentHashMap<Integer, UsbDeviceContext> usbDeviceContexts = new ConcurrentHashMap<>();
+    // Driver-fed IMUs (the Steam Controller) report at this rate; a request at or above it
+    // passes every sample through. Lower rates are decimated with credits that a BLE
+    // notification burst (one connection interval's worth) may spend at once.
+    private static final int NATIVE_MOTION_RATE_HZ = 250;
+    private static final long MOTION_BURST_WINDOW_NS = 16_000_000L;
 
     private final NvConnection conn;
     private final Activity activityContext;
@@ -2939,22 +2944,26 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             if (reportRateHz == 0) {
                 return;
             }
-            // Decimate to the requested rate: the IMU reports at 250 Hz, the host asks for what
-            // its virtual pad consumes (the Steam profile asks for the native rate). Deadlines
-            // advance from the previous slot so jitter does not slow the average rate, with a
-            // quarter-period tolerance for samples that arrive slightly early.
-            long now = System.nanoTime();
-            boolean gyro = motionType == MoonBridge.LI_MOTION_TYPE_GYRO;
-            long periodNs = 1_000_000_000L / reportRateHz;
-            long due = gyro ? context.nextGyroReportNs : context.nextAccelReportNs;
-            if (now + periodNs / 4 < due) {
-                return;
-            }
-            long next = (due == 0 || now - due > periodNs) ? now + periodNs : due + periodNs;
-            if (gyro) {
-                context.nextGyroReportNs = next;
-            } else {
-                context.nextAccelReportNs = next;
+            // The host asks for what its virtual pad consumes (the Steam profile asks for the
+            // native rate, which passes everything through). Lower rates are decimated with a
+            // credit scheme: BLE delivers notifications in bursts once per connection
+            // interval, so a per-sample deadline admitted one sample per burst and starved
+            // the stream. Credits accrue over a burst window and a burst may spend them; the
+            // long-run average still converges to the requested rate.
+            if (reportRateHz < NATIVE_MOTION_RATE_HZ) {
+                long now = System.nanoTime();
+                boolean gyro = motionType == MoonBridge.LI_MOTION_TYPE_GYRO;
+                long periodNs = 1_000_000_000L / reportRateHz;
+                long due = gyro ? context.nextGyroReportNs : context.nextAccelReportNs;
+                if (due != 0 && now < due - MOTION_BURST_WINDOW_NS) {
+                    return;
+                }
+                long next = Math.max(due, now - MOTION_BURST_WINDOW_NS) + periodNs;
+                if (gyro) {
+                    context.nextGyroReportNs = next;
+                } else {
+                    context.nextAccelReportNs = next;
+                }
             }
         }
 

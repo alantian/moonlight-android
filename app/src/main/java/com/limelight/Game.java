@@ -2535,7 +2535,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         });
 
         if (prefConfig.steamControllerBle) {
-            startSteamControllerDriver();
+            // connectionStarted runs on the connection's callback thread; the driver field
+            // is read on the main thread in onDestroy. Start it there, and not at all once
+            // the activity is going away, or a link could outlive the stream unrestored.
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    startSteamControllerDriver();
+                }
+            });
         }
 
         // Report this shortcut being used (off the main thread to prevent ANRs)
