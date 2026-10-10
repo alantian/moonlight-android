@@ -2285,19 +2285,23 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         // Driver-fed controllers (USB/BLE drivers) bring their own IMU; just remember what the
         // host enabled so reportControllerMotion() only forwards requested sensors.
         // The Steam Controller's IMU reports at 250 Hz and the host asks for that rate.
-        short driverRateHz = (short) Math.min(250, reportRateHz);
+        // The wire rate is uint16_t, even though JNI represents it as a Java short.
+        short driverRateHz = (short) Math.min(250, reportRateHz & 0xFFFF);
         for (UsbDeviceContext deviceContext : usbDeviceContexts.values()) {
             if (deviceContext.controllerNumber == controllerNumber) {
-                switch (motionType) {
-                    case MoonBridge.LI_MOTION_TYPE_ACCEL:
-                        deviceContext.accelReportRateHz = driverRateHz;
-                        break;
-                    case MoonBridge.LI_MOTION_TYPE_GYRO:
-                        deviceContext.gyroReportRateHz = driverRateHz;
-                        break;
+                synchronized (deviceContext) {
+                    // Publish the rate and deadline together to the driver's binder thread.
+                    switch (motionType) {
+                        case MoonBridge.LI_MOTION_TYPE_ACCEL:
+                            deviceContext.accelReportRateHz = driverRateHz;
+                            deviceContext.nextAccelReportNs = 0;
+                            break;
+                        case MoonBridge.LI_MOTION_TYPE_GYRO:
+                            deviceContext.gyroReportRateHz = driverRateHz;
+                            deviceContext.nextGyroReportNs = 0;
+                            break;
+                    }
                 }
-                deviceContext.nextGyroReportNs = 0;
-                deviceContext.nextAccelReportNs = 0;
             }
         }
 
@@ -2927,29 +2931,31 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         if (context == null) {
             return;
         }
-        // Driver-fed controllers sample at their native rate (the Steam Controller's IMU
-        // at 250 Hz). Only forward what the host enabled; rate 0 means it never asked.
-        short reportRateHz = motionType == MoonBridge.LI_MOTION_TYPE_GYRO
-                ? context.gyroReportRateHz : context.accelReportRateHz;
-        if (reportRateHz == 0) {
-            return;
-        }
-        // Decimate to the requested rate: the IMU reports at 250 Hz, the host asks for what
-        // its virtual pad consumes (the Steam profile asks for the native rate). Deadlines
-        // advance from the previous slot so jitter does not slow the average rate, with a
-        // quarter-period tolerance for samples that arrive slightly early.
-        long now = System.nanoTime();
-        boolean gyro = motionType == MoonBridge.LI_MOTION_TYPE_GYRO;
-        long periodNs = 1_000_000_000L / reportRateHz;
-        long due = gyro ? context.nextGyroReportNs : context.nextAccelReportNs;
-        if (now + periodNs / 4 < due) {
-            return;
-        }
-        long next = (due == 0 || now - due > periodNs) ? now + periodNs : due + periodNs;
-        if (gyro) {
-            context.nextGyroReportNs = next;
-        } else {
-            context.nextAccelReportNs = next;
+        synchronized (context) {
+            // Driver-fed controllers sample at their native rate (the Steam Controller's IMU
+            // at 250 Hz). Only forward what the host enabled; rate 0 means it never asked.
+            short reportRateHz = motionType == MoonBridge.LI_MOTION_TYPE_GYRO
+                    ? context.gyroReportRateHz : context.accelReportRateHz;
+            if (reportRateHz == 0) {
+                return;
+            }
+            // Decimate to the requested rate: the IMU reports at 250 Hz, the host asks for what
+            // its virtual pad consumes (the Steam profile asks for the native rate). Deadlines
+            // advance from the previous slot so jitter does not slow the average rate, with a
+            // quarter-period tolerance for samples that arrive slightly early.
+            long now = System.nanoTime();
+            boolean gyro = motionType == MoonBridge.LI_MOTION_TYPE_GYRO;
+            long periodNs = 1_000_000_000L / reportRateHz;
+            long due = gyro ? context.nextGyroReportNs : context.nextAccelReportNs;
+            if (now + periodNs / 4 < due) {
+                return;
+            }
+            long next = (due == 0 || now - due > periodNs) ? now + periodNs : due + periodNs;
+            if (gyro) {
+                context.nextGyroReportNs = next;
+            } else {
+                context.nextAccelReportNs = next;
+            }
         }
 
         conn.sendControllerMotionEvent((byte)context.controllerNumber, motionType, motionX, motionY, motionZ);
@@ -3425,9 +3431,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     class UsbDeviceContext extends GenericControllerContext {
         public AbstractController device;
-        public short gyroReportRateHz;
-        public short accelReportRateHz;
-        // Driver-fed motion is decimated to the requested rate (System.nanoTime deadlines).
+        public volatile short gyroReportRateHz;
+        public volatile short accelReportRateHz;
+        // Driver-fed deadlines are guarded by this context.
         public long nextGyroReportNs, nextAccelReportNs;
 
         @Override
