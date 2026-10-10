@@ -373,7 +373,9 @@ void BridgeClRumbleTriggers(unsigned short controllerNumber, unsigned short left
 void BridgeClSetMotionEventState(uint16_t controllerNumber, uint8_t motionType, uint16_t reportRateHz) {
     JNIEnv* env = GetThreadEnv();
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetMotionEventStateMethod, controllerNumber, motionType, reportRateHz);
+    // Varargs to a Java short: pass real shorts so CheckJNI accepts values >= 0x8000.
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetMotionEventStateMethod,
+                                 (short)controllerNumber, motionType, (short)reportRateHz);
     if ((*env)->ExceptionCheck(env)) {
         // We will crash here
         (*JVM)->DetachCurrentThread(JVM);
@@ -403,7 +405,7 @@ void BridgeClSteamHaptic(uint16_t controllerNumber, uint8_t length, const uint8_
         return;
     }
     (*env)->SetByteArrayRegion(env, array, 0, length, (const jbyte*)report);
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSteamHapticMethod, controllerNumber, array);
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSteamHapticMethod, (short)controllerNumber, array);
     (*env)->DeleteLocalRef(env, array);
     if ((*env)->ExceptionCheck(env)) {
         // We will crash here
