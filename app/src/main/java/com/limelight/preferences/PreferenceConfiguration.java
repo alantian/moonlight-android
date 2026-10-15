@@ -52,6 +52,8 @@ public class PreferenceConfiguration {
     private static final String STEAM_CONTROLLER_GRIPS_PREF_STRING = "steam_controller_grips";
     private static final String STEAM_CONTROLLER_RUMBLE_HOLD_PREF_STRING = "steam_controller_rumble_hold";
     private static final String STEAM_CONTROLLER_RUMBLE_METHOD_PREF_STRING = "steam_controller_rumble_method";
+    private static final String STEAM_CONTROLLER_HAPTIC_PATH_PREF_STRING = "steam_controller_haptic_path";
+    private static final String STEAM_CONTROLLER_HAPTIC_GAIN_PREF_STRING = "steam_controller_haptic_gain";
     private static final String STEAM_CONTROLLER_STICK_RIM_PREF_STRING = "checkbox_steam_controller_stick_stretch";
     private static final String VIDEO_FORMAT_PREF_STRING = "video_format";
     private static final String ONSCREEN_CONTROLLER_PREF_STRING = "checkbox_show_onscreen_controls";
@@ -155,6 +157,8 @@ public class PreferenceConfiguration {
     public String steamControllerGrips;      // paddles | ds4 | off
     public String steamControllerRumbleHold; // milliseconds, "0" = until the host says stop
     public String steamControllerRumbleMethod; // "rumble" (firmware rumble command) or "pulse" (pulse trains)
+    public String steamControllerHapticPath;   // "output" (reports without their id) or "with_id" (diagnostic)
+    public String steamControllerHapticGain;   // "host" (as sent), "usb" (wired unit's values) or "plus6" (diagnostic)
     public boolean steamControllerStickRim;  // rescale the BLE sticks so a full push reaches the rim
     public boolean onscreenController;
     public boolean onlyL3R3;
@@ -640,6 +644,8 @@ public class PreferenceConfiguration {
         config.steamControllerGrips = prefs.getString(STEAM_CONTROLLER_GRIPS_PREF_STRING, "paddles");
         config.steamControllerRumbleHold = prefs.getString(STEAM_CONTROLLER_RUMBLE_HOLD_PREF_STRING, "500");
         config.steamControllerRumbleMethod = prefs.getString(STEAM_CONTROLLER_RUMBLE_METHOD_PREF_STRING, "rumble");
+        config.steamControllerHapticPath = prefs.getString(STEAM_CONTROLLER_HAPTIC_PATH_PREF_STRING, "output");
+        config.steamControllerHapticGain = prefs.getString(STEAM_CONTROLLER_HAPTIC_GAIN_PREF_STRING, "host");
         config.steamControllerStickRim = prefs.getBoolean(STEAM_CONTROLLER_STICK_RIM_PREF_STRING, false);
         config.onscreenController = prefs.getBoolean(ONSCREEN_CONTROLLER_PREF_STRING, ONSCREEN_CONTROLLER_DEFAULT);
         config.onlyL3R3 = prefs.getBoolean(ONLY_L3_R3_PREF_STRING, ONLY_L3_R3_DEFAULT);
