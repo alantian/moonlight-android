@@ -488,16 +488,37 @@ bool VulkanRenderer::init(ANativeWindow* output) {
         return false;
     }
 
+    // Work for the GPU between PyroWave decodes, so it keeps its clock up (GpuKeepBusy). Off
+    // unless switched on with adb shell setprop debug.moonlight.gpu_keep_busy 1; each piece of
+    // it takes about adb shell setprop debug.moonlight.gpu_keep_busy_chunk_us 500, with
+    // adb shell setprop debug.moonlight.gpu_keep_busy_groups 4 workgroups.
+    if (config_.pyrowave) {
+        char value[PROP_VALUE_MAX] = {};
+        if (__system_property_get("debug.moonlight.gpu_keep_busy", value) > 0 && atoi(value) != 0) {
+            int64_t chunkNs = 500'000;
+            if (__system_property_get("debug.moonlight.gpu_keep_busy_chunk_us", value) > 0 && atoi(value) > 0) {
+                chunkNs = static_cast<int64_t>(std::clamp(atoi(value), 100, 5000)) * 1000;
+            }
+            uint32_t groups = 4;
+            if (__system_property_get("debug.moonlight.gpu_keep_busy_groups", value) > 0 && atoi(value) > 0) {
+                groups = static_cast<uint32_t>(std::clamp(atoi(value), 1, 1024));
+            }
+            keepBusyGroups_ = keepBusy_.start(vk_, instance_, physicalDevice_, queueFamily_, nullptr, chunkNs,
+                                           groups) ? groups : 0;
+        }
+    }
+
     presentAhead_ = hasDisplayTimingExt_ && pacer_.mode() == PacingMode::HostTimed;
     pacer_.setPresentAhead(presentAhead_);
     pacer_.setPresentGuardNs(presentScheduler_.guardNs());
 
     char configuration[256];
     snprintf(configuration, sizeof(configuration),
-             "mode=%d,jitterBuffer=%d,presentAhead=%d,streamFps=%d,width=%d,height=%d,periodNs=%lld,refreshHz=%.3f,tenBit=%d,dither=%d",
+             "mode=%d,jitterBuffer=%d,presentAhead=%d,streamFps=%d,width=%d,height=%d,periodNs=%lld,refreshHz=%.3f,tenBit=%d,dither=%d,"
+             "gpuKeepBusy=%u",
              config_.framePacing, config_.jitterBuffer, presentAhead_ ? 1 : 0, config_.streamFps, config_.streamWidth, config_.streamHeight,
              static_cast<long long>(pacer_.vsyncPeriodNs()), config_.displayRefreshHz, config_.tenBit ? 1 : 0,
-             config_.ditherMode);
+             config_.ditherMode, keepBusyGroups_);
     trace_.start(config_.traceDirectory, configuration);
 
     wakeFd_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
@@ -827,6 +848,8 @@ void VulkanRenderer::stop() {
         return;
     }
     stopped_ = true;
+
+    keepBusy_.stop();
 
     if (renderThread_.joinable()) {
         quit_ = true;

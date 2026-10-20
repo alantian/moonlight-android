@@ -99,7 +99,13 @@
 #define VK_OPTIONAL_DEVICE_FUNCTIONS(X) \
     X(vkSetHdrMetadataEXT) \
     X(vkGetPastPresentationTimingGOOGLE) \
-    X(vkWaitSemaphores)
+    X(vkWaitSemaphores) \
+    X(vkCreateBuffer) \
+    X(vkDestroyBuffer) \
+    X(vkGetBufferMemoryRequirements) \
+    X(vkBindBufferMemory) \
+    X(vkCreateComputePipelines) \
+    X(vkCmdDispatch)
 
 #define VK_DECLARE_FUNCTION(name) PFN_##name name = nullptr;
 
