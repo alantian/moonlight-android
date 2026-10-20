@@ -578,7 +578,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0,
                 pyrowave, pyrowaveCenterChroma, prefs.pyrowaveLateFrames, prefs.pyrowaveHoldLastFrame,
                 getDisplayRefreshRate(),
-                getPacerTraceDirectory());
+                getPacerTraceDirectory(), prefs.pyrowaveGpuBoost);
         if (renderer != null) {
             LimeLog.info("Using Vulkan renderer");
             if (currentHdrMetadata != null) {

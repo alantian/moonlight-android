@@ -74,19 +74,21 @@ public class VulkanRendererBridge {
      *                              100 ms instead of decoding frames that lost packets
      * @param traceDirectory where frame pacing traces are written when switched on with
      *                       {@code adb shell setprop debug.moonlight.pacer_trace 1}, or null
+     * @param pyrowaveGpuBoost for PyroWave, keep the GPU busy between decodes so its clock stays up
      */
     public static VulkanRendererBridge create(Surface output, int streamWidth, int streamHeight, int streamFps,
                                               int framePacing, int jitterBuffer, int ditherMode, int colorspace,
                                               boolean fullRange, boolean tenBit, boolean pyrowave,
                                               boolean pyrowaveCenterChroma, int pyrowaveLateFrames,
-                                              boolean pyrowaveHoldLastFrame, float displayRefreshHz, String traceDirectory) {
+                                              boolean pyrowaveHoldLastFrame, float displayRefreshHz, String traceDirectory,
+                                              boolean pyrowaveGpuBoost) {
         if (!isSupported() || (pyrowave && !isPyrowaveSupported())) {
             return null;
         }
 
         long handle = nativeCreate(output, streamWidth, streamHeight, streamFps, framePacing, jitterBuffer, ditherMode,
                 colorspace, fullRange, tenBit, pyrowave, pyrowaveCenterChroma, pyrowaveLateFrames, pyrowaveHoldLastFrame, displayRefreshHz,
-                traceDirectory);
+                traceDirectory, pyrowaveGpuBoost);
         if (handle == 0) {
             return null;
         }
@@ -209,7 +211,8 @@ public class VulkanRendererBridge {
                                             int framePacing, int jitterBuffer, int ditherMode, int colorspace,
                                             boolean fullRange, boolean tenBit, boolean pyrowave,
                                             boolean pyrowaveCenterChroma, int pyrowaveLateFrames,
-                                            boolean pyrowaveHoldLastFrame, float displayRefreshHz, String traceDirectory);
+                                            boolean pyrowaveHoldLastFrame, float displayRefreshHz, String traceDirectory,
+                                            boolean pyrowaveGpuBoost);
     private static native boolean nativeSubmitPyrowaveFrame(long handle, byte[] frame, int length, long hostPtsUs,
                                                             long lastPacketUs, int[] packets,
                                                             int criticalPackets, int partialKind);

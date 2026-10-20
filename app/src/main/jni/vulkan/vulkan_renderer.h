@@ -40,6 +40,7 @@ struct RendererConfig {
     bool pyrowaveCenterChroma = false;  // From the nonary host: 4:2:0 chroma sited at the center
     int pyrowaveLateFrames = 2;  // PreferenceConfiguration.PYROWAVE_LATE_FRAMES_*
     bool pyrowaveHoldLastFrame = false;  // "Hold Last Good PyroWave Frame" (shared PyroWaveHoldLastFrame)
+    bool pyrowaveGpuBoost = false;  // Keep the GPU busy between PyroWave decodes (GpuKeepBusy)
     std::string traceDirectory;  // Where pacer traces go when enabled (see PacerTrace)
 };
 
