@@ -39,6 +39,8 @@ static jmethodID BridgeClSetHdrModeMethod;
 static jmethodID BridgeClRumbleTriggersMethod;
 static jmethodID BridgeClSetMotionEventStateMethod;
 static jmethodID BridgeClSetControllerLEDMethod;
+static jmethodID BridgeClSteamHapticMethod;
+static jmethodID BridgeClSteamSettingsMethod;
 static jbyteArray DecodedFrameBuffer;
 static jshortArray DecodedAudioBuffer;
 static jbyteArray EncodedAudioBuffer;
@@ -112,6 +114,8 @@ Java_com_limelight_nvstream_jni_MoonBridge_init(JNIEnv *env, jclass clazz) {
     BridgeClRumbleTriggersMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClRumbleTriggers", "(SSS)V");
     BridgeClSetMotionEventStateMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSetMotionEventState", "(SBS)V");
     BridgeClSetControllerLEDMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSetControllerLED", "(SBBB)V");
+    BridgeClSteamHapticMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSteamHaptic", "(S[B)V");
+    BridgeClSteamSettingsMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSteamSettings", "(SB[B)V");
 }
 
 int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* context, int drFlags) {
@@ -481,7 +485,9 @@ void BridgeClRumbleTriggers(unsigned short controllerNumber, unsigned short left
 void BridgeClSetMotionEventState(uint16_t controllerNumber, uint8_t motionType, uint16_t reportRateHz) {
     JNIEnv* env = GetThreadEnv();
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetMotionEventStateMethod, controllerNumber, motionType, reportRateHz);
+    // Varargs to a Java short: pass real shorts so CheckJNI accepts values >= 0x8000.
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetMotionEventStateMethod,
+                                 (short)controllerNumber, motionType, (short)reportRateHz);
     if ((*env)->ExceptionCheck(env)) {
         // We will crash here
         (*JVM)->DetachCurrentThread(JVM);
@@ -493,6 +499,50 @@ void BridgeClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, u
 
     // These jbyte casts are necessary to satisfy CheckJNI
     (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetControllerLEDMethod, controllerNumber, (jbyte)r, (jbyte)g, (jbyte)b);
+    if ((*env)->ExceptionCheck(env)) {
+        // We will crash here
+        (*JVM)->DetachCurrentThread(JVM);
+    }
+}
+
+void BridgeClSteamHaptic(uint16_t controllerNumber, uint8_t length, const uint8_t *report) {
+    JNIEnv* env = GetThreadEnv();
+
+    jbyteArray array = (*env)->NewByteArray(env, length);
+    if (array == NULL) {
+        if ((*env)->ExceptionCheck(env)) {
+            // We will crash here
+            (*JVM)->DetachCurrentThread(JVM);
+        }
+        return;
+    }
+    (*env)->SetByteArrayRegion(env, array, 0, length, (const jbyte*)report);
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSteamHapticMethod, (short)controllerNumber, array);
+    (*env)->DeleteLocalRef(env, array);
+    if ((*env)->ExceptionCheck(env)) {
+        // We will crash here
+        (*JVM)->DetachCurrentThread(JVM);
+    }
+}
+
+void BridgeClSteamSettings(uint16_t controllerNumber, uint8_t command, uint8_t count, const uint8_t *triples) {
+    JNIEnv* env = GetThreadEnv();
+
+    // Only the triples the write carries: the common-c layer bounded count already.
+    jsize length = (jsize)count * 3;
+    jbyteArray array = (*env)->NewByteArray(env, length);
+    if (array == NULL) {
+        if ((*env)->ExceptionCheck(env)) {
+            // We will crash here
+            (*JVM)->DetachCurrentThread(JVM);
+        }
+        return;
+    }
+    if (length != 0) {
+        (*env)->SetByteArrayRegion(env, array, 0, length, (const jbyte*)triples);
+    }
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSteamSettingsMethod, (short)controllerNumber, (jbyte)command, array);
+    (*env)->DeleteLocalRef(env, array);
     if ((*env)->ExceptionCheck(env)) {
         // We will crash here
         (*JVM)->DetachCurrentThread(JVM);
@@ -611,13 +661,20 @@ Java_com_limelight_nvstream_jni_MoonBridge_startConnection(JNIEnv *env, jclass c
         streamConfig.encryptionFlags = ENCFLG_ALL;
     }
 
-    int ret = LiStartConnection(&serverInfo,
+    // The Steam Controller (2026) callbacks are passed separately in our common-c (Nonary
+    // 3f9c009) so CONNECTION_LISTENER_CALLBACKS keeps its upstream layout. They only fire for
+    // Vibepollo/Vibeshine host packets addressed to a controller that announced LI_CTYPE_STEAM
+    // with LI_CCAP_STEAM_HAPTIC / LI_CCAP_STEAM_SETTINGS; stock hosts never send them.
+    int ret = LiStartConnectionWithSteamController(&serverInfo,
                                 &streamConfig,
                                 &BridgeConnListenerCallbacks,
                                 &BridgeVideoRendererCallbacks,
                                 &BridgeAudioRendererCallbacks,
                                 NULL, 0,
-                                NULL, 0);
+                                NULL, 0,
+                                NULL,
+                                BridgeClSteamHaptic,
+                                BridgeClSteamSettings);
 
     (*env)->ReleaseStringUTFChars(env, address, serverInfo.address);
     (*env)->ReleaseStringUTFChars(env, appVersion, serverInfo.serverInfoAppVersion);

@@ -30,6 +30,7 @@ import android.view.WindowInsets;
 import com.limelight.LimeLog;
 import com.limelight.PcView;
 import com.limelight.R;
+import com.limelight.binding.input.driver.ble.SteamControllerBleManager;
 import com.limelight.binding.video.MediaCodecHelper;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.UiHelper;
@@ -323,6 +324,16 @@ public class StreamSettings extends Activity {
                 category.removePreference(findPreference("checkbox_usb_bind_all"));
                 category.removePreference(findPreference("checkbox_usb_driver"));
             }
+
+            // The Steam Controller driver needs BLUETOOTH_CONNECT on Android 12+; ask when it is enabled.
+            findPreference("checkbox_steam_controller_ble").setOnPreferenceChangeListener((preference, newValue) -> {
+                if (Boolean.TRUE.equals(newValue) && getActivity() != null
+                        && !SteamControllerBleManager.hasPermission(getActivity())
+                        && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    requestPermissions(new String[]{SteamControllerBleManager.requiredPermission()}, 0x5C);
+                }
+                return true;
+            });
 
             // Remove PiP mode on devices pre-Oreo, where the feature is not available (some low RAM devices),
             // and on Fire OS where it violates the Amazon App Store guidelines for some reason.

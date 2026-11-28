@@ -59,6 +59,17 @@ public class PreferenceConfiguration {
     private static final String MULTI_CONTROLLER_PREF_STRING = "checkbox_multi_controller";
     static final String AUDIO_CONFIG_PREF_STRING = "list_audio_config";
     private static final String USB_DRIVER_PREF_SRING = "checkbox_usb_driver";
+    private static final String STEAM_CONTROLLER_BLE_PREF_STRING = "checkbox_steam_controller_ble";
+    private static final String STEAM_CONTROLLER_MOTION_PREF_STRING = "checkbox_steam_controller_motion";
+    private static final String STEAM_CONTROLLER_SPLIT_PADS_PREF_STRING = "checkbox_steam_controller_split_pads";
+    private static final String STEAM_CONTROLLER_GRIPS_PREF_STRING = "steam_controller_grips";
+    private static final String STEAM_CONTROLLER_RUMBLE_HOLD_PREF_STRING = "steam_controller_rumble_hold";
+    private static final String STEAM_CONTROLLER_RUMBLE_METHOD_PREF_STRING = "steam_controller_rumble_method";
+    private static final String STEAM_CONTROLLER_HAPTIC_BOOST_PREF_STRING = "steam_controller_haptic_boost";
+    private static final String STEAM_CONTROLLER_HAPTIC_PULSE_SCALE_PREF_STRING = "steam_controller_haptic_pulse_scale";
+    private static final String STEAM_CONTROLLER_HAPTIC_MASTER_GAIN_PREF_STRING = "steam_controller_haptic_master_gain";
+    private static final String STEAM_CONTROLLER_HAPTIC_SELF_TEST_PREF_STRING = "checkbox_steam_controller_haptic_self_test";
+    private static final String STEAM_CONTROLLER_STICK_RIM_PREF_STRING = "checkbox_steam_controller_stick_stretch";
     private static final String VIDEO_FORMAT_PREF_STRING = "video_format";
     private static final String ONSCREEN_CONTROLLER_PREF_STRING = "checkbox_show_onscreen_controls";
     private static final String ONLY_L3_R3_PREF_STRING = "checkbox_only_show_L3R3";
@@ -170,6 +181,17 @@ public class PreferenceConfiguration {
     public boolean clientVrrRequested;
     public String language;
     public boolean smallIconMode, multiController, usbDriver, flipFaceButtons;
+    public boolean steamControllerBle;      // 2026 Steam Controller over Bluetooth LE (in-app driver)
+    public boolean steamControllerMotion;   // forward its gyro/accel to the host
+    public boolean steamControllerSplitPads; // both pads as halves of one DualShock-style touchpad
+    public String steamControllerGrips;      // paddles | ds4 | off
+    public String steamControllerRumbleHold; // milliseconds, "0" = until the host says stop
+    public String steamControllerRumbleMethod; // "rumble" (firmware rumble command) or "pulse" (pulse trains)
+    public String steamControllerHapticBoost;      // dB added to Steam's pad click/tick gain, "0" = as sent
+    public String steamControllerHapticPulseScale; // percent of Steam's pad slide pulse on-time, "100" = as sent
+    public String steamControllerHapticMasterGain; // dB written as the firmware's haptic master gain, "off" = not written
+    public boolean steamControllerHapticSelfTest;  // play clicks, ticks and pulses on each pad after connect (diagnostic)
+    public boolean steamControllerStickRim;  // rescale the BLE sticks so a full push reaches the rim
     public boolean onscreenController;
     public boolean onlyL3R3;
     public boolean showGuideButton;
@@ -704,6 +726,17 @@ public class PreferenceConfiguration {
         config.smallIconMode = prefs.getBoolean(SMALL_ICONS_PREF_STRING, getDefaultSmallMode(context));
         config.multiController = prefs.getBoolean(MULTI_CONTROLLER_PREF_STRING, DEFAULT_MULTI_CONTROLLER);
         config.usbDriver = prefs.getBoolean(USB_DRIVER_PREF_SRING, DEFAULT_USB_DRIVER);
+        config.steamControllerBle = prefs.getBoolean(STEAM_CONTROLLER_BLE_PREF_STRING, false);
+        config.steamControllerMotion = prefs.getBoolean(STEAM_CONTROLLER_MOTION_PREF_STRING, true);
+        config.steamControllerSplitPads = prefs.getBoolean(STEAM_CONTROLLER_SPLIT_PADS_PREF_STRING, true);
+        config.steamControllerGrips = prefs.getString(STEAM_CONTROLLER_GRIPS_PREF_STRING, "paddles");
+        config.steamControllerRumbleHold = prefs.getString(STEAM_CONTROLLER_RUMBLE_HOLD_PREF_STRING, "500");
+        config.steamControllerRumbleMethod = prefs.getString(STEAM_CONTROLLER_RUMBLE_METHOD_PREF_STRING, "rumble");
+        config.steamControllerHapticBoost = prefs.getString(STEAM_CONTROLLER_HAPTIC_BOOST_PREF_STRING, "0");
+        config.steamControllerHapticPulseScale = prefs.getString(STEAM_CONTROLLER_HAPTIC_PULSE_SCALE_PREF_STRING, "100");
+        config.steamControllerHapticMasterGain = prefs.getString(STEAM_CONTROLLER_HAPTIC_MASTER_GAIN_PREF_STRING, "off");
+        config.steamControllerHapticSelfTest = prefs.getBoolean(STEAM_CONTROLLER_HAPTIC_SELF_TEST_PREF_STRING, false);
+        config.steamControllerStickRim = prefs.getBoolean(STEAM_CONTROLLER_STICK_RIM_PREF_STRING, false);
         config.onscreenController = prefs.getBoolean(ONSCREEN_CONTROLLER_PREF_STRING, ONSCREEN_CONTROLLER_DEFAULT);
         config.onlyL3R3 = prefs.getBoolean(ONLY_L3_R3_PREF_STRING, ONLY_L3_R3_DEFAULT);
         config.showGuideButton = prefs.getBoolean(SHOW_GUIDE_BUTTON_PREF_STRING, SHOW_GUIDE_BUTTON_DEFAULT);

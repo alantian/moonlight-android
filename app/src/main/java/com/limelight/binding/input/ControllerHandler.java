@@ -27,6 +27,8 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.util.SparseArray;
+
+import java.util.concurrent.ConcurrentHashMap;
 import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.KeyEvent;
@@ -41,6 +43,7 @@ import com.limelight.binding.input.driver.UsbDriverListener;
 import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.input.ControllerPacket;
+import com.limelight.nvstream.input.SteamControllerAttributes;
 import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -109,7 +112,26 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private final Vector2d inputVector = new Vector2d();
 
     private final SparseArray<InputDeviceContext> inputDeviceContexts = new SparseArray<>();
-    private final SparseArray<UsbDeviceContext> usbDeviceContexts = new SparseArray<>();
+    // SparseArray is main-thread state (put/remove from InputDevice events, lazy compaction
+    // inside size()/valueAt()). Driver binder threads and the control-stream callbacks iterate
+    // this immutable snapshot instead; it is rebuilt by the main thread after every change.
+    private volatile InputDeviceContext[] inputDeviceContextSnapshot = new InputDeviceContext[0];
+
+    private void refreshInputDeviceContextSnapshot() {
+        InputDeviceContext[] snapshot = new InputDeviceContext[inputDeviceContexts.size()];
+        for (int i = 0; i < snapshot.length; i++) {
+            snapshot[i] = inputDeviceContexts.valueAt(i);
+        }
+        inputDeviceContextSnapshot = snapshot;
+    }
+    // Written from the Bluetooth binder thread, the main thread and the connection
+    // callback thread; SparseArray's lazy compaction is not safe across them.
+    private final ConcurrentHashMap<Integer, UsbDeviceContext> usbDeviceContexts = new ConcurrentHashMap<>();
+    // Driver-fed IMUs (the Steam Controller) report at this rate; a request at or above it
+    // passes every sample through. Lower rates are decimated with credits that a BLE
+    // notification burst (one connection interval's worth) may spend at once.
+    private static final int NATIVE_MOTION_RATE_HZ = 250;
+    private static final long MOTION_BURST_WINDOW_NS = 16_000_000L;
 
     private final NvConnection conn;
     private final Activity activityContext;
@@ -125,10 +147,16 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private final HandlerThread backgroundHandlerThread;
     private final Handler backgroundThreadHandler;
     private boolean hasGameController;
-    private boolean stopped = false;
+    private volatile boolean stopped = false;
 
     private final PreferenceConfiguration prefConfig;
     private short currentControllers, initialControllers;
+    // The number masks are reserved from the main thread (InputDevice events) and from
+    // driver binder threads (USB, Steam Controller BLE); one lock keeps two first-input
+    // events from taking the same slot or losing a release. Removal callbacks also
+    // hold this lock through native submission; stop cannot retire the handler
+    // while an old removal is still able to affect the process-wide session.
+    private final Object controllerMaskLock = new Object();
 
     public ControllerHandler(Activity activityContext, NvConnection conn, GameGestures gestures, PreferenceConfiguration prefConfig) {
         this.activityContext = activityContext;
@@ -236,12 +264,18 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     @Override
     public void onInputDeviceRemoved(int deviceId) {
-        InputDeviceContext context = inputDeviceContexts.get(deviceId);
-        if (context != null) {
-            LimeLog.info("Removed controller: "+context.name+" ("+deviceId+")");
-            releaseControllerNumber(context);
-            context.destroy();
-            inputDeviceContexts.remove(deviceId);
+        synchronized (controllerMaskLock) {
+            if (stopped) {
+                return;
+            }
+            InputDeviceContext context = inputDeviceContexts.get(deviceId);
+            if (context != null) {
+                LimeLog.info("Removed controller: "+context.name+" ("+deviceId+")");
+                releaseControllerNumber(context);
+                context.destroy();
+                inputDeviceContexts.remove(deviceId);
+                refreshInputDeviceContextSnapshot();
+            }
         }
     }
 
@@ -266,15 +300,19 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         InputDeviceContext newContext = createInputDeviceContextForDevice(device);
         newContext.migrateContext(existingContext);
         inputDeviceContexts.put(deviceId, newContext);
+        refreshInputDeviceContextSnapshot();
     }
 
     public void stop() {
-        if (stopped) {
-            return;
-        }
+        synchronized (controllerMaskLock) {
+            if (stopped) {
+                return;
+            }
 
-        // Stop new device contexts from being created or used
-        stopped = true;
+            // Wait for admitted removal callbacks, then suppress late ones before
+            // native teardown allows a replacement stream to use the same slots.
+            stopped = true;
+        }
 
         // Unregister our input device callbacks
         inputManager.unregisterInputDeviceListener(this);
@@ -284,8 +322,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             deviceContext.destroy();
         }
 
-        for (int i = 0; i < usbDeviceContexts.size(); i++) {
-            UsbDeviceContext deviceContext = usbDeviceContexts.valueAt(i);
+        for (UsbDeviceContext deviceContext : usbDeviceContexts.values()) {
             deviceContext.destroy();
         }
 
@@ -416,7 +453,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 for (UsbDevice dev : usbManager.getDeviceList().values()) {
                     // We explicitly check not to claim devices that appear as InputDevices
                     // otherwise we will double count them.
-                    if (UsbDriverService.shouldClaimDevice(dev, false) &&
+                    if (!com.limelight.binding.input.driver.SteamControllerUsb.canClaimDevice(dev) &&
+                            UsbDriverService.shouldClaimDevice(dev, false) &&
                             !UsbDriverService.isRecognizedInputDevice(dev)) {
                         LimeLog.info("Counting UsbDevice: "+dev.getDeviceName());
                         mask |= 1 << count++;
@@ -438,7 +476,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         // If we reserved a controller number, remove that reservation
         if (context.reservedControllerNumber) {
             LimeLog.info("Controller number "+context.controllerNumber+" is now available");
-            currentControllers &= ~(1 << context.controllerNumber);
+            synchronized (controllerMaskLock) {
+                currentControllers &= ~(1 << context.controllerNumber);
+            }
         }
 
         // If this device sent data as a gamepad, zero the values before removing.
@@ -497,17 +537,19 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 context.controllerNumber = 0;
 
                 LimeLog.info("Reserving the next available controller number");
-                for (short i = 0; i < MAX_GAMEPADS; i++) {
-                    if ((currentControllers & (1 << i)) == 0) {
-                        // Found an unused controller value
-                        currentControllers |= (1 << i);
+                synchronized (controllerMaskLock) {
+                    for (short i = 0; i < MAX_GAMEPADS; i++) {
+                        if ((currentControllers & (1 << i)) == 0) {
+                            // Found an unused controller value
+                            currentControllers |= (1 << i);
 
-                        // Take this value out of the initial gamepad set
-                        initialControllers &= ~(1 << i);
+                            // Take this value out of the initial gamepad set
+                            initialControllers &= ~(1 << i);
 
-                        context.controllerNumber = i;
-                        context.reservedControllerNumber = true;
-                        break;
+                            context.controllerNumber = i;
+                            context.reservedControllerNumber = true;
+                            break;
+                        }
                     }
                 }
             }
@@ -536,6 +578,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                     if (associatedDeviceContext == null) {
                         associatedDeviceContext = createInputDeviceContextForDevice(associatedDevice);
                         inputDeviceContexts.put(associatedDevice.getId(), associatedDeviceContext);
+                        refreshInputDeviceContextSnapshot();
                     }
 
                     // Assign a controller number for the associated device if one isn't assigned
@@ -564,17 +607,19 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 context.controllerNumber = 0;
 
                 LimeLog.info("Reserving the next available controller number");
-                for (short i = 0; i < MAX_GAMEPADS; i++) {
-                    if ((currentControllers & (1 << i)) == 0) {
-                        // Found an unused controller value
-                        currentControllers |= (1 << i);
+                synchronized (controllerMaskLock) {
+                    for (short i = 0; i < MAX_GAMEPADS; i++) {
+                        if ((currentControllers & (1 << i)) == 0) {
+                            // Found an unused controller value
+                            currentControllers |= (1 << i);
 
-                        // Take this value out of the initial gamepad set
-                        initialControllers &= ~(1 << i);
+                            // Take this value out of the initial gamepad set
+                            initialControllers &= ~(1 << i);
 
-                        context.controllerNumber = i;
-                        context.reservedControllerNumber = true;
-                        break;
+                            context.controllerNumber = i;
+                            context.reservedControllerNumber = true;
+                            break;
+                        }
                     }
                 }
             }
@@ -1074,6 +1119,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         // Otherwise create a new context
         context = createInputDeviceContextForDevice(event.getDevice());
         inputDeviceContexts.put(event.getDeviceId(), context);
+        refreshInputDeviceContextSnapshot();
 
         return context;
     }
@@ -1102,7 +1148,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     private short getActiveControllerMask() {
         if (prefConfig.multiController) {
-            return (short)(currentControllers | initialControllers | (prefConfig.onscreenController ? 1 : 0));
+            synchronized (controllerMaskLock) {
+                return (short)(currentControllers | initialControllers | (prefConfig.onscreenController ? 1 : 0));
+            }
         }
         else {
             // Only Player 1 is active with multi-controller disabled
@@ -1247,8 +1295,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         // In order to properly handle controllers that are split into multiple devices,
         // we must aggregate all controllers with the same controller number into a single
         // device before we send it.
-        for (int i = 0; i < inputDeviceContexts.size(); i++) {
-            GenericControllerContext context = inputDeviceContexts.valueAt(i);
+        // Runs on driver binder threads (Steam Controller at 250 Hz) as well as the main
+        // thread: iterate the snapshot, never the SparseArray.
+        for (GenericControllerContext context : inputDeviceContextSnapshot) {
             if (context.assignedControllerNumber &&
                     context.controllerNumber == controllerNumber &&
                     context.mouseEmulationActive == originalContext.mouseEmulationActive) {
@@ -1261,8 +1310,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 rightStickY |= maxByMagnitude(rightStickY, context.rightStickY);
             }
         }
-        for (int i = 0; i < usbDeviceContexts.size(); i++) {
-            GenericControllerContext context = usbDeviceContexts.valueAt(i);
+        for (GenericControllerContext context : usbDeviceContexts.values()) {
             if (context.assignedControllerNumber &&
                     context.controllerNumber == controllerNumber &&
                     context.mouseEmulationActive == originalContext.mouseEmulationActive) {
@@ -2079,9 +2127,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             return;
         }
 
-        for (int i = 0; i < inputDeviceContexts.size(); i++) {
-            InputDeviceContext deviceContext = inputDeviceContexts.valueAt(i);
-
+        // Control-stream callback thread: use the snapshot (see inputDeviceContextSnapshot).
+        for (InputDeviceContext deviceContext : inputDeviceContextSnapshot) {
             if (deviceContext.controllerNumber == controllerNumber) {
                 foundMatchingDevice = true;
 
@@ -2113,10 +2160,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             }
         }
 
-        for (int i = 0; i < usbDeviceContexts.size(); i++) {
-            UsbDeviceContext deviceContext = usbDeviceContexts.valueAt(i);
-
-            if (deviceContext.controllerNumber == controllerNumber) {
+        for (UsbDeviceContext deviceContext : usbDeviceContexts.values()) {
+            // A fresh context is controller 0 until its first input assigns a number: the host's
+            // packets for a real controller 0 must not reach it meanwhile (fork.116).
+            if (deviceContext.assignedControllerNumber && deviceContext.controllerNumber == controllerNumber) {
                 foundMatchingDevice = vibrated = true;
                 deviceContext.device.rumble(lowFreqMotor, highFreqMotor);
             }
@@ -2153,9 +2200,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            for (int i = 0; i < inputDeviceContexts.size(); i++) {
-                InputDeviceContext deviceContext = inputDeviceContexts.valueAt(i);
-
+            for (InputDeviceContext deviceContext : inputDeviceContextSnapshot) {
                 if (deviceContext.controllerNumber == controllerNumber) {
                     deviceContext.leftTriggerMotor = leftTrigger;
                     deviceContext.rightTriggerMotor = rightTrigger;
@@ -2169,11 +2214,40 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             }
         }
 
-        for (int i = 0; i < usbDeviceContexts.size(); i++) {
-            UsbDeviceContext deviceContext = usbDeviceContexts.valueAt(i);
-
-            if (deviceContext.controllerNumber == controllerNumber) {
+        for (UsbDeviceContext deviceContext : usbDeviceContexts.values()) {
+            if (deviceContext.assignedControllerNumber && deviceContext.controllerNumber == controllerNumber) {
                 deviceContext.device.rumbleTriggers(leftTrigger, rightTrigger);
+            }
+        }
+    }
+
+    /**
+     * A Steam Controller (2026) haptic output report from the host, for the driver-fed controller
+     * that advertised LI_CCAP_STEAM_HAPTIC. The in-app Bluetooth and USB drivers replay it through their own transports.
+     */
+    public void handleSteamHaptic(short controllerNumber, byte[] report) {
+        if (stopped || report == null) {
+            return;
+        }
+        for (UsbDeviceContext deviceContext : usbDeviceContexts.values()) {
+            // Unassigned contexts are controller 0 until their first input (see handleRumble).
+            if (deviceContext.assignedControllerNumber && deviceContext.controllerNumber == controllerNumber) {
+                deviceContext.device.steamHaptic(report);
+            }
+        }
+    }
+
+    /**
+     * A Steam Controller (2026) settings write from the host, for the driver-fed controller that
+     * advertised LI_CCAP_STEAM_SETTINGS. The in-app Bluetooth driver applies it to the real unit.
+     */
+    public void handleSteamSettings(short controllerNumber, byte command, byte[] triples) {
+        if (stopped || triples == null) {
+            return;
+        }
+        for (UsbDeviceContext deviceContext : usbDeviceContexts.values()) {
+            if (deviceContext.assignedControllerNumber && deviceContext.controllerNumber == controllerNumber) {
+                deviceContext.device.steamSettings(command, triples);
             }
         }
     }
@@ -2267,11 +2341,34 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             return;
         }
 
+        // Driver-fed controllers (USB/BLE drivers) bring their own IMU; just remember what the
+        // host enabled so reportControllerMotion() only forwards requested sensors.
+        // The Steam Controller's IMU reports at 250 Hz and the host asks for that rate.
+        // The wire rate is uint16_t, even though JNI represents it as a Java short.
+        short driverRateHz = (short) Math.min(250, reportRateHz & 0xFFFF);
+        for (UsbDeviceContext deviceContext : usbDeviceContexts.values()) {
+            if (deviceContext.controllerNumber == controllerNumber) {
+                synchronized (deviceContext) {
+                    // Publish the rate and deadline together to the driver's binder thread.
+                    switch (motionType) {
+                        case MoonBridge.LI_MOTION_TYPE_ACCEL:
+                            deviceContext.accelReportRateHz = driverRateHz;
+                            deviceContext.nextAccelReportNs = 0;
+                            break;
+                        case MoonBridge.LI_MOTION_TYPE_GYRO:
+                            deviceContext.gyroReportRateHz = driverRateHz;
+                            deviceContext.nextGyroReportNs = 0;
+                            break;
+                    }
+                }
+            }
+        }
+
         // Report rate is restricted to <= 200 Hz without the HIGH_SAMPLING_RATE_SENSORS permission
         reportRateHz = (short) Math.min(200, reportRateHz);
 
-        for (int i = 0; i < inputDeviceContexts.size(); i++) {
-            InputDeviceContext deviceContext = inputDeviceContexts.valueAt(i);
+        // Control-stream callback thread: use the snapshot (see inputDeviceContextSnapshot).
+        for (InputDeviceContext deviceContext : inputDeviceContextSnapshot) {
 
             if (deviceContext.controllerNumber == controllerNumber) {
                 // Store the desired report rate even if we don't have sensors. In some cases,
@@ -2333,9 +2430,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            for (int i = 0; i < inputDeviceContexts.size(); i++) {
-                InputDeviceContext deviceContext = inputDeviceContexts.valueAt(i);
-
+            for (InputDeviceContext deviceContext : inputDeviceContextSnapshot) {
                 // Ignore input devices without an RGB LED
                 if (deviceContext.controllerNumber == controllerNumber && deviceContext.hasRgbLed) {
                     // Convert the RGB components into the integer value that LightState uses
@@ -2828,64 +2923,201 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         sendControllerInputPacket(defaultContext);
     }
 
+    // A driver-fed stick axis over the full signed range. Scaling by 0x7FFE left a
+    // fully pushed stick one count short of 32767, and Steam's controller test
+    // waits for the Steam Controller's left stick to sit at exact full scale while
+    // it circles (the host probe passes the step at 32767 and stalls at 32766), so
+    // a streamed Steam Controller could never finish it. Rounded, not truncated, so
+    // the controller's own values survive the float round trip.
+    private static short driverStickAxis(float value) {
+        return (short) Math.max(-0x7FFF, Math.min(0x7FFF, Math.round(value * 0x7FFF)));
+    }
+
     @Override
     public void reportControllerState(int controllerId, int buttonFlags,
                                       float leftStickX, float leftStickY,
                                       float rightStickX, float rightStickY,
                                       float leftTrigger, float rightTrigger) {
-        GenericControllerContext context = usbDeviceContexts.get(controllerId);
-        if (context == null) {
-            return;
+        // Keep driver callbacks inside the same lifecycle gate as removal and stop.
+        // Native input is process-wide; an admitted send must finish before retirement.
+        synchronized (controllerMaskLock) {
+            if (stopped) {
+                return;
+            }
+            GenericControllerContext context = usbDeviceContexts.get(controllerId);
+            if (context == null) {
+                return;
+            }
+
+            // Per-device scratch vectors: this runs on the driver's binder thread (one per
+            // device) while handleMotionEvent uses the handler's cached one on the main thread.
+            // A Steam Controller reports at 250 Hz; allocating two per report is needless churn.
+            Vector2d leftStickVector = context.driverLeftStick;
+            leftStickVector.initialize(leftStickX, leftStickY);
+
+            handleDeadZone(leftStickVector, context.leftStickDeadzoneRadius);
+
+            context.leftStickX = driverStickAxis(leftStickVector.getX());
+            context.leftStickY = driverStickAxis(-leftStickVector.getY());
+
+            Vector2d rightStickVector = context.driverRightStick;
+            rightStickVector.initialize(rightStickX, rightStickY);
+
+            handleDeadZone(rightStickVector, context.rightStickDeadzoneRadius);
+
+            context.rightStickX = driverStickAxis(rightStickVector.getX());
+            context.rightStickY = driverStickAxis(-rightStickVector.getY());
+
+            if (leftTrigger <= context.triggerDeadzone) {
+                leftTrigger = 0;
+            }
+            if (rightTrigger <= context.triggerDeadzone) {
+                rightTrigger = 0;
+            }
+
+            context.leftTrigger = (byte)(leftTrigger * 0xFF);
+            context.rightTrigger = (byte)(rightTrigger * 0xFF);
+
+            context.inputMap = buttonFlags;
+
+            sendControllerInputPacket(context);
         }
+    }
 
-        Vector2d leftStickVector = populateCachedVector(leftStickX, leftStickY);
+    @Override
+    public void reportControllerMotion(int controllerId, byte motionType, float motionX, float motionY, float motionZ) {
+        synchronized (controllerMaskLock) {
+            if (stopped) {
+                return;
+            }
+            UsbDeviceContext context = usbDeviceContexts.get(controllerId);
+            if (context == null) {
+                return;
+            }
+            synchronized (context) {
+                // Driver-fed controllers sample at their native rate (the Steam Controller's IMU
+                // at 250 Hz). Only forward what the host enabled; rate 0 means it never asked.
+                short reportRateHz = motionType == MoonBridge.LI_MOTION_TYPE_GYRO
+                        ? context.gyroReportRateHz : context.accelReportRateHz;
+                if (reportRateHz == 0) {
+                    return;
+                }
+                // The host asks for what its virtual pad consumes (the Steam profile asks for the
+                // native rate, which passes everything through). Lower rates are decimated with a
+                // credit scheme: BLE delivers notifications in bursts once per connection
+                // interval, so a per-sample deadline admitted one sample per burst and starved
+                // the stream. Credits accrue over a burst window and a burst may spend them; the
+                // long-run average still converges to the requested rate.
+                if (reportRateHz < NATIVE_MOTION_RATE_HZ) {
+                    long now = System.nanoTime();
+                    boolean gyro = motionType == MoonBridge.LI_MOTION_TYPE_GYRO;
+                    long periodNs = 1_000_000_000L / reportRateHz;
+                    long due = gyro ? context.nextGyroReportNs : context.nextAccelReportNs;
+                    if (due != 0 && now < due - MOTION_BURST_WINDOW_NS) {
+                        return;
+                    }
+                    long next = Math.max(due, now - MOTION_BURST_WINDOW_NS) + periodNs;
+                    if (gyro) {
+                        context.nextGyroReportNs = next;
+                    } else {
+                        context.nextAccelReportNs = next;
+                    }
+                }
+            }
 
-        handleDeadZone(leftStickVector, context.leftStickDeadzoneRadius);
-
-        context.leftStickX = (short) (leftStickVector.getX() * 0x7FFE);
-        context.leftStickY = (short) (-leftStickVector.getY() * 0x7FFE);
-
-        Vector2d rightStickVector = populateCachedVector(rightStickX, rightStickY);
-
-        handleDeadZone(rightStickVector, context.rightStickDeadzoneRadius);
-
-        context.rightStickX = (short) (rightStickVector.getX() * 0x7FFE);
-        context.rightStickY = (short) (-rightStickVector.getY() * 0x7FFE);
-
-        if (leftTrigger <= context.triggerDeadzone) {
-            leftTrigger = 0;
+            conn.sendControllerMotionEvent((byte)context.controllerNumber, motionType, motionX, motionY, motionZ);
         }
-        if (rightTrigger <= context.triggerDeadzone) {
-            rightTrigger = 0;
+    }
+
+    @Override
+    public void reportControllerTouch(int controllerId, byte touchpadIndex, byte eventType, int pointerId,
+                                      float x, float y, float pressure) {
+        synchronized (controllerMaskLock) {
+            if (stopped) {
+                return;
+            }
+            GenericControllerContext context = usbDeviceContexts.get(controllerId);
+            if (context == null) {
+                return;
+            }
+
+            // Reserve the controller number and announce the arrival first, as the state path does;
+            // the first touch or battery notification can precede the first state report.
+            assignControllerNumberIfNeeded(context);
+            conn.sendControllerTouchEvent2((byte)context.controllerNumber, eventType, touchpadIndex, pointerId, x, y, pressure);
         }
+    }
 
-        context.leftTrigger = (byte)(leftTrigger * 0xFF);
-        context.rightTrigger = (byte)(rightTrigger * 0xFF);
+    @Override
+    public void reportControllerBattery(int controllerId, byte batteryState, byte batteryPercentage) {
+        synchronized (controllerMaskLock) {
+            if (stopped) {
+                return;
+            }
+            GenericControllerContext context = usbDeviceContexts.get(controllerId);
+            if (context == null) {
+                return;
+            }
 
-        context.inputMap = buttonFlags;
+            assignControllerNumberIfNeeded(context);
+            conn.sendControllerBatteryEvent((byte)context.controllerNumber, batteryState, batteryPercentage);
+        }
+    }
 
-        sendControllerInputPacket(context);
+    @Override
+    public void reportControllerSteamAttributes(int controllerId, SteamControllerAttributes attributes) {
+        synchronized (controllerMaskLock) {
+            if (stopped || attributes == null) {
+                return;
+            }
+            UsbDeviceContext context = usbDeviceContexts.get(controllerId);
+            // BLE announces outside its lifetime lock. While that callback waits, the link
+            // can retire and this ID can be assigned again. Only the currently cached
+            // reading belongs to this context; the volatile getter takes no driver lock.
+            if (context == null || context.device.getSteamAttributes() != attributes) {
+                return;
+            }
+            if (!context.assignedControllerNumber) {
+                // The arrival goes first on the same channel; sendControllerArrival() sends the
+                // attributes the driver now holds right after it.
+                assignControllerNumberIfNeeded(context);
+                return;
+            }
+            conn.sendSteamControllerAttributesEvent((byte)context.controllerNumber, attributes);
+        }
     }
 
     @Override
     public void deviceRemoved(AbstractController controller) {
-        UsbDeviceContext context = usbDeviceContexts.get(controller.getControllerId());
-        if (context != null) {
-            LimeLog.info("Removed controller: "+controller.getControllerId());
-            releaseControllerNumber(context);
-            context.destroy();
-            usbDeviceContexts.remove(controller.getControllerId());
+        synchronized (controllerMaskLock) {
+            if (stopped) {
+                return;
+            }
+            UsbDeviceContext context = usbDeviceContexts.get(controller.getControllerId());
+            if (context != null) {
+                LimeLog.info("Removed controller: "+controller.getControllerId());
+                releaseControllerNumber(context);
+                context.destroy();
+                usbDeviceContexts.remove(controller.getControllerId());
+            }
         }
     }
 
     @Override
     public void deviceAdded(AbstractController controller) {
-        if (stopped) {
-            return;
-        }
+        synchronized (controllerMaskLock) {
+            if (stopped || usbDeviceContexts.containsKey(controller.getControllerId())) {
+                return;
+            }
 
-        UsbDeviceContext context = createUsbDeviceContextForDevice(controller);
-        usbDeviceContexts.put(controller.getControllerId(), context);
+            // Publishing a listener and replaying the puck's attached slots can race
+            // its reader's live arrival. Keep the first context and its host slot;
+            // replacing it would strand that reservation and reset motion settings.
+            // The lifecycle lock also makes stop() wait for this publication before
+            // it destroys the contexts. A real removal permits a fresh arrival.
+            UsbDeviceContext context = createUsbDeviceContextForDevice(controller);
+            usbDeviceContexts.put(controller.getControllerId(), context);
+        }
     }
 
     class GenericControllerContext {
@@ -2902,6 +3134,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         public boolean assignedControllerNumber;
         public boolean reservedControllerNumber;
         public short controllerNumber;
+
+        // Scratch for reportControllerState (driver binder thread only).
+        final Vector2d driverLeftStick = new Vector2d();
+        final Vector2d driverRightStick = new Vector2d();
 
         public int inputMap = 0;
         public byte leftTrigger = 0x00;
@@ -3310,18 +3546,36 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     class UsbDeviceContext extends GenericControllerContext {
         public AbstractController device;
+        public volatile short gyroReportRateHz;
+        public volatile short accelReportRateHz;
+        // Driver-fed deadlines are guarded by this context.
+        public long nextGyroReportNs, nextAccelReportNs;
 
         @Override
         public void destroy() {
             super.destroy();
 
-            // Nothing for now
+            // Motors off: the host's last rumble or Steam haptic would otherwise keep
+            // running on a driver-fed controller after the stream ended (until the
+            // activity is destroyed, or indefinitely with an unlimited rumble hold).
+            if (device != null) {
+                device.rumble((short) 0, (short) 0);
+                device.rumbleTriggers((short) 0, (short) 0);
+            }
         }
 
         @Override
         public void sendControllerArrival() {
             conn.sendControllerArrivalEvent((byte)controllerNumber, getActiveControllerMask(),
                     device.getType(), device.getSupportedButtonFlags(), device.getCapabilities());
+
+            // A Steam Controller's firmware attributes follow the arrival on the same channel when
+            // the driver has read them already; otherwise the driver reports them when its read
+            // finishes (reportControllerSteamAttributes) and the host applies them late.
+            SteamControllerAttributes attributes = device.getSteamAttributes();
+            if (attributes != null && (device.getCapabilities() & MoonBridge.LI_CCAP_STEAM_ATTRIBUTES) != 0) {
+                conn.sendSteamControllerAttributesEvent((byte)controllerNumber, attributes);
+            }
         }
     }
 }

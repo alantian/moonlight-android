@@ -10,6 +10,7 @@ import com.limelight.binding.input.capture.InputCaptureProvider;
 import com.limelight.binding.input.touch.AbsoluteTouchContext;
 import com.limelight.binding.input.touch.RelativeTouchContext;
 import com.limelight.binding.input.driver.UsbDriverService;
+import com.limelight.binding.input.driver.ble.SteamControllerBleManager;
 import com.limelight.binding.input.evdev.EvdevListener;
 import com.limelight.binding.input.touch.TouchContext;
 import com.limelight.binding.input.virtual_controller.VirtualController;
@@ -66,6 +67,7 @@ import android.os.IBinder;
 import android.util.Rational;
 import android.view.Display;
 import android.view.InputDevice;
+import android.view.InputEvent;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -88,6 +90,7 @@ import java.lang.reflect.Method;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.util.HashSet;
 import java.util.Locale;
 
 
@@ -164,6 +167,29 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private WifiManager.WifiLock lowLatencyWifiLock;
 
     private boolean connectedToUsbDriverService = false;
+    private volatile UsbDriverService.UsbDriverBinder usbDriverBinder;
+    private SteamControllerBleManager steamControllerBle;
+    private static final int REQUEST_STEAM_CONTROLLER_BLUETOOTH = 0x5C;
+    // The 2026 Steam Controller's own HID half. In the firmware's "lizard mode" the controller is a
+    // keyboard and a mouse (the right pad moves the pointer), and Android pairs it as exactly that.
+    // While the in-app driver owns the controller, its pads and buttons already reach the host through
+    // the controller path, so anything this device still sends would arrive at the host a second time:
+    // the pad as relative mouse motion on top of Steam Input's trackpad mouse, which reads as a pointer
+    // that is far too fast or accelerated. The firmware re-arms lizard mode over Bluetooth LE between the
+    // driver's keep-alives, so the leak is real even with the setup write accepted.
+    private static final int STEAM_CONTROLLER_VENDOR_ID = 0x28DE;
+    private static final int STEAM_CONTROLLER_PID_WIRED = 0x1302;
+    private static final int STEAM_CONTROLLER_PID_BLE = 0x1303;
+    private static final int STEAM_CONTROLLER_PID_PUCK = 0x1304;
+    private static final int STEAM_CONTROLLER_LIZARD_LOG_EVERY = 500;
+    private final HashSet<Integer> steamControllerLizardDevicesSeen = new HashSet<>();
+    private int steamControllerLizardEventsDropped;
+    // Every input device whose pointer motion this stream has forwarded to the host, logged once
+    // with its identity and the path it took (20.5.4). A host pointer that moves more than the
+    // Steam Controller's pad accounts for has a second source; this line names it, whether that
+    // is the controller's own keyboard/mouse with ids the filter above did not expect, a
+    // headset's gaze pointer, or a cover touchpad.
+    private final HashSet<Integer> pointerSourcesLogged = new HashSet<>();
     private ServiceConnection usbDriverServiceConnection = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName componentName, IBinder iBinder) {
@@ -172,11 +198,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             binder.setStateListener(Game.this);
             binder.start();
             connectedToUsbDriverService = true;
+            usbDriverBinder = binder;
         }
 
         @Override
         public void onServiceDisconnected(ComponentName componentName) {
             connectedToUsbDriverService = false;
+            usbDriverBinder = null;
         }
     };
 
@@ -1082,6 +1110,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     protected void onDestroy() {
         super.onDestroy();
 
+        if (steamControllerBle != null) {
+            steamControllerBle.stop();
+            steamControllerBle = null;
+        }
         if (controllerHandler != null) {
             controllerHandler.destroy();
         }
@@ -1104,6 +1136,124 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Destroy the capture provider
         inputCaptureProvider.destroy();
+    }
+
+    /**
+     * Whether an input event comes from the Steam Controller's own keyboard/mouse device while the
+     * in-app driver (Bluetooth LE or USB) owns that controller. Such events are dropped by the
+     * callers: the controller's input already travels on the controller path, and forwarding the
+     * lizard-mode mouse as well doubles the pointer motion on the host. Logged once per device and
+     * then every {@link #STEAM_CONTROLLER_LIZARD_LOG_EVERY} dropped events, so a log shows whether
+     * the firmware's keyboard/mouse emulation came back during a stream.
+     */
+    private boolean isSteamControllerLizardInput(InputEvent event) {
+        // Only while a link is actually set up: without one the controller is the device's
+        // keyboard/mouse by design (the driver restores lizard mode when it lets go).
+        boolean bleDriver = steamControllerBle != null && steamControllerBle.hasLiveLink();
+        // Only while the USB driver has actually claimed a Steam Controller: with the service
+        // bound but no claim (USB permission denied, claim failed) the controller's own
+        // keyboard/mouse is its only working input and must not be swallowed.
+        UsbDriverService.UsbDriverBinder usbBinder = usbDriverBinder;
+        boolean usbDriver = connectedToUsbDriverService && usbBinder != null && usbBinder.ownsSteamController();
+        if (!bleDriver && !usbDriver) {
+            return false;
+        }
+        InputDevice device = event.getDevice();
+        if (device == null) {
+            return false;
+        }
+        boolean match;
+        if (device.getVendorId() == STEAM_CONTROLLER_VENDOR_ID) {
+            int pid = device.getProductId();
+            match = (pid == STEAM_CONTROLLER_PID_BLE && bleDriver)
+                    || ((pid == STEAM_CONTROLLER_PID_WIRED || pid == STEAM_CONTROLLER_PID_PUCK) && usbDriver);
+        } else {
+            // A Bluetooth HID device without a PnP ID reports vendor 0; the name is what the BLE
+            // manager pairs on, so it decides here too.
+            match = bleDriver && device.getVendorId() == 0
+                    && SteamControllerBleManager.looksLikeSteamControllerName(device.getName());
+        }
+        if (!match) {
+            return false;
+        }
+        steamControllerLizardEventsDropped++;
+        if (steamControllerLizardDevicesSeen.add(device.getId())) {
+            LimeLog.warning("Steam Controller: dropping keyboard/mouse input from the controller's own HID device '"
+                    + device.getName() + "' (" + Integer.toHexString(device.getVendorId()) + ":"
+                    + Integer.toHexString(device.getProductId()) + ", sources 0x" + Integer.toHexString(device.getSources())
+                    + ") while the in-app driver owns it: the firmware's lizard mode is on");
+        } else if (steamControllerLizardEventsDropped % STEAM_CONTROLLER_LIZARD_LOG_EVERY == 0) {
+            LimeLog.info("Steam Controller: " + steamControllerLizardEventsDropped
+                    + " keyboard/mouse events from the controller's own HID device dropped so far");
+        }
+        return true;
+    }
+
+    /**
+     * Logs, once per input device, that this stream forwards the device's pointer motion to the
+     * host, with the device's identity and the path the motion takes. See pointerSourcesLogged.
+     */
+    private void logPointerSourceOnce(MotionEvent event, String path) {
+        InputDevice device = event.getDevice();
+        int key = device != null ? device.getId() : event.getDeviceId();
+        if (!pointerSourcesLogged.add(key)) {
+            return;
+        }
+        String identity = device == null ? "no InputDevice (id " + event.getDeviceId() + ")"
+                : "'" + device.getName() + "' (" + Integer.toHexString(device.getVendorId()) + ":"
+                + Integer.toHexString(device.getProductId()) + ", sources 0x" + Integer.toHexString(device.getSources()) + ")";
+        LimeLog.info("Pointer motion forwarded to the host from " + identity + " as " + path
+                + "; event source 0x" + Integer.toHexString(event.getSource()) + ", tool " + event.getToolType(0)
+                + "; Steam Controller driver link: BLE " + (steamControllerBle != null && steamControllerBle.hasLiveLink())
+                + ", USB " + connectedToUsbDriverService);
+    }
+
+    /**
+     * The 2026 Steam Controller is not a gamepad to Android; our driver talks to it over GATT, which
+     * needs BLUETOOTH_CONNECT on Android 12+. Ask once per stream start when it is missing.
+     */
+    private void startSteamControllerDriver() {
+        if (controllerHandler == null) {
+            return;
+        }
+        if (!SteamControllerBleManager.hasPermission(this)) {
+            // Asking on every stream start after a denial just produces a toast each time
+            // (Android stops showing the dialog after two denials). Remember the denial;
+            // granting the permission in system settings clears it (hasPermission is true then).
+            SharedPreferences blePrefs = getSharedPreferences("SteamControllerBle", MODE_PRIVATE);
+            if (blePrefs.getBoolean("permission_denied", false)) {
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                requestPermissions(new String[]{SteamControllerBleManager.requiredPermission()}, REQUEST_STEAM_CONTROLLER_BLUETOOTH);
+            }
+            return;
+        }
+        if (steamControllerBle == null) {
+            steamControllerBle = new SteamControllerBleManager(this, controllerHandler, prefConfig.steamControllerMotion,
+                    prefConfig.steamControllerSplitPads, SteamControllerBleManager.gripsModeFromPref(prefConfig.steamControllerGrips),
+                    SteamControllerBleManager.rumbleHoldFromPref(prefConfig.steamControllerRumbleHold),
+                    SteamControllerBleManager.rumbleMethodFromPref(prefConfig.steamControllerRumbleMethod),
+                    SteamControllerBleManager.hapticBoostFromPref(prefConfig.steamControllerHapticBoost),
+                    SteamControllerBleManager.pulseScaleFromPref(prefConfig.steamControllerHapticPulseScale),
+                    SteamControllerBleManager.masterGainFromPref(prefConfig.steamControllerHapticMasterGain),
+                    prefConfig.steamControllerHapticSelfTest,
+                    prefConfig.steamControllerStickRim);
+            steamControllerBle.start();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_STEAM_CONTROLLER_BLUETOOTH) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                startSteamControllerDriver();
+            } else {
+                getSharedPreferences("SteamControllerBle", MODE_PRIVATE).edit().putBoolean("permission_denied", true).apply();
+                Toast.makeText(this, R.string.toast_steam_controller_permission, Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     @Override
@@ -1389,6 +1539,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public boolean handleKeyDown(KeyEvent event) {
+        if (isSteamControllerLizardInput(event)) {
+            return true;
+        }
+
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
             return false;
@@ -1471,6 +1625,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public boolean handleKeyUp(KeyEvent event) {
+        if (isSteamControllerLizardInput(event)) {
+            return true;
+        }
+
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
             return false;
@@ -1534,6 +1692,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private boolean handleKeyMultiple(KeyEvent event) {
+        if (isSteamControllerLizardInput(event)) {
+            return true;
+        }
+
         // We can receive keys from a software keyboard that don't correspond to any existing
         // KEYCODE value. Android will give those to us as an ACTION_MULTIPLE KeyEvent.
         //
@@ -1851,6 +2013,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             return false;
         }
 
+        if (isSteamControllerLizardInput(event)) {
+            return true;
+        }
+
         int eventSource = event.getSource();
         int deviceSources = event.getDevice() != null ? event.getDevice().getSources() : 0;
         if ((eventSource & InputDevice.SOURCE_CLASS_JOYSTICK) != 0) {
@@ -1916,9 +2082,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         if (prefConfig.absoluteMouseMode) {
                             // NB: view may be null, but we can unconditionally use streamView because we don't need to adjust
                             // relative axis deltas for the position of the streamView within the parent's coordinate system.
+                            logPointerSourceOnce(event, "relative deltas as an absolute position");
                             conn.sendMouseMoveAsMousePosition(deltaX, deltaY, (short)streamView.getWidth(), (short)streamView.getHeight());
                         }
                         else {
+                            logPointerSourceOnce(event, "relative mouse deltas");
                             conn.sendMouseMove(deltaX, deltaY);
                         }
                     }
@@ -1943,6 +2111,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                             // Touchpads must be smaller than (65535, 65535)
                             if (xMax <= Short.MAX_VALUE && yMax <= Short.MAX_VALUE) {
+                                logPointerSourceOnce(event, "touchpad coordinates as an absolute position");
                                 conn.sendMousePosition((short)event.getX(), (short)event.getY(),
                                                        (short)xMax, (short)yMax);
                             }
@@ -2510,6 +2679,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
         });
 
+        if (prefConfig.steamControllerBle) {
+            // connectionStarted runs on the connection's callback thread; the driver field
+            // is read on the main thread in onDestroy. Start it there, and not at all once
+            // the activity is going away, or a link could outlive the stream unrestored.
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    startSteamControllerDriver();
+                }
+            });
+        }
+
         // Report this shortcut being used (off the main thread to prevent ANRs)
         ComputerDetails computer = new ComputerDetails();
         computer.name = pcName;
@@ -2595,6 +2775,18 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     public void setControllerLED(short controllerNumber, byte r, byte g, byte b) {
         controllerHandler.handleSetControllerLED(controllerNumber, r, g, b);
+    }
+
+    @Override
+    public void steamHaptic(short controllerNumber, byte[] report) {
+        controllerHandler.handleSteamHaptic(controllerNumber, report);
+    }
+
+    @Override
+    public void steamSettings(short controllerNumber, byte command, byte[] triples) {
+        // Not gated on "Enable Rumble": the writes carry pad modes and LED brightness as well
+        // as the haptic gains, and the driver keeps the ids that matter to the link to itself.
+        controllerHandler.handleSteamSettings(controllerNumber, command, triples);
     }
 
     @Override

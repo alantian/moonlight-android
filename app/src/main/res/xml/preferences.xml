@@ -112,6 +112,78 @@
             android:summary="@string/summary_checkbox_usb_bind_all"
             android:defaultValue="false" />
         <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="checkbox_steam_controller_ble"
+            android:summary="@string/summary_checkbox_steam_controller_ble"
+            android:title="@string/title_checkbox_steam_controller_ble" />
+        <CheckBoxPreference
+            android:defaultValue="true"
+            android:key="checkbox_steam_controller_motion"
+            android:summary="@string/summary_checkbox_steam_controller_motion"
+            android:title="@string/title_checkbox_steam_controller_motion" />
+        <CheckBoxPreference
+            android:defaultValue="true"
+            android:key="checkbox_steam_controller_split_pads"
+            android:summary="@string/summary_checkbox_steam_controller_split_pads"
+            android:title="@string/title_checkbox_steam_controller_split_pads" />
+        <ListPreference
+            android:defaultValue="paddles"
+            android:entries="@array/steam_controller_grips_names"
+            android:entryValues="@array/steam_controller_grips_values"
+            android:key="steam_controller_grips"
+            android:summary="@string/summary_steam_controller_grips"
+            android:title="@string/title_steam_controller_grips" />
+        <ListPreference
+            android:defaultValue="500"
+            android:entries="@array/steam_controller_rumble_hold_names"
+            android:entryValues="@array/steam_controller_rumble_hold_values"
+            android:key="steam_controller_rumble_hold"
+            android:summary="@string/summary_steam_controller_rumble_hold"
+            android:title="@string/title_steam_controller_rumble_hold" />
+        <ListPreference
+            android:defaultValue="rumble"
+            android:dependency="checkbox_steam_controller_ble"
+            android:entries="@array/steam_controller_rumble_method_names"
+            android:entryValues="@array/steam_controller_rumble_method_values"
+            android:key="steam_controller_rumble_method"
+            android:summary="@string/summary_steam_controller_rumble_method"
+            android:title="@string/title_steam_controller_rumble_method" />
+        <ListPreference
+            android:defaultValue="0"
+            android:dependency="checkbox_steam_controller_ble"
+            android:entries="@array/steam_controller_haptic_boost_names"
+            android:entryValues="@array/steam_controller_haptic_boost_values"
+            android:key="steam_controller_haptic_boost"
+            android:summary="@string/summary_steam_controller_haptic_boost"
+            android:title="@string/title_steam_controller_haptic_boost" />
+        <ListPreference
+            android:defaultValue="100"
+            android:dependency="checkbox_steam_controller_ble"
+            android:entries="@array/steam_controller_haptic_pulse_scale_names"
+            android:entryValues="@array/steam_controller_haptic_pulse_scale_values"
+            android:key="steam_controller_haptic_pulse_scale"
+            android:summary="@string/summary_steam_controller_haptic_pulse_scale"
+            android:title="@string/title_steam_controller_haptic_pulse_scale" />
+        <ListPreference
+            android:defaultValue="off"
+            android:dependency="checkbox_steam_controller_ble"
+            android:entries="@array/steam_controller_haptic_master_gain_names"
+            android:entryValues="@array/steam_controller_haptic_master_gain_values"
+            android:key="steam_controller_haptic_master_gain"
+            android:summary="@string/summary_steam_controller_haptic_master_gain"
+            android:title="@string/title_steam_controller_haptic_master_gain" />
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:dependency="checkbox_steam_controller_ble"
+            android:key="checkbox_steam_controller_haptic_self_test"
+            android:summary="@string/summary_checkbox_steam_controller_haptic_self_test"
+            android:title="@string/title_checkbox_steam_controller_haptic_self_test" />
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="checkbox_steam_controller_stick_stretch"
+            android:summary="@string/summary_checkbox_steam_controller_stick_rim"
+            android:title="@string/title_checkbox_steam_controller_stick_rim" />
+        <CheckBoxPreference
             android:key="checkbox_mouse_emulation"
             android:title="@string/title_checkbox_mouse_emulation"
             android:summary="@string/summary_checkbox_mouse_emulation"
