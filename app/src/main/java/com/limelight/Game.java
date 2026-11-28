@@ -1031,8 +1031,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 // bugs that can cause the system to switch from 4K60 to 4K24 on Chromecast 4K.
                 // setFrameRate() requests only a refresh rate, so Android may choose a different
                 // same-resolution mode whose HDR types don't match the mode we validated above.
-                // Pin the exact mode whenever mode-specific HDR capabilities influenced selection.
-                boolean requiresExactHdrMode = acceptableHdrTypes.length > 0;
+                // Pin the exact mode when the HDR filter actually excluded some modes. If every
+                // mode supports the HDR type (typical phones), keep the setFrameRate() path.
+                boolean requiresExactHdrMode = hdrFilterApplied &&
+                        eligibleModes.size() < display.getSupportedModes().length;
                 if (requiresExactHdrMode || Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
                         display.getMode().getPhysicalWidth() != bestMode.getPhysicalWidth() ||
                         display.getMode().getPhysicalHeight() != bestMode.getPhysicalHeight()) {
