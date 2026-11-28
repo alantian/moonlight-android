@@ -903,6 +903,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // On M, we can explicitly set the optimal display mode
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Display.Mode currentMode = display.getMode();
             List<Display.Mode> eligibleModes = new ArrayList<>();
             if (acceptableHdrTypes.length > 0) {
                 for (Display.Mode mode : display.getSupportedModes()) {
@@ -914,26 +915,27 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     LimeLog.warning("No display mode supports the requested HDR type; using normal mode selection");
                 }
             }
-            if (eligibleModes.isEmpty()) {
+            boolean hdrFilterApplied = !eligibleModes.isEmpty();
+            if (!hdrFilterApplied) {
                 eligibleModes.addAll(Arrays.asList(display.getSupportedModes()));
             }
 
-            // Start from the mode Android is actually using. A candidate may be
-            // rejected by the resolution/refresh-rate constraints below; in that
-            // case we must keep the current mode instead of retaining an arbitrary
-            // first HDR-eligible mode that was never validated by those constraints.
-            Display.Mode bestMode = display.getMode();
+            // An HDR request must be optimized entirely within the matching HDR set. Keep the
+            // current mode as the baseline only when it belongs to that set; otherwise the first
+            // candidate that passes the resolution constraints establishes the HDR baseline.
+            Display.Mode bestMode = (!hdrFilterApplied || modeSupportsAnyHdrType(currentMode, acceptableHdrTypes)) ?
+                    currentMode : null;
             boolean isNativeResolutionStream = PreferenceConfiguration.isNativeResolution(prefConfig.width, prefConfig.height);
-            boolean refreshRateIsGood = isRefreshRateGoodMatch(bestMode.getRefreshRate());
-            boolean refreshRateIsEqual = isRefreshRateEqualMatch(bestMode.getRefreshRate());
+            boolean refreshRateIsGood = bestMode != null && isRefreshRateGoodMatch(bestMode.getRefreshRate());
+            boolean refreshRateIsEqual = bestMode != null && isRefreshRateEqualMatch(bestMode.getRefreshRate());
 
-            LimeLog.info("Current display mode: "+bestMode.getPhysicalWidth()+"x"+
-                    bestMode.getPhysicalHeight()+"x"+bestMode.getRefreshRate());
+            LimeLog.info("Current display mode: "+currentMode.getPhysicalWidth()+"x"+
+                    currentMode.getPhysicalHeight()+"x"+currentMode.getRefreshRate());
 
             for (Display.Mode candidate : eligibleModes) {
-                boolean refreshRateReduced = candidate.getRefreshRate() < bestMode.getRefreshRate();
-                boolean resolutionReduced = candidate.getPhysicalWidth() < bestMode.getPhysicalWidth() ||
-                        candidate.getPhysicalHeight() < bestMode.getPhysicalHeight();
+                Display.Mode comparisonMode = bestMode != null ? bestMode : currentMode;
+                boolean resolutionReduced = candidate.getPhysicalWidth() < comparisonMode.getPhysicalWidth() ||
+                        candidate.getPhysicalHeight() < comparisonMode.getPhysicalHeight();
                 boolean resolutionFitsStream = candidate.getPhysicalWidth() >= prefConfig.width &&
                         candidate.getPhysicalHeight() >= prefConfig.height;
 
@@ -961,13 +963,20 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     continue;
                 }
 
-                if (mayReduceRefreshRate() && refreshRateIsEqual && !isRefreshRateEqualMatch(candidate.getRefreshRate())) {
+                // There is no valid HDR baseline yet. The first resolution-compatible HDR mode
+                // must not be compared against an SDR mode's refresh rate.
+                if (bestMode == null) {
+                    // Accept this candidate as the baseline
+                }
+                else if (mayReduceRefreshRate() && refreshRateIsEqual && !isRefreshRateEqualMatch(candidate.getRefreshRate())) {
                     // If we had an equal refresh rate and this one is not, skip it. In min latency
                     // mode, we want to always prefer the highest frame rate even though it may cause
                     // microstuttering.
                     continue;
                 }
                 else if (refreshRateIsGood) {
+                    boolean refreshRateReduced = candidate.getRefreshRate() < bestMode.getRefreshRate();
+
                     // We've already got a good match, so if this one isn't also good, it's not
                     // worth considering at all.
                     if (!isRefreshRateGoodMatch(candidate.getRefreshRate())) {
@@ -992,7 +1001,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 else if (!isRefreshRateGoodMatch(candidate.getRefreshRate())) {
                     // We didn't have a good match and this match isn't good either, so just don't
                     // reduce the refresh rate.
-                    if (refreshRateReduced) {
+                    if (candidate.getRefreshRate() < bestMode.getRefreshRate()) {
                         continue;
                     }
                 } else {
@@ -1005,6 +1014,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 bestMode = candidate;
                 refreshRateIsGood = isRefreshRateGoodMatch(candidate.getRefreshRate());
                 refreshRateIsEqual = isRefreshRateEqualMatch(candidate.getRefreshRate());
+            }
+
+            if (bestMode == null) {
+                LimeLog.warning("HDR-capable modes exist but none met the display mode constraints");
+                bestMode = currentMode;
             }
 
             LimeLog.info("Best display mode: "+bestMode.getPhysicalWidth()+"x"+
