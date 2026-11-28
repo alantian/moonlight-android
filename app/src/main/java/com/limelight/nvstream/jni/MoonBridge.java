@@ -152,6 +152,7 @@ public class MoonBridge {
     public static final short LI_CCAP_SC26_BUTTONS    = 0x1000; // Physical pad/trigger clicks and explicit touch sensors
     public static final short LI_CCAP_STEAM_SETTINGS  = 0x2000; // Vibepollo extension: applies Steam Controller settings writes
     public static final short LI_CCAP_STEAM_ATTRIBUTES = 0x4000; // Vibepollo extension: sends the real Steam Controller's firmware attributes
+    public static final short LI_CCAP_HAPTICS_PCM     = (short) 0x8000; // Vibepollo extension: renders controller haptic PCM (0x5601)
 
     // Which fields of a Steam Controller attributes event carry a value read from the controller
     public static final int LI_SCATTR_FIRMWARE_BUILD_TIME   = 0x01;
@@ -410,6 +411,16 @@ public class MoonBridge {
         }
     }
 
+    /**
+     * Controller haptic PCM (0x5601): {@code frames} 48 kHz S16LE stereo frames in {@code pcm}.
+     * Called on the control receive thread; must not block. {@code pcm} is reused after return.
+     */
+    public static void bridgeClControllerHaptics(short controllerNumber, byte[] pcm, int frames) {
+        if (connectionListener != null) {
+            connectionListener.controllerHaptics(controllerNumber, pcm, frames);
+        }
+    }
+
     public static void setupBridge(VideoDecoderRenderer videoRenderer, AudioRenderer audioRenderer, NvConnectionListener connectionListener) {
         MoonBridge.videoRenderer = videoRenderer;
         MoonBridge.audioRenderer = audioRenderer;
@@ -431,7 +442,8 @@ public class MoonBridge {
                                               byte[] riAesKey, byte[] riAesIv,
                                               int videoCapabilities,
                                               int colorSpace, int colorRange,
-                                              int supportedAudioCodecs);
+                                              int supportedAudioCodecs,
+                                              boolean controllerHapticsPcm);
 
     public static native void stopConnection();
 

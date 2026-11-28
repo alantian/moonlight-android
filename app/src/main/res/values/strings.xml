@@ -194,6 +194,8 @@
     <string name="title_seekbar_vibrate_fallback_strength">Adjust emulated rumble intensity</string>
     <string name="summary_seekbar_vibrate_fallback_strength">Amplify or reduce the vibration intensity on your device</string>
     <string name="suffix_seekbar_vibrate_fallback_strength">%</string>
+    <string name="title_checkbox_dualsense_haptics">Native DualSense haptics (USB)</string>
+    <string name="summary_checkbox_dualsense_haptics">Plays the host\'s haptic waveform on a DualSense connected by USB, through its voice coils. Needs a Vibeshine/Vibepollo host; other hosts and Bluetooth controllers keep normal rumble.</string>
     <string name="title_seekbar_deadzone">Adjust analog stick deadzone</string>
     <string name="summary_seekbar_deadzone">Note: Some games can enforce a larger deadzone than what Moonlight is configured to use.</string>
     <string name="suffix_seekbar_deadzone">%</string>

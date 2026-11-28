@@ -32,4 +32,12 @@ public interface NvConnectionListener {
      * (id, lo, hi) triples, or 0x8E with none. The driver that owns the controller applies it.
      */
     void steamSettings(short controllerNumber, byte command, byte[] triples);
+
+    /**
+     * Controller haptic PCM from a Vibepollo/Vibeshine host (0x5601): {@code frames} 48 kHz
+     * S16LE stereo actuator frames for a controller that advertised LI_CCAP_HAPTICS_PCM.
+     * Called on the control receive thread every few ms; must not block. {@code pcm} is
+     * reused after returning.
+     */
+    void controllerHaptics(short controllerNumber, byte[] pcm, int frames);
 }

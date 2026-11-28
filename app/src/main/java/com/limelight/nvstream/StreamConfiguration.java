@@ -41,6 +41,7 @@ public class StreamConfiguration {
     private boolean clientVrrRequested;
     private int supportedAudioCodecs;
     private boolean enableUltraLowLatency;
+    private boolean controllerHapticsPcm;
 
     public static class Builder {
         private StreamConfiguration config = new StreamConfiguration();
@@ -176,6 +177,12 @@ public class StreamConfiguration {
             return this;
         }
 
+        // Registers the controller haptic PCM callback (ML_FF_HAPTICS_PCM) for this session
+        public StreamConfiguration.Builder setControllerHapticsPcm(boolean enable) {
+            config.controllerHapticsPcm = enable;
+            return this;
+        }
+
         public StreamConfiguration build() {
             return config;
         }
@@ -253,6 +260,10 @@ public class StreamConfiguration {
         return audioConfiguration;
     }
     
+    public boolean getControllerHapticsPcm() {
+        return controllerHapticsPcm;
+    }
+
     public int getSupportedVideoFormats() {
         return supportedVideoFormats;
     }

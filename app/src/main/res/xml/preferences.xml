@@ -222,6 +222,11 @@
             android:text="@string/suffix_seekbar_vibrate_fallback_strength"
             android:title="@string/title_seekbar_vibrate_fallback_strength"/>
         <CheckBoxPreference
+            android:key="checkbox_dualsense_haptics"
+            android:title="@string/title_checkbox_dualsense_haptics"
+            android:summary="@string/summary_checkbox_dualsense_haptics"
+            android:defaultValue="true" />
+        <CheckBoxPreference
             android:key="checkbox_flip_face_buttons"
             android:title="@string/title_checkbox_flip_face_buttons"
             android:summary="@string/summary_checkbox_flip_face_buttons"
