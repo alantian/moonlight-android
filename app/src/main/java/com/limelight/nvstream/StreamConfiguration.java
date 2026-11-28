@@ -32,6 +32,7 @@ public class StreamConfiguration {
     private MoonBridge.AudioConfiguration audioConfiguration;
     private int supportedVideoFormats;
     private int attachedGamepadMask;
+    private int attachedPlayStationGamepadMask;
     private int encryptionFlags;
     private int colorRange;
     private int colorSpace;
@@ -120,6 +121,11 @@ public class StreamConfiguration {
 
         public StreamConfiguration.Builder setPersistGamepadsAfterDisconnect(boolean value) {
             config.persistGamepadsAfterDisconnect = value;
+            return this;
+        }
+
+        public StreamConfiguration.Builder setAttachedPlayStationGamepadMask(int mask) {
+            config.attachedPlayStationGamepadMask = mask;
             return this;
         }
 
@@ -244,6 +250,10 @@ public class StreamConfiguration {
 
     public boolean getPersistGamepadsAfterDisconnect() {
         return persistGamepadsAfterDisconnect;
+    }
+
+    public int getAttachedPlayStationGamepadMask() {
+        return attachedPlayStationGamepadMask;
     }
 
     public String getClientName() {

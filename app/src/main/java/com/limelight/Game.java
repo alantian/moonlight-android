@@ -438,6 +438,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             gamepadMask |= 1;
         }
 
+        int playStationGamepadMask = ControllerHandler.getAttachedPlayStationControllerMask(this);
+        if (!prefConfig.multiController) {
+            // Everything is reported as gamepad 1, so only flag it if the first pad is a PlayStation one
+            playStationGamepadMask &= 1;
+        }
+        playStationGamepadMask &= gamepadMask;
+
         // Set to the optimal mode for streaming
         float displayRefreshRate = prepareDisplayForRendering();
         LimeLog.info("Display refresh rate: "+displayRefreshRate);
@@ -478,6 +485,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setRemoteConfiguration(StreamConfiguration.STREAM_CFG_AUTO) // NvConnection will perform LAN and VPN detection
                 .setSupportedVideoFormats(supportedVideoFormats)
                 .setAttachedGamepadMask(gamepadMask)
+                .setAttachedPlayStationGamepadMask(playStationGamepadMask)
                 .setClientRefreshRateX100((int)(displayRefreshRate * 100))
                 .setAudioConfiguration(prefConfig.audioConfiguration)
                 .setColorSpace(decoderRenderer.getPreferredColorSpace())

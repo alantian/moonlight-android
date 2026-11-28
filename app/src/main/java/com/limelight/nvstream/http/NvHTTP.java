@@ -866,6 +866,9 @@ public class NvHTTP {
             "&remoteControllersBitmap=" + context.streamConfig.getAttachedGamepadMask() +
             "&gcmap=" + context.streamConfig.getAttachedGamepadMask() +
             "&gcpersist="+(context.streamConfig.getPersistGamepadsAfterDisconnect() ? 1 : 0) +
+            // PlayStation-controller hint (Vibeshine); ignored by other hosts
+            (context.streamConfig.getAttachedPlayStationGamepadMask() != 0 ?
+                    "&psmap=" + context.streamConfig.getAttachedPlayStationGamepadMask() : "") +
             MoonBridge.getLaunchUrlQueryParameters());
         if ((verb.equals("launch") && !getXmlString(xmlStr, "gamesession", true).equals("0") ||
                 (verb.equals("resume") && !getXmlString(xmlStr, "resume", true).equals("0")))) {

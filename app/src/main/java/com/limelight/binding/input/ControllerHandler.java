@@ -365,6 +365,32 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         return device.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC;
     }
 
+    // Mask of the slots in getAttachedControllerMask() that are PlayStation controllers.
+    // Sent to Vibeshine as the psmap launch hint (it waits for the virtual DualSense and
+    // its audio endpoint before starting the game). The USB driver only claims Xbox pads.
+    public static short getAttachedPlayStationControllerMask(Context context) {
+        int count = 0;
+        short mask = 0;
+
+        InputManager im = (InputManager) context.getSystemService(Context.INPUT_SERVICE);
+        for (int id : im.getInputDeviceIds()) {
+            InputDevice dev = im.getInputDevice(id);
+            if (dev == null) {
+                continue;
+            }
+
+            if (hasJoystickAxes(dev)) {
+                if (dev.getVendorId() == 0x054c || // Sony
+                        MoonBridge.guessControllerType(dev.getVendorId(), dev.getProductId()) == MoonBridge.LI_CTYPE_PS) {
+                    mask |= 1 << count;
+                }
+                count++;
+            }
+        }
+
+        return mask;
+    }
+
     public static short getAttachedControllerMask(Context context) {
         int count = 0;
         short mask = 0;
