@@ -213,6 +213,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     public static final String EXTRA_HTTPS_PORT = "HttpsPort";
     public static final String EXTRA_APP_NAME = "AppName";
     public static final String EXTRA_APP_ID = "AppId";
+    public static final String EXTRA_APP_UUID = "AppUuid";
     public static final String EXTRA_UNIQUEID = "UniqueId";
     public static final String EXTRA_PC_UUID = "UUID";
     public static final String EXTRA_PC_NAME = "PcName";
@@ -359,6 +360,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         byte[] derCertData = Game.this.getIntent().getByteArrayExtra(EXTRA_SERVER_CERT);
 
         app = new NvApp(appName != null ? appName : "app", appId, appSupportsHdr);
+        app.setUuid(Game.this.getIntent().getStringExtra(EXTRA_APP_UUID));
 
         X509Certificate serverCert = null;
         try {
@@ -2696,9 +2698,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         computer.uuid = Game.this.getIntent().getStringExtra(EXTRA_PC_UUID);
         ShortcutHelper shortcutHelper = new ShortcutHelper(this);
         shortcutHelper.reportComputerShortcutUsed(computer);
-        if (appName != null) {
-            // This may be null if launched from the "Resume Session" PC context menu item
+        if (appName != null && !app.isHostControl()) {
+            // This may be null if launched from the "Resume Session" PC context menu item.
+            // Vibeshine host controls are per-session tiles, not games to offer as shortcuts.
             shortcutHelper.reportGameLaunched(computer, app);
+        }
+
+        if (app.getHostControl() == NvApp.HOST_CONTROL_REMOTE_INPUT) {
+            // Vibeshine Remote Input streams a black picture; make that expected
+            runOnUiThread(() -> Toast.makeText(Game.this,
+                    getResources().getString(R.string.host_control_remote_input_toast),
+                    Toast.LENGTH_LONG).show());
         }
     }
 

@@ -338,6 +338,22 @@ public class NvConnection {
             }
         }
         
+        // Vibeshine host controls (Remote Monitor/Input, Resume, running-game copy) are
+        // dispatched by the host from /launch and join beside the running game, so never
+        // resume or quit it for them.
+        if (app.isHostControl()) {
+            try {
+                return launchNotRunningApp(h, context);
+            } catch (HostHttpResponseException e) {
+                if (e.getErrorCode() == 410) {
+                    // The host completed an action without a stream; its message is the result
+                    context.connListener.displayMessage(e.getErrorMessage());
+                    return false;
+                }
+                throw e;
+            }
+        }
+
         // If there's a game running, resume it
         if (h.getCurrentGame(serverInfo) != 0) {
             try {

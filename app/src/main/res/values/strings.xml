@@ -390,6 +390,19 @@
     <string name="summary_edit_client_name">Name this device reports to the host (shown by Vibeshine/Apollo for sessions and virtual displays). Leave empty to use the device name.</string>
     <string name="title_checkbox_client_vrr">Request VRR capture</string>
     <string name="summary_checkbox_client_vrr">Ask the host to capture its virtual display with variable-refresh timing for lower latency (Vibeshine). Best with a display that supports adaptive refresh. Ignored by other hosts.</string>
+    <!-- Vibeshine remote-session host controls -->
+    <string name="host_control_running_game">Join %1$s</string>
+    <string name="host_control_resume">Resume session</string>
+    <string name="host_control_remote_monitor">Join as extra monitor</string>
+    <string name="host_control_remote_input">Join as input only</string>
+    <string name="host_control_disconnect_monitor">Disconnect monitor</string>
+    <string name="host_control_disconnect_input">Disconnect input</string>
+    <string name="host_control_terminate">Terminate stream</string>
+    <string name="host_control_terminate_confirmation">Close the active stream and its app on the host? Remote Monitor and Remote Input clients stay connected.</string>
+    <string name="host_control_waiting">Waiting for the host…</string>
+    <string name="host_control_done">Done.</string>
+    <string name="host_control_menu_run">Run</string>
+    <string name="host_control_remote_input_toast">Input only: your keyboard, mouse and controllers drive the host. No video is streamed.</string>
     <string name="client_warning_virtual_display_disabled">This client disabled the virtual display requested by the host. Streaming continues with the existing display. To use a virtual display, enable it in Moonlight\'s settings.</string>
 
     <!-- Vibeshine host actions -->
