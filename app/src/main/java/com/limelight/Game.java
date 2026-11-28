@@ -515,6 +515,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setAttachedPlayStationGamepadMask(playStationGamepadMask)
                 .setClientRefreshRateX100((int)(displayRefreshRate * 100))
                 .setAudioConfiguration(prefConfig.audioConfiguration)
+                .setSupportedAudioCodecs(prefConfig.dolbyPassthrough ?
+                        AndroidAudioRenderer.getSupportedPassthroughCodecs(prefConfig.audioConfiguration) : 0)
                 .setColorSpace(decoderRenderer.getPreferredColorSpace())
                 .setColorRange(decoderRenderer.getPreferredColorRange())
                 .setPersistGamepadsAfterDisconnect(!prefConfig.multiController)

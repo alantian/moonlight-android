@@ -39,6 +39,7 @@ public class StreamConfiguration {
     private boolean persistGamepadsAfterDisconnect;
     private String clientName;
     private boolean clientVrrRequested;
+    private int supportedAudioCodecs;
 
     public static class Builder {
         private StreamConfiguration config = new StreamConfiguration();
@@ -151,6 +152,11 @@ public class StreamConfiguration {
         
         public StreamConfiguration.Builder setSupportedVideoFormats(int supportedVideoFormats) {
             config.supportedVideoFormats = supportedVideoFormats;
+            return this;
+        }
+
+        public StreamConfiguration.Builder setSupportedAudioCodecs(int supportedAudioCodecs) {
+            config.supportedAudioCodecs = supportedAudioCodecs;
             return this;
         }
 
@@ -271,6 +277,10 @@ public class StreamConfiguration {
 
     public int getClientRefreshRateX100() {
         return clientRefreshRateX100;
+    }
+
+    public int getSupportedAudioCodecs() {
+        return supportedAudioCodecs;
     }
 
     public int getColorRange() {

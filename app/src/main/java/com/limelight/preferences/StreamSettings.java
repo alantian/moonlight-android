@@ -284,6 +284,13 @@ public class StreamSettings extends Activity {
                 screen.removePreference(category);
             }
 
+            // Dolby passthrough needs AudioTrack.isDirectPlaybackSupported() (Android 10)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                Preference dolbyPref = findPreference(PreferenceConfiguration.DOLBY_PASSTHROUGH_PREF_STRING);
+                dolbyPref.setEnabled(false);
+                dolbyPref.setSummary(R.string.summary_checkbox_dolby_passthrough_unsupported);
+            }
+
             // Hide remote desktop mouse mode on pre-Oreo (which doesn't have pointer capture)
             // and NVIDIA SHIELD devices (which support raw mouse input in pointer capture mode)
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
