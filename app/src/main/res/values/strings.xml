@@ -315,4 +315,6 @@
     <string name="vdisplay_not_supported"><![CDATA[This host doesn\'t report virtual display support. Use a host such as <a href=\"https://github.com/Nonary/vibeshine\">Vibeshine</a> or <a href=\"https://github.com/ClassicOldSong/Apollo\">Apollo</a>. The stream will use the host\'s default display.]]></string>
     <string name="proceed">Proceed</string>
     <string name="cancel">Cancel</string>
+    <string name="title_edit_client_name">Client name</string>
+    <string name="summary_edit_client_name">Name this device reports to the host (shown by Vibeshine/Apollo for sessions and virtual displays). Leave empty to use the device name.</string>
 </resources>

@@ -223,6 +223,12 @@
             android:title="@string/title_checkbox_host_audio"
             android:summary="@string/summary_checkbox_host_audio"
             android:defaultValue="false" />
+        <EditTextPreference
+            android:key="edit_client_name"
+            android:title="@string/title_edit_client_name"
+            android:summary="@string/summary_edit_client_name"
+            android:singleLine="true"
+            android:defaultValue="" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_ui_settings"
         android:key="category_ui_settings">

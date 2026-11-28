@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.preference.PreferenceManager;
+import android.provider.Settings;
 import android.view.Display;
 
 import com.limelight.nvstream.jni.MoonBridge;
@@ -33,6 +34,7 @@ public class PreferenceConfiguration {
     private static final String STRETCH_PREF_STRING = "checkbox_stretch_video";
     private static final String USE_VIRTUAL_DISPLAY_PREF_STRING = "checkbox_use_virtual_display";
     private static final String RESOLUTION_SCALE_FACTOR_PREF_STRING = "seekbar_resolution_scale_factor";
+    private static final String CLIENT_NAME_PREF_STRING = "edit_client_name";
     private static final String SOPS_PREF_STRING = "checkbox_enable_sops";
     private static final String DISABLE_TOASTS_PREF_STRING = "checkbox_disable_warnings";
     private static final String HOST_AUDIO_PREF_STRING = "checkbox_host_audio";
@@ -133,6 +135,7 @@ public class PreferenceConfiguration {
     public int oscOpacity;
     public boolean stretchVideo, useVirtualDisplay, enableSops, playHostAudio, disableWarnings;
     public int resolutionScaleFactor;
+    public String clientNameOverride;
     public String language;
     public boolean smallIconMode, multiController, usbDriver, flipFaceButtons;
     public boolean onscreenController;
@@ -448,6 +451,31 @@ public class PreferenceConfiguration {
                 Build.FINGERPRINT.contains("PPR1.180610.011/4079208_2235.1395");
     }
 
+    // Name sent to the host as clientName: the user's override, or this device's name
+    public static String getClientName(Context context, PreferenceConfiguration prefConfig) {
+        if (prefConfig.clientNameOverride != null && !prefConfig.clientNameOverride.isEmpty()) {
+            return prefConfig.clientNameOverride;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+            try {
+                String deviceName = Settings.Global.getString(context.getContentResolver(), Settings.Global.DEVICE_NAME);
+                if (deviceName != null && !deviceName.trim().isEmpty()) {
+                    return deviceName.trim();
+                }
+            } catch (SecurityException e) {
+                // Fall through to the model name
+            }
+        }
+
+        String manufacturer = Build.MANUFACTURER != null ? Build.MANUFACTURER.trim() : "";
+        String model = Build.MODEL != null ? Build.MODEL.trim() : "";
+        if (manufacturer.isEmpty() || model.toLowerCase().startsWith(manufacturer.toLowerCase())) {
+            return model;
+        }
+        return manufacturer + " " + model;
+    }
+
     public static PreferenceConfiguration readPreferences(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         PreferenceConfiguration config = new PreferenceConfiguration();
@@ -580,6 +608,7 @@ public class PreferenceConfiguration {
         config.useVirtualDisplay = prefs.getBoolean(USE_VIRTUAL_DISPLAY_PREF_STRING, DEFAULT_USE_VIRTUAL_DISPLAY);
         config.resolutionScaleFactor = prefs.getInt(RESOLUTION_SCALE_FACTOR_PREF_STRING, DEFAULT_RESOLUTION_SCALE_FACTOR);
         config.enableSops = prefs.getBoolean(SOPS_PREF_STRING, DEFAULT_SOPS);
+        config.clientNameOverride = prefs.getString(CLIENT_NAME_PREF_STRING, "").trim();
         config.stretchVideo = prefs.getBoolean(STRETCH_PREF_STRING, DEFAULT_STRETCH);
         config.playHostAudio = prefs.getBoolean(HOST_AUDIO_PREF_STRING, DEFAULT_HOST_AUDIO);
         config.smallIconMode = prefs.getBoolean(SMALL_ICONS_PREF_STRING, getDefaultSmallMode(context));

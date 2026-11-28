@@ -809,6 +809,23 @@ public class NvHTTP {
         return sb.toString();
     }
 
+    // clientName (Apollo/Vibeshine) names this device in the host's session and virtual display
+    // UI. Other hosts ignore unknown launch parameters, so it is always sent when known.
+    private static String getClientNameQueryParameter(ConnectionContext context) {
+        String clientName = context.streamConfig.getClientName();
+        if (clientName == null || clientName.trim().isEmpty()) {
+            return "";
+        }
+
+        // The query string is canonicalized (but not split-aware) by OkHttp, so strip the
+        // characters that would break parameter parsing instead of percent-encoding them.
+        clientName = clientName.replaceAll("[&=#%+?\\p{Cntrl}]", "").trim();
+        if (clientName.length() > 64) {
+            clientName = clientName.substring(0, 64).trim();
+        }
+        return clientName.isEmpty() ? "" : "&clientName=" + clientName;
+    }
+
     public boolean launchApp(ConnectionContext context, String verb, int appId, boolean enableHdr) throws IOException, XmlPullParserException {
         // Using an FPS value over 60 causes SOPS to default to 720p60,
         // so force it to 0 to ensure the correct resolution is set. We
@@ -840,6 +857,7 @@ public class NvHTTP {
             "&rikeyid="+context.riKeyId +
             (!enableHdr ? "" : "&hdrMode=1&clientHdrCapVersion=0&clientHdrCapSupportedFlagsInUint32=0&clientHdrCapMetaDataId=NV_STATIC_METADATA_TYPE_1&clientHdrCapDisplayData=0x0x0x0x0x0x0x0x0x0x0") +
             getVirtualDisplayQueryParameters(context) +
+            getClientNameQueryParameter(context) +
             "&localAudioPlayMode=" + (context.streamConfig.getPlayLocalAudio() ? 1 : 0) +
             "&surroundAudioInfo=" + context.streamConfig.getAudioConfiguration().getSurroundAudioInfo() +
             "&remoteControllersBitmap=" + context.streamConfig.getAttachedGamepadMask() +
