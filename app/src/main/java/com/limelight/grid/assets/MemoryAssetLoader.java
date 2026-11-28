@@ -29,7 +29,8 @@ public class MemoryAssetLoader {
     private static final HashMap<String, SoftReference<ScaledBitmap>> evictionCache = new HashMap<>();
 
     private static String constructKey(CachedAppAssetLoader.LoaderTuple tuple) {
-        return tuple.computer.uuid+"-"+tuple.app.getAppId();
+        String artVersion = tuple.app.getArtVersion();
+        return tuple.computer.uuid+"-"+tuple.app.getAppId()+(artVersion != null ? "-"+artVersion : "");
     }
 
     public ScaledBitmap loadBitmapFromCache(CachedAppAssetLoader.LoaderTuple tuple) {

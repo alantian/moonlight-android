@@ -32,7 +32,37 @@ public class DiskAssetLoader {
                 ((ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE)).isLowRamDevice();
     }
 
+    private static String artVersionFileName(CachedAppAssetLoader.LoaderTuple tuple) {
+        return tuple.app.getAppId() + ".artversion";
+    }
+
+    // If the host reports an ArtVersion (Vibeshine), drop cached box art that was stored for a
+    // different version so cover changes propagate. Hosts without ArtVersion keep the old behavior.
+    private boolean ensureCachedArtVersionCurrent(CachedAppAssetLoader.LoaderTuple tuple) {
+        String artVersion = tuple.app.getArtVersion();
+        if (artVersion == null || artVersion.isEmpty()) {
+            return true;
+        }
+
+        String cachedVersion = null;
+        try (InputStream in = CacheHelper.openCacheFileForInput(cacheDir, "boxart", tuple.computer.uuid, artVersionFileName(tuple))) {
+            cachedVersion = CacheHelper.readInputStreamToString(in).trim();
+        } catch (IOException ignored) {
+        }
+
+        if (artVersion.equals(cachedVersion)) {
+            return true;
+        }
+
+        CacheHelper.deleteCacheFile(cacheDir, "boxart", tuple.computer.uuid, tuple.app.getAppId() + ".png");
+        CacheHelper.deleteCacheFile(cacheDir, "boxart", tuple.computer.uuid, artVersionFileName(tuple));
+        return false;
+    }
+
     public boolean checkCacheExists(CachedAppAssetLoader.LoaderTuple tuple) {
+        if (!ensureCachedArtVersionCurrent(tuple)) {
+            return false;
+        }
         return CacheHelper.cacheFileExists(cacheDir, "boxart", tuple.computer.uuid, tuple.app.getAppId() + ".png");
     }
 
@@ -59,6 +89,10 @@ public class DiskAssetLoader {
     }
 
     public ScaledBitmap loadBitmapFromCache(CachedAppAssetLoader.LoaderTuple tuple, int sampleSize) {
+        if (!ensureCachedArtVersionCurrent(tuple)) {
+            return null;
+        }
+
         File file = getFile(tuple.computer.uuid, tuple.app.getAppId());
 
         // Don't bother with anything if it doesn't exist
@@ -157,6 +191,16 @@ public class DiskAssetLoader {
         } catch (IOException e) {
             e.printStackTrace();
         } finally {
+            String artVersion = tuple.app.getArtVersion();
+            if (success && artVersion != null && !artVersion.isEmpty()) {
+                try (final OutputStream versionOut = CacheHelper.openCacheFileForOutput(
+                        cacheDir, "boxart", tuple.computer.uuid, artVersionFileName(tuple))) {
+                    CacheHelper.writeStringToOutputStream(versionOut, artVersion);
+                } catch (IOException e) {
+                    e.printStackTrace();
+                }
+            }
+
             if (!success) {
                 LimeLog.warning("Unable to populate cache with tuple: "+tuple);
                 CacheHelper.deleteCacheFile(cacheDir, "boxart", tuple.computer.uuid, tuple.app.getAppId() + ".png");

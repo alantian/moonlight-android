@@ -632,6 +632,12 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                                 existingApp.app.setAppName(app.getAppName());
                                 updated = true;
                             }
+                            // Vibeshine bumps ArtVersion when the cover art changes
+                            if (!java.util.Objects.equals(existingApp.app.getArtVersion(), app.getArtVersion())) {
+                                existingApp.app.setArtVersion(app.getArtVersion());
+                                existingApp.app.setUuid(app.getUuid());
+                                updated = true;
+                            }
 
                             foundExistingApp = true;
                             break;
