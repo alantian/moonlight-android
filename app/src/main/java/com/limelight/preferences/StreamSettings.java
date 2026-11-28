@@ -292,6 +292,11 @@ public class StreamSettings extends Activity {
                 dolbyPref.setSummary(R.string.summary_checkbox_dolby_passthrough_unsupported);
             }
 
+            // AAudio needs Android 8.0; older devices always use AudioTrack
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                findPreference(PreferenceConfiguration.AUDIO_RENDERER_PREF_STRING).setEnabled(false);
+            }
+
             // Hide remote desktop mouse mode on pre-Oreo (which doesn't have pointer capture)
             // and NVIDIA SHIELD devices (which support raw mouse input in pointer capture mode)
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||

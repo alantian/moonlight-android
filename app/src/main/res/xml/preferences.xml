@@ -80,6 +80,13 @@
             android:entries="@array/audio_config_names"
             android:entryValues="@array/audio_config_values"
             android:defaultValue="2" />
+        <ListPreference
+            android:key="list_audio_renderer"
+            android:title="@string/title_audio_renderer_list"
+            android:summary="@string/summary_audio_renderer_list"
+            android:entries="@array/audio_renderer_names"
+            android:entryValues="@array/audio_renderer_values"
+            android:defaultValue="audiotrack" />
         <CheckBoxPreference
             android:key="checkbox_enable_audiofx"
             android:title="@string/title_checkbox_enable_audiofx"
