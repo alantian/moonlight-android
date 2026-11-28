@@ -3148,14 +3148,18 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private static final int[] BITRATE_PRESETS_MBPS = {5, 10, 15, 20, 30, 40, 50, 60, 80, 100, 120, 150, 200, 300};
+    // Offered only once the host accepts runtime bitrates above 500 Mbps (Vibeshine canary)
+    private static final int[] BITRATE_PRESETS_EXTENDED_MBPS = {5, 10, 15, 20, 30, 40, 50, 60, 80, 100, 120, 150, 200, 300, 500, 750, 1000};
 
     private void showBitratePicker() {
         final int current = hostRuntimeControl.getCurrentBitrateKbps();
-        String[] labels = new String[BITRATE_PRESETS_MBPS.length];
+        final int[] presets = hostRuntimeControl.isAboveLegacyCapAllowed() ?
+                BITRATE_PRESETS_EXTENDED_MBPS : BITRATE_PRESETS_MBPS;
+        String[] labels = new String[presets.length];
         int checked = -1;
-        for (int i = 0; i < BITRATE_PRESETS_MBPS.length; i++) {
-            labels[i] = formatBitrate(this, BITRATE_PRESETS_MBPS[i] * 1000);
-            if (BITRATE_PRESETS_MBPS[i] * 1000 == current) {
+        for (int i = 0; i < presets.length; i++) {
+            labels[i] = formatBitrate(this, presets[i] * 1000);
+            if (presets[i] * 1000 == current) {
                 checked = i;
             }
         }
