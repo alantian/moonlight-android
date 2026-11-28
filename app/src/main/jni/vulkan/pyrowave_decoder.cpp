@@ -68,11 +68,77 @@ namespace {
     }
 }
 
-bool PyrowaveDeviceFeatures::query(const VkApi& vk, VkPhysicalDevice device) {
-    features2.pNext = &vk11;
-    vk11.pNext = &vk12;
-    vk12.pNext = &vk13;
-    vk13.pNext = nullptr;
+bool PyrowaveDeviceFeatures::query(const VkApi& vk, VkPhysicalDevice device, uint32_t apiVersion) {
+    uint32_t count = 0;
+    vk.vkEnumerateDeviceExtensionProperties(device, nullptr, &count, nullptr);
+    std::vector<VkExtensionProperties> available(count);
+    vk.vkEnumerateDeviceExtensionProperties(device, nullptr, &count, available.data());
+    const auto has = [&](const char* name) {
+        for (const auto& ext : available) {
+            if (strcmp(ext.extensionName, name) == 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // The chain, and the extensions for what isn't core: each struct goes in only where its
+    // extension is enabled
+    extensions.clear();
+    void** next = &features2.pNext;
+    const auto chain = [&](auto& features) {
+        *next = &features;
+        next = &features.pNext;
+    };
+    const auto chainExtension = [&](auto& features, const char* name) {
+        if (has(name)) {
+            chain(features);
+            extensions.push_back(name);
+        }
+    };
+    if (apiVersion >= VK_API_VERSION_1_2) {
+        chain(vk11);
+        chain(vk12);
+    }
+    else {
+        // Sampler YCbCr conversion and 16-bit storage are core in 1.1, with structs of their own,
+        // but Granite only reads those when their extensions are enabled too
+        chain(ycbcr);
+        if (has(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME)) {
+            extensions.push_back(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME);
+        }
+        chain(storage16);
+        if (has(VK_KHR_16BIT_STORAGE_EXTENSION_NAME)) {
+            extensions.push_back(VK_KHR_16BIT_STORAGE_EXTENSION_NAME);
+        }
+        chainExtension(storage8, VK_KHR_8BIT_STORAGE_EXTENSION_NAME);
+        chainExtension(float16Int8, VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
+        chainExtension(timeline, VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
+        chainExtension(hostQueryReset, VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME);
+        chainExtension(descriptorIndexing, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+        chainExtension(scalarBlockLayout, VK_EXT_SCALAR_BLOCK_LAYOUT_EXTENSION_NAME);
+        // Granite needs it before 1.2, without a features struct
+        if (has(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME)) {
+            extensions.push_back(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
+        }
+        if (has(VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME)) {
+            extensions.push_back(VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME);
+        }
+        // Granite only reads the driver ID with it enabled, and PyroWave picks the fragment
+        // path by it
+        if (has(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME)) {
+            extensions.push_back(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME);
+        }
+    }
+    if (apiVersion >= VK_API_VERSION_1_3) {
+        chain(vk13);
+    }
+    else {
+        chainExtension(subgroupSizeControl, VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME);
+        chainExtension(demote, VK_EXT_SHADER_DEMOTE_TO_HELPER_INVOCATION_EXTENSION_NAME);
+        chainExtension(sync2, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
+    }
+    *next = nullptr;
     vk.vkGetPhysicalDeviceFeatures2(device, &features2);
 
     // Robustness costs performance and nothing here needs it, and protected memory needs
@@ -81,9 +147,42 @@ bool PyrowaveDeviceFeatures::query(const VkApi& vk, VkPhysicalDevice device) {
     vk13.robustImageAccess = VK_FALSE;
     vk11.protectedMemory = VK_FALSE;
 
-    // What PyroWave's Vulkan backend and decoder can't do without
-    return vk13.synchronization2 && vk13.subgroupSizeControl && vk13.computeFullSubgroups &&
-           vk12.timelineSemaphore && vk11.samplerYcbcrConversion;
+    const unsigned major = VK_API_VERSION_MAJOR(apiVersion);
+    const unsigned minor = VK_API_VERSION_MINOR(apiVersion);
+    // What our side needs: rendering samples through a YCbCr conversion, and decodes are
+    // ordered and waited for on a timeline semaphore. (Moonlight X falls back to fences without
+    // timeline semaphores; that rides on its decode slots, which this tree doesn't have, so such
+    // devices aren't offered PyroWave.)
+    const bool hasYcbcr = apiVersion >= VK_API_VERSION_1_2 ? vk11.samplerYcbcrConversion : ycbcr.samplerYcbcrConversion;
+    const bool hasTimeline = apiVersion >= VK_API_VERSION_1_2 ? vk12.timelineSemaphore : timeline.timelineSemaphore;
+    // PyroWave's decoder can't do without subgroup size control
+    const bool hasSubgroupSizeControl = apiVersion >= VK_API_VERSION_1_3
+            ? vk13.subgroupSizeControl && vk13.computeFullSubgroups
+            : subgroupSizeControl.subgroupSizeControl && subgroupSizeControl.computeFullSubgroups;
+    if (!hasYcbcr) {
+        ALOGI("No PyroWave on Vulkan %u.%u without sampler YCbCr conversion", major, minor);
+        return false;
+    }
+    if (!hasTimeline) {
+        ALOGI("No PyroWave on a Vulkan %u.%u device without timeline semaphores", major, minor);
+        return false;
+    }
+    if (!hasSubgroupSizeControl) {
+        ALOGI("No PyroWave on a Vulkan %u.%u device without subgroup size control", major, minor);
+        return false;
+    }
+    // The vendored Granite (b6cffd5, with PyroWave 186f0393) still needs it below 1.3; later
+    // Granite emulates it
+    const bool hasSync2 = apiVersion >= VK_API_VERSION_1_3 ? vk13.synchronization2 : sync2.synchronization2;
+    if (!hasSync2) {
+        ALOGI("No PyroWave on a Vulkan %u.%u device without synchronization2", major, minor);
+        return false;
+    }
+    if (apiVersion < VK_API_VERSION_1_2 && !has(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME)) {
+        ALOGI("No PyroWave on a Vulkan 1.1 device without %s", VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
+        return false;
+    }
+    return true;
 }
 
 bool PyrowaveDecoder::loadLibrary() {
@@ -199,12 +298,13 @@ bool PyrowaveDecoder::init(int width, int height, bool tenBit) {
     // PyroWave picks the fragment path for Qualcomm and Mali. PowerVR is the same: on a Pixel 10
     // Pro at 2276x1280 10-bit, a frame took 6 ms that way and 15 ms on the compute path. To
     // compare the two: adb shell setprop debug.moonlight.pyrowave_path fragment (or compute)
-    VkPhysicalDeviceVulkan12Properties vk12Props {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES};
+    // (Core in Vulkan 1.2, and from VK_KHR_driver_properties before)
+    VkPhysicalDeviceDriverProperties driverProps {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
     VkPhysicalDeviceProperties2 props2 {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
-    props2.pNext = &vk12Props;
+    props2.pNext = &driverProps;
     vk_.vkGetPhysicalDeviceProperties2(info_.physicalDevice, &props2);
     bool prefersFragment = api.prefersFragmentPath(device_) ||
-                           vk12Props.driverID == VK_DRIVER_ID_IMAGINATION_PROPRIETARY;
+                           driverProps.driverID == VK_DRIVER_ID_IMAGINATION_PROPRIETARY;
     char forced[PROP_VALUE_MAX] = {};
     __system_property_get("debug.moonlight.pyrowave_path", forced);
     if (strcmp(forced, "fragment") == 0 || strcmp(forced, "compute") == 0) {

@@ -15,20 +15,45 @@ struct pyrowave_decoder_opaque;
 namespace vkr {
 
 // Features for a device PyroWave shares: everything the device supports except robustness, in
-// the chain PyroWave's Vulkan backend reads them from (VkPhysicalDeviceFeatures2 first). Points
-// into itself, so it stays put.
+// the chain PyroWave's Vulkan backend (Granite) reads them from (VkPhysicalDeviceFeatures2
+// first). Before Vulkan 1.3, what became core comes from extensions, which are enabled with their
+// own feature structs, as Granite looks for them: below 1.2 it reads each extension's struct
+// rather than VkPhysicalDeviceVulkan11/12Features, and below 1.3 the same for 1.3's. Points into
+// itself, so it stays put.
 struct PyrowaveDeviceFeatures {
     VkPhysicalDeviceFeatures2 features2 {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    // Vulkan 1.2 and later
     VkPhysicalDeviceVulkan11Features vk11 {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
     VkPhysicalDeviceVulkan12Features vk12 {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    // Vulkan 1.3 and later
     VkPhysicalDeviceVulkan13Features vk13 {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    // Before Vulkan 1.2
+    VkPhysicalDeviceSamplerYcbcrConversionFeatures ycbcr {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES};
+    VkPhysicalDevice16BitStorageFeatures storage16 {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES};
+    VkPhysicalDevice8BitStorageFeatures storage8 {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES};
+    VkPhysicalDeviceShaderFloat16Int8Features float16Int8 {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
+    VkPhysicalDeviceTimelineSemaphoreFeatures timeline {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES};
+    VkPhysicalDeviceHostQueryResetFeatures hostQueryReset {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES};
+    VkPhysicalDeviceDescriptorIndexingFeatures descriptorIndexing {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES};
+    VkPhysicalDeviceScalarBlockLayoutFeatures scalarBlockLayout {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES};
+    // Before Vulkan 1.3
+    VkPhysicalDeviceSubgroupSizeControlFeatures subgroupSizeControl {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES};
+    VkPhysicalDeviceShaderDemoteToHelperInvocationFeatures demote {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DEMOTE_TO_HELPER_INVOCATION_FEATURES};
+    VkPhysicalDeviceSynchronization2Features sync2 {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES};
+
+    // The extensions that provide them, to enable along with them
+    std::vector<const char*> extensions;
 
     PyrowaveDeviceFeatures() = default;
     PyrowaveDeviceFeatures(const PyrowaveDeviceFeatures&) = delete;
     PyrowaveDeviceFeatures& operator=(const PyrowaveDeviceFeatures&) = delete;
 
-    // Fills in what the device supports. False if it's short of what PyroWave's decoder needs.
-    bool query(const VkApi& vk, VkPhysicalDevice device);
+    // Fills in what the device supports, for a device used at apiVersion (1.1 to 1.3). False,
+    // logging why, if it's short of what we need around PyroWave (YCbCr conversion and timeline
+    // semaphores) or of what PyroWave can't do without (subgroup size control, synchronization2). The
+    // vendored PyroWave checks the rest when a decoder is made, which the renderer tries once
+    // (VulkanRenderer::probePyrowave()) before offering the codec.
+    bool query(const VkApi& vk, VkPhysicalDevice device, uint32_t apiVersion);
 };
 
 // A decoded picture: a full size Y plane and half size Cb and Cr planes, which stay in the

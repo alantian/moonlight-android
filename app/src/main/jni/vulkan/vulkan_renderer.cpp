@@ -149,6 +149,10 @@ namespace {
         VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME,
     };
 
+    // The newest Vulkan a PyroWave instance and device use, where they have it. PyroWave runs on
+    // 1.1 with extensions (PyrowaveDeviceFeatures::query()).
+    constexpr uint32_t kPyrowaveApiVersion = VK_API_VERSION_1_3;
+
     // Checks the parts of a physical device we can't run without
     bool deviceIsSuitable(VkApi& vk, VkPhysicalDevice device) {
         VkPhysicalDeviceProperties props;
@@ -194,13 +198,14 @@ bool VulkanRenderer::ConversionKey::operator==(const ConversionKey& other) const
 }
 
 VkInstance VulkanRenderer::createVkInstance(VkApi& vk, bool pyrowave, bool* hasColorspaceExt, InstanceSetup& setup) {
-    // PyroWave's Vulkan backend needs 1.3
-    const uint32_t apiVersion = pyrowave ? VK_API_VERSION_1_3 : VK_API_VERSION_1_1;
     uint32_t version = 0;
-    if (vk.vkEnumerateInstanceVersion(&version) != VK_SUCCESS || version < apiVersion) {
+    if (vk.vkEnumerateInstanceVersion(&version) != VK_SUCCESS || version < VK_API_VERSION_1_1) {
         ALOGI("Vulkan instance version too old");
         return VK_NULL_HANDLE;
     }
+    // PyroWave's Vulkan backend runs on 1.1 with extensions, and uses what's core up to 1.3
+    // where there is
+    const uint32_t apiVersion = pyrowave ? std::min(version, kPyrowaveApiVersion) : VK_API_VERSION_1_1;
 
     uint32_t count = 0;
     vk.vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
@@ -269,9 +274,19 @@ bool VulkanRenderer::prepareDevice(VkApi& vk, VkPhysicalDevice device, uint32_t 
         // PyroWave sees what the device has enabled, so give it all the device supports
         VkPhysicalDeviceProperties props;
         vk.vkGetPhysicalDeviceProperties(device, &props);
-        if (props.apiVersion < VK_API_VERSION_1_3 || !setup.pyrowave.query(vk, device)) {
+        // As the instance asked for (createVkInstance())
+        uint32_t instanceVersion = VK_API_VERSION_1_1;
+        vk.vkEnumerateInstanceVersion(&instanceVersion);
+        const uint32_t apiVersion = std::min({props.apiVersion, instanceVersion, kPyrowaveApiVersion});
+        if (!setup.pyrowave.query(vk, device, apiVersion)) {
             ALOGI("%s can't run PyroWave", props.deviceName);
             return false;
+        }
+        for (const char* name : setup.pyrowave.extensions) {
+            if (std::find_if(setup.extensions.begin(), setup.extensions.end(),
+                             [&](const char* enabled) { return strcmp(enabled, name) == 0; }) == setup.extensions.end()) {
+                setup.extensions.push_back(name);
+            }
         }
         setup.info.pNext = &setup.pyrowave.features2;
     }
@@ -517,12 +532,6 @@ bool VulkanRenderer::pickDevice() {
         if (!deviceIsSuitable(vk_, device)) {
             continue;
         }
-        VkPhysicalDeviceProperties deviceProps;
-        vk_.vkGetPhysicalDeviceProperties(device, &deviceProps);
-        if (config_.pyrowave && deviceProps.apiVersion < VK_API_VERSION_1_3) {
-            continue;
-        }
-
         uint32_t familyCount = 0;
         vk_.vkGetPhysicalDeviceQueueFamilyProperties(device, &familyCount, nullptr);
         std::vector<VkQueueFamilyProperties> families(familyCount);
