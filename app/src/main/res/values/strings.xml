@@ -330,4 +330,15 @@
     <string name="sleep_host_unsupported">The host does not support sleeping</string>
     <string name="sleep_host_failed">The host refused the sleep request</string>
     <string name="sleep_host_unknown">Sleep request outcome unknown; the host may already be asleep</string>
+    <string name="game_menu_title">Stream menu</string>
+    <string name="game_menu_disconnect">Disconnect</string>
+    <string name="game_menu_bitrate">Change bitrate (%1$s)</string>
+    <string name="game_menu_bitrate_up">Bitrate +</string>
+    <string name="game_menu_bitrate_down">Bitrate −</string>
+    <string name="game_menu_toggle_keyboard">Toggle keyboard</string>
+    <string name="bitrate_mbps">%1$.1f Mbps</string>
+    <string name="bitrate_change_title">Stream bitrate</string>
+    <string name="bitrate_changed">Bitrate: %1$s</string>
+    <string name="bitrate_change_clamped">Bitrate: %1$s (host limit)</string>
+    <string name="bitrate_change_failed">Bitrate change failed: %1$s</string>
 </resources>

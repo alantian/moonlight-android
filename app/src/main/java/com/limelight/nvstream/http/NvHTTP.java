@@ -963,6 +963,34 @@ public class NvHTTP {
         }
     }
 
+    /**
+     * GET a paired-HTTPS API path (e.g. "api/hardware-metrics") with the usual uniqueid/uuid
+     * query parameters. HTTP error statuses are returned, transport errors throw.
+     */
+    public HttpsResponse getHttpsApi(String pathSegments) throws IOException {
+        HttpUrl url = getHttpsUrl(true).newBuilder()
+                .addPathSegments(pathSegments)
+                .addQueryParameter("uniqueid", uniqueId)
+                .addQueryParameter("uuid", UUID.randomUUID().toString())
+                .build();
+        return requestHttps(httpClientLongConnectTimeout, url, false);
+    }
+
+    /**
+     * Vibeshine runtime bitrate: GET /bitrate?bitrate=kbps on the paired HTTPS port while
+     * we own an active session. Returns the bitrate the host applied (it clamps to its
+     * configured maximum). Throws HostHttpResponseException if the host refused.
+     */
+    public int setRuntimeBitrate(int bitrateKbps) throws IOException, XmlPullParserException {
+        String xmlStr = openHttpConnectionToString(httpClientLongConnectTimeout, getHttpsUrl(true),
+                "bitrate", "bitrate=" + bitrateKbps);
+        int applied = parseXmlInt(getXmlString(xmlStr, "bitrate", true));
+        if (applied <= 0) {
+            throw new HostHttpResponseException(500, "Host did not report the applied bitrate");
+        }
+        return applied;
+    }
+
     public static class SleepResult {
         // True only when the host replied 202 with SleepAccepted=1. Even then sleep is
         // not confirmed, only accepted.

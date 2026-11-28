@@ -35,14 +35,17 @@ import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.SpinnerDialog;
+import com.limelight.utils.HostRuntimeControl;
 import com.limelight.utils.UiHelper;
 
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.PictureInPictureParams;
 import android.app.Service;
 import android.content.ComponentName;
+import android.content.DialogInterface;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
@@ -146,6 +149,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private TextView notificationOverlayView;
     private int requestedNotificationOverlayVisibility = View.GONE;
     private TextView performanceOverlayView;
+
+    // Vibeshine runtime bitrate + hardware metrics (feature-detected)
+    private HostRuntimeControl hostRuntimeControl;
+    private volatile String hostMetricsText;
+    private String lastPerfText = "";
+    private Toast bitrateToast;
 
     private MediaCodecDecoderRenderer decoderRenderer;
     private boolean reportedCrash;
@@ -500,6 +509,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 new ComputerDetails.AddressTuple(host, port),
                 httpsPort, uniqueId, config,
                 PlatformBinding.getCryptoProvider(this), serverCert);
+        hostRuntimeControl = new HostRuntimeControl(hostRuntimeListener,
+                new ComputerDetails.AddressTuple(host, port), httpsPort, uniqueId, serverCert,
+                PlatformBinding.getCryptoProvider(this), prefConfig.bitrate, prefConfig.enablePerfOverlay);
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         keyboardTranslator = new KeyboardTranslator();
 
@@ -1247,6 +1259,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         finish();
                         break;
 
+                    // Vibeshine runtime bitrate up/down
+                    case KeyEvent.KEYCODE_DPAD_UP:
+                    case KeyEvent.KEYCODE_DPAD_DOWN:
+                        hostRuntimeControl.stepBitrate(specialKeyCode == KeyEvent.KEYCODE_DPAD_UP);
+                        break;
+
                     // Toggle cursor visibility
                     case KeyEvent.KEYCODE_C:
                         if (!grabbedInput) {
@@ -1283,6 +1301,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     specialKeyCode = androidKeyCode;
                     waitingForAllModifiersUp = true;
                     return true;
+
+                case KeyEvent.KEYCODE_DPAD_UP:
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    // Only consumed when the host supports runtime bitrate changes
+                    if (hostRuntimeControl != null && hostRuntimeControl.isRuntimeBitrateSupported()) {
+                        specialKeyCode = androidKeyCode;
+                        waitingForAllModifiersUp = true;
+                        return true;
+                    }
+                    return false;
 
                 default:
                     // This isn't a special combo that we consume on the client side
@@ -2240,6 +2268,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void stopConnection() {
+        if (hostRuntimeControl != null) {
+            hostRuntimeControl.stop();
+        }
+
         if (connecting || connected) {
             connecting = connected = false;
             updatePipAutoEnter();
@@ -2447,6 +2479,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 // Update GameManager state to indicate we're in game
                 UiHelper.notifyStreamConnected(Game.this);
+
+                // Detect Vibeshine runtime bitrate / hardware metrics in the background
+                if (hostRuntimeControl != null) {
+                    hostRuntimeControl.start();
+                }
 
                 hideSystemUi(1000);
             }
@@ -2702,9 +2739,146 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                performanceOverlayView.setText(text);
+                lastPerfText = text;
+                updatePerformanceOverlayText();
             }
         });
+    }
+
+    // UI thread
+    private void updatePerformanceOverlayText() {
+        String metrics = hostMetricsText;
+        if (metrics != null && !metrics.isEmpty()) {
+            performanceOverlayView.setText(lastPerfText.isEmpty() ? metrics : lastPerfText + "\n" + metrics);
+        }
+        else {
+            performanceOverlayView.setText(lastPerfText);
+        }
+    }
+
+    private static String formatBitrate(Context context, int kbps) {
+        return context.getString(R.string.bitrate_mbps, kbps / 1000.0);
+    }
+
+    private void showBitrateToast(String text) {
+        if (bitrateToast != null) {
+            bitrateToast.cancel();
+        }
+        bitrateToast = Toast.makeText(this, text, Toast.LENGTH_SHORT);
+        bitrateToast.show();
+    }
+
+    private final HostRuntimeControl.Listener hostRuntimeListener = new HostRuntimeControl.Listener() {
+        @Override
+        public void onRuntimeBitrateAvailable() {
+            // Nothing to do: the Back menu and shortcuts check support when used
+        }
+
+        @Override
+        public void onBitrateChangeResult(final int requestedKbps, final int appliedKbps, final String error) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (isFinishing()) {
+                        return;
+                    }
+                    if (appliedKbps > 0) {
+                        showBitrateToast(getString(appliedKbps < requestedKbps ?
+                                R.string.bitrate_change_clamped : R.string.bitrate_changed,
+                                formatBitrate(Game.this, appliedKbps)));
+                    }
+                    else {
+                        showBitrateToast(getString(R.string.bitrate_change_failed, error));
+                    }
+                }
+            });
+        }
+
+        @Override
+        public void onHostMetricsUpdate(final String text) {
+            hostMetricsText = text;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    updatePerformanceOverlayText();
+                }
+            });
+        }
+    };
+
+    private void showGameMenu() {
+        final int current = hostRuntimeControl.getCurrentBitrateKbps();
+        final String[] items = new String[] {
+                getString(R.string.game_menu_bitrate_up),
+                getString(R.string.game_menu_bitrate_down),
+                getString(R.string.game_menu_bitrate, formatBitrate(this, current)),
+                getString(R.string.game_menu_toggle_keyboard),
+                getString(R.string.game_menu_disconnect),
+        };
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.game_menu_title)
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        switch (which) {
+                            case 0:
+                                hostRuntimeControl.stepBitrate(true);
+                                break;
+                            case 1:
+                                hostRuntimeControl.stepBitrate(false);
+                                break;
+                            case 2:
+                                showBitratePicker();
+                                break;
+                            case 3:
+                                toggleKeyboard();
+                                break;
+                            case 4:
+                                finish();
+                                break;
+                        }
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private static final int[] BITRATE_PRESETS_MBPS = {5, 10, 15, 20, 30, 40, 50, 60, 80, 100, 120, 150, 200, 300};
+
+    private void showBitratePicker() {
+        final int current = hostRuntimeControl.getCurrentBitrateKbps();
+        String[] labels = new String[BITRATE_PRESETS_MBPS.length];
+        int checked = -1;
+        for (int i = 0; i < BITRATE_PRESETS_MBPS.length; i++) {
+            labels[i] = formatBitrate(this, BITRATE_PRESETS_MBPS[i] * 1000);
+            if (BITRATE_PRESETS_MBPS[i] * 1000 == current) {
+                checked = i;
+            }
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.bitrate_change_title) + " (" + formatBitrate(this, current) + ")")
+                .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        dialog.dismiss();
+                        hostRuntimeControl.setBitrate(BITRATE_PRESETS_MBPS[which] * 1000);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    @Override
+    public void onBackPressed() {
+        // Only Vibeshine hosts with runtime bitrate get the in-stream menu; elsewhere Back
+        // keeps its stock behaviour (disconnect).
+        if (connected && hostRuntimeControl != null && hostRuntimeControl.isRuntimeBitrateSupported()) {
+            showGameMenu();
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override

@@ -1,0 +1,371 @@
+package com.limelight.utils;
+
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.SystemClock;
+
+import com.limelight.LimeLog;
+import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.HostHttpResponseException;
+import com.limelight.nvstream.http.LimelightCryptoProvider;
+import com.limelight.nvstream.http.NvHTTP;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.security.cert.X509Certificate;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Vibeshine in-stream host controls, all feature-detected and all off the UI thread:
+ * <ul>
+ * <li>Runtime bitrate (GET /bitrate?bitrate=kbps), enabled only if GET /api/abr/capabilities
+ *     lists "runtime_bitrate". Never probed on GFE.</li>
+ * <li>Hardware metrics (GET /api/hardware-metrics), polled only if serverinfo advertises
+ *     HardwareMetricsVersion=1 and the caller wants them (performance overlay shown).</li>
+ * </ul>
+ * Stock Sunshine/GFE hosts end up with both features disabled and nothing new shown.
+ * Listener callbacks arrive on worker threads.
+ */
+public class HostRuntimeControl {
+    public interface Listener {
+        // Runtime bitrate became available (called at most once)
+        void onRuntimeBitrateAvailable();
+        // Result of a bitrate change: applied bitrate in kbps, or 0 with an error message
+        void onBitrateChangeResult(int requestedKbps, int appliedKbps, String error);
+        // Formatted host metrics for the performance overlay, or null to clear them
+        void onHostMetricsUpdate(String text);
+    }
+
+    public static final int MIN_BITRATE_KBPS = 500;
+    public static final int MAX_BITRATE_KBPS = 500000;
+
+    // Hardware metrics: low poll rate, never faster than the host's interval_ms
+    private static final long METRICS_MIN_POLL_INTERVAL_MS = 2000;
+    private static final long METRICS_MAX_BACKOFF_MS = 30000;
+    // The host answers 409 until our video transport is RUNNING
+    private static final long METRICS_STARTUP_GRACE_MS = 15000;
+
+    private final Listener listener;
+    private final ComputerDetails.AddressTuple address;
+    private final int httpsPort;
+    private final String uniqueId;
+    private final X509Certificate serverCert;
+    private final LimelightCryptoProvider cryptoProvider;
+    private final boolean wantMetrics;
+
+    private HandlerThread controlThread;
+    private Handler controlHandler;
+    private HandlerThread metricsThread;
+    private Handler metricsHandler;
+
+    private volatile boolean stopped;
+    private volatile boolean runtimeBitrateSupported;
+
+    // Bitrate requested by the user (coalesces rapid changes) and the last one the host applied
+    private final AtomicInteger desiredBitrateKbps;
+    private volatile int currentBitrateKbps;
+
+    // Metrics thread only
+    private NvHTTP metricsHttp;
+    private long metricsStartTime;
+    private long metricsBackoffMs = METRICS_MIN_POLL_INTERVAL_MS;
+
+    public HostRuntimeControl(Listener listener, ComputerDetails.AddressTuple address, int httpsPort,
+                              String uniqueId, X509Certificate serverCert,
+                              LimelightCryptoProvider cryptoProvider,
+                              int initialBitrateKbps, boolean wantMetrics) {
+        this.listener = listener;
+        this.address = address;
+        this.httpsPort = httpsPort;
+        this.uniqueId = uniqueId;
+        this.serverCert = serverCert;
+        this.cryptoProvider = cryptoProvider;
+        this.wantMetrics = wantMetrics;
+        this.currentBitrateKbps = initialBitrateKbps;
+        this.desiredBitrateKbps = new AtomicInteger(initialBitrateKbps);
+    }
+
+    private NvHTTP newHttp() throws java.io.IOException {
+        return new NvHTTP(address, httpsPort, uniqueId, serverCert, cryptoProvider);
+    }
+
+    /** Call once the stream has started. Detection happens in the background. */
+    public synchronized void start() {
+        if (controlThread != null || stopped) {
+            return;
+        }
+
+        // Every HTTPS endpoint needs the pinned server certificate
+        if (serverCert == null) {
+            return;
+        }
+
+        controlThread = new HandlerThread("HostRuntimeControl");
+        controlThread.start();
+        controlHandler = new Handler(controlThread.getLooper());
+        controlHandler.post(this::detect);
+    }
+
+    public synchronized void stop() {
+        stopped = true;
+        if (controlThread != null) {
+            controlThread.quit();
+            controlThread = null;
+        }
+        if (metricsThread != null) {
+            metricsThread.quit();
+            metricsThread = null;
+        }
+    }
+
+    public boolean isRuntimeBitrateSupported() {
+        return runtimeBitrateSupported && !stopped;
+    }
+
+    public int getCurrentBitrateKbps() {
+        return currentBitrateKbps;
+    }
+
+    /** Step the bitrate by ~10% (at least 1 Mbps) up or down. */
+    public void stepBitrate(boolean up) {
+        int base = desiredBitrateKbps.get();
+        int step = Math.max(1000, base / 10);
+        setBitrate(up ? base + step : base - step);
+    }
+
+    public void setBitrate(int kbps) {
+        if (!isRuntimeBitrateSupported()) {
+            return;
+        }
+        desiredBitrateKbps.set(Math.max(MIN_BITRATE_KBPS, Math.min(MAX_BITRATE_KBPS, kbps)));
+        synchronized (this) {
+            if (controlHandler != null && !stopped) {
+                controlHandler.post(this::applyBitrate);
+            }
+        }
+    }
+
+    // Control thread
+    private void detect() {
+        ComputerDetails details;
+        NvHTTP http;
+        try {
+            http = newHttp();
+            details = http.getComputerDetails(true);
+        } catch (Exception e) {
+            LimeLog.warning("HostRuntimeControl: serverinfo failed: " + e);
+            return;
+        }
+
+        if (stopped) {
+            return;
+        }
+
+        if (wantMetrics && details.hardwareMetricsVersion == 1) {
+            startMetrics();
+        }
+
+        // GFE never had these endpoints, so don't even probe it
+        if (details.nvidiaServer) {
+            return;
+        }
+
+        try {
+            NvHTTP.HttpsResponse resp = http.getHttpsApi("api/abr/capabilities");
+            if (resp.code != 200) {
+                // Stock Sunshine: 404
+                return;
+            }
+            JSONArray features = new JSONObject(resp.body).optJSONArray("features");
+            boolean supported = false;
+            if (features != null) {
+                for (int i = 0; i < features.length(); i++) {
+                    if ("runtime_bitrate".equals(features.optString(i))) {
+                        supported = true;
+                        break;
+                    }
+                }
+            }
+            if (supported && !stopped) {
+                LimeLog.info("HostRuntimeControl: host supports runtime bitrate changes");
+                runtimeBitrateSupported = true;
+                listener.onRuntimeBitrateAvailable();
+            }
+        } catch (Exception e) {
+            LimeLog.info("HostRuntimeControl: ABR capabilities probe failed: " + e);
+        }
+    }
+
+    // Control thread
+    private void applyBitrate() {
+        int target = desiredBitrateKbps.get();
+        if (stopped || target == currentBitrateKbps) {
+            // Already applied, or coalesced into an earlier request
+            return;
+        }
+
+        try {
+            int applied = newHttp().setRuntimeBitrate(target);
+            currentBitrateKbps = applied;
+            // Keep stepping from what the host actually applied (it clamps to its maximum)
+            desiredBitrateKbps.compareAndSet(target, applied);
+            if (!stopped) {
+                listener.onBitrateChangeResult(target, applied, null);
+            }
+        } catch (HostHttpResponseException e) {
+            desiredBitrateKbps.compareAndSet(target, currentBitrateKbps);
+            if (!stopped) {
+                listener.onBitrateChangeResult(target, 0, e.getErrorCode() + ": " + e.getErrorMessage());
+            }
+        } catch (Exception e) {
+            desiredBitrateKbps.compareAndSet(target, currentBitrateKbps);
+            if (!stopped) {
+                listener.onBitrateChangeResult(target, 0, e.getMessage() != null ? e.getMessage() : e.toString());
+            }
+        }
+    }
+
+    private synchronized void startMetrics() {
+        if (stopped || metricsThread != null) {
+            return;
+        }
+        metricsThread = new HandlerThread("HostMetrics");
+        metricsThread.start();
+        metricsHandler = new Handler(metricsThread.getLooper());
+        metricsStartTime = SystemClock.uptimeMillis();
+        metricsHandler.post(this::pollMetrics);
+    }
+
+    private synchronized void scheduleMetrics(long delayMs) {
+        if (!stopped && metricsThread != null) {
+            metricsHandler.postDelayed(this::pollMetrics, delayMs);
+        }
+    }
+
+    // Metrics thread. Requests are sequential, so at most one is ever in flight.
+    private void pollMetrics() {
+        if (stopped) {
+            return;
+        }
+
+        int status;
+        String body;
+        try {
+            if (metricsHttp == null) {
+                metricsHttp = newHttp();
+            }
+            NvHTTP.HttpsResponse resp = metricsHttp.getHttpsApi("api/hardware-metrics");
+            status = resp.code;
+            body = resp.body;
+        } catch (Exception e) {
+            status = 0;
+            body = null;
+        }
+
+        if (stopped) {
+            return;
+        }
+
+        if (status == 200) {
+            long interval = METRICS_MIN_POLL_INTERVAL_MS;
+            String text = null;
+            try {
+                JSONObject root = new JSONObject(body);
+                if (root.optInt("version") == 1) {
+                    text = formatMetrics(root);
+                    interval = Math.max(interval, root.optLong("interval_ms", 0));
+                }
+            } catch (JSONException e) {
+                LimeLog.warning("HostRuntimeControl: bad hardware metrics JSON: " + e);
+            }
+            listener.onHostMetricsUpdate(text);
+            metricsBackoffMs = METRICS_MIN_POLL_INTERVAL_MS;
+            scheduleMetrics(interval);
+        }
+        else if (status == 403 || status == 404 ||
+                (status == 409 && SystemClock.uptimeMillis() - metricsStartTime > METRICS_STARTUP_GRACE_MS)) {
+            // Disabled/not authorized, or we don't own a running stream: stop polling
+            LimeLog.info("HostRuntimeControl: hardware metrics unavailable (HTTP " + status + "), stopping");
+            listener.onHostMetricsUpdate(null);
+        }
+        else {
+            // 409 during stream startup, 503 busy, or a transport error: back off
+            listener.onHostMetricsUpdate(null);
+            scheduleMetrics(metricsBackoffMs);
+            metricsBackoffMs = Math.min(metricsBackoffMs * 2, METRICS_MAX_BACKOFF_MS);
+        }
+    }
+
+    private static String pct(JSONObject o, String key) {
+        return String.format(Locale.ROOT, "%.0f%%", o.optDouble(key));
+    }
+
+    static String formatMetrics(JSONObject root) {
+        StringBuilder sb = new StringBuilder();
+
+        JSONObject cpu = root.optJSONObject("cpu");
+        if (cpu != null && cpu.has("cpu_usage_percent")) {
+            sb.append("Host CPU usage: ").append(pct(cpu, "cpu_usage_percent"));
+        }
+
+        JSONArray gpus = root.optJSONArray("gpus");
+        if (gpus != null) {
+            for (int i = 0; i < gpus.length(); i++) {
+                JSONObject gpu = gpus.optJSONObject(i);
+                if (gpu == null) {
+                    continue;
+                }
+                JSONObject m = gpu.optJSONObject("metrics");
+                if (m == null) {
+                    continue;
+                }
+
+                StringBuilder parts = new StringBuilder();
+                if (m.has("gpu_usage_percent")) {
+                    appendPart(parts, pct(m, "gpu_usage_percent") + " load");
+                }
+                if (m.has("gpu_encoder_percent")) {
+                    appendPart(parts, pct(m, "gpu_encoder_percent") + " encoder");
+                }
+                if (m.has("gpu_temperature_c")) {
+                    appendPart(parts, String.format(Locale.ROOT, "%.0f °C", m.optDouble("gpu_temperature_c")));
+                }
+                if (m.has("gpu_vram_used_mb")) {
+                    String vram = String.format(Locale.ROOT, "VRAM %.0f MB", m.optDouble("gpu_vram_used_mb"));
+                    if (m.has("gpu_vram_usage_percent")) {
+                        vram += " (" + pct(m, "gpu_vram_usage_percent") + ")";
+                    }
+                    appendPart(parts, vram);
+                }
+                else if (m.has("gpu_vram_usage_percent")) {
+                    appendPart(parts, "VRAM " + pct(m, "gpu_vram_usage_percent"));
+                }
+                if (parts.length() == 0) {
+                    continue;
+                }
+
+                String name = gpu.optString("name", "");
+                if (name.length() > 40) {
+                    name = name.substring(0, 40);
+                }
+                if (sb.length() > 0) {
+                    sb.append('\n');
+                }
+                sb.append("Host GPU").append(name.isEmpty() ? "" : " (" + name + ")")
+                        .append(": ").append(parts);
+            }
+        }
+
+        return sb.length() > 0 ? sb.toString() : null;
+    }
+
+    private static void appendPart(StringBuilder sb, String part) {
+        if (sb.length() > 0) {
+            sb.append(", ");
+        }
+        sb.append(part);
+    }
+}
