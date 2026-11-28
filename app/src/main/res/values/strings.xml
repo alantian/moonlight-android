@@ -427,5 +427,5 @@
 
     <!-- New strings -->
     <string name="title_checkbox_ultra_low_latency">Ultra Low Latency (experimental)</string>
-    <string name="summary_checkbox_ultra_low_latency">Also apply vendor decoder low-latency options on decoders that report standard low-latency support (Snapdragon 8 Gen 2 and newer, MediaTek). Turn off if video freezes or stays black.</string>
+    <string name="summary_checkbox_ultra_low_latency">Adds extra vendor decoder low-latency options (Snapdragon 8 Gen 2 and newer output fences, MediaTek) and applies vendor options even on decoders that report standard low-latency support. Turn off if video freezes or stays black.</string>
 </resources>
