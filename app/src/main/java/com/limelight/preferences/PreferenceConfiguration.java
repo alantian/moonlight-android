@@ -35,6 +35,7 @@ public class PreferenceConfiguration {
     private static final String USE_VIRTUAL_DISPLAY_PREF_STRING = "checkbox_use_virtual_display";
     private static final String RESOLUTION_SCALE_FACTOR_PREF_STRING = "seekbar_resolution_scale_factor";
     private static final String CLIENT_NAME_PREF_STRING = "edit_client_name";
+    private static final String CLIENT_VRR_PREF_STRING = "checkbox_client_vrr";
     private static final String SOPS_PREF_STRING = "checkbox_enable_sops";
     private static final String DISABLE_TOASTS_PREF_STRING = "checkbox_disable_warnings";
     private static final String HOST_AUDIO_PREF_STRING = "checkbox_host_audio";
@@ -136,6 +137,7 @@ public class PreferenceConfiguration {
     public boolean stretchVideo, useVirtualDisplay, enableSops, playHostAudio, disableWarnings;
     public int resolutionScaleFactor;
     public String clientNameOverride;
+    public boolean clientVrrRequested;
     public String language;
     public boolean smallIconMode, multiController, usbDriver, flipFaceButtons;
     public boolean onscreenController;
@@ -609,6 +611,7 @@ public class PreferenceConfiguration {
         config.resolutionScaleFactor = prefs.getInt(RESOLUTION_SCALE_FACTOR_PREF_STRING, DEFAULT_RESOLUTION_SCALE_FACTOR);
         config.enableSops = prefs.getBoolean(SOPS_PREF_STRING, DEFAULT_SOPS);
         config.clientNameOverride = prefs.getString(CLIENT_NAME_PREF_STRING, "").trim();
+        config.clientVrrRequested = prefs.getBoolean(CLIENT_VRR_PREF_STRING, false);
         config.stretchVideo = prefs.getBoolean(STRETCH_PREF_STRING, DEFAULT_STRETCH);
         config.playHostAudio = prefs.getBoolean(HOST_AUDIO_PREF_STRING, DEFAULT_HOST_AUDIO);
         config.smallIconMode = prefs.getBoolean(SMALL_ICONS_PREF_STRING, getDefaultSmallMode(context));

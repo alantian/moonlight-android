@@ -37,6 +37,7 @@ public class StreamConfiguration {
     private int colorSpace;
     private boolean persistGamepadsAfterDisconnect;
     private String clientName;
+    private boolean clientVrrRequested;
 
     public static class Builder {
         private StreamConfiguration config = new StreamConfiguration();
@@ -124,6 +125,11 @@ public class StreamConfiguration {
 
         public StreamConfiguration.Builder setClientName(String clientName) {
             config.clientName = clientName;
+            return this;
+        }
+
+        public StreamConfiguration.Builder setClientVrrRequested(boolean requested) {
+            config.clientVrrRequested = requested;
             return this;
         }
 
@@ -242,6 +248,10 @@ public class StreamConfiguration {
 
     public String getClientName() {
         return clientName;
+    }
+
+    public boolean getClientVrrRequested() {
+        return clientVrrRequested;
     }
 
     public int getClientRefreshRateX100() {

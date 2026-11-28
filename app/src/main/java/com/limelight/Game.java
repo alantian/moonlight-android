@@ -484,6 +484,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setColorRange(decoderRenderer.getPreferredColorRange())
                 .setPersistGamepadsAfterDisconnect(!prefConfig.multiController)
                 .setClientName(PreferenceConfiguration.getClientName(this, prefConfig))
+                .setClientVrrRequested(prefConfig.clientVrrRequested)
                 .build();
 
         // Initialize the connection

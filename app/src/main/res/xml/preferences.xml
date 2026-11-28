@@ -229,6 +229,11 @@
             android:summary="@string/summary_edit_client_name"
             android:singleLine="true"
             android:defaultValue="" />
+        <CheckBoxPreference
+            android:key="checkbox_client_vrr"
+            android:title="@string/title_checkbox_client_vrr"
+            android:summary="@string/summary_checkbox_client_vrr"
+            android:defaultValue="false" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_ui_settings"
         android:key="category_ui_settings">

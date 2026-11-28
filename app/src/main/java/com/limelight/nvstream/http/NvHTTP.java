@@ -858,6 +858,9 @@ public class NvHTTP {
             (!enableHdr ? "" : "&hdrMode=1&clientHdrCapVersion=0&clientHdrCapSupportedFlagsInUint32=0&clientHdrCapMetaDataId=NV_STATIC_METADATA_TYPE_1&clientHdrCapDisplayData=0x0x0x0x0x0x0x0x0x0x0") +
             getVirtualDisplayQueryParameters(context) +
             getClientNameQueryParameter(context) +
+            // Tells VRR-aware hosts (Vibeshine) to capture with minimal queueing / precise frame
+            // timing on its virtual display. Other hosts ignore unknown launch parameters.
+            (context.streamConfig.getClientVrrRequested() ? "&clientVrrRequested=1" : "") +
             "&localAudioPlayMode=" + (context.streamConfig.getPlayLocalAudio() ? 1 : 0) +
             "&surroundAudioInfo=" + context.streamConfig.getAudioConfiguration().getSurroundAudioInfo() +
             "&remoteControllersBitmap=" + context.streamConfig.getAttachedGamepadMask() +
