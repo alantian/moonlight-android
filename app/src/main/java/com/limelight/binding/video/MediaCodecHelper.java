@@ -40,6 +40,7 @@ public class MediaCodecHelper {
     private static final List<String> refFrameInvalidationHevcPrefixes;
     private static final List<String> useFourSlicesPrefixes;
     private static final List<String> qualcommDecoderPrefixes;
+    private static final List<String> mediatekDecoderPrefixes;
     private static final List<String> kirinDecoderPrefixes;
     private static final List<String> exynosDecoderPrefixes;
     private static final List<String> amlogicDecoderPrefixes;
@@ -228,6 +229,13 @@ public class MediaCodecHelper {
 
         qualcommDecoderPrefixes.add("omx.qcom");
         qualcommDecoderPrefixes.add("c2.qti");
+    }
+
+    static {
+        mediatekDecoderPrefixes = new LinkedList<>();
+
+        mediatekDecoderPrefixes.add("omx.mtk");
+        mediatekDecoderPrefixes.add("c2.mtk");
     }
 
     static {
@@ -570,6 +578,35 @@ public class MediaCodecHelper {
                     videoFormat.setInteger("vendor.qti-ext-output-fence.fence_type", 1); // Snapdragon 8s Gen 3 and ELite / 0 = none, 1 = sw, 2 = hw, 3 = hybrid. Best option = 1
                     ////////////////////////////////////////////////////////////////////////////////
 
+                    setNewOption = true;
+                }
+            }
+            else if (isDecoderInList(mediatekDecoderPrefixes, decoderInfo.getName())) {
+                // MediaTek vendor low-latency keys (from Artemide). These are best-effort: BSPs that
+                // don't know a key ignore it. They are only applied on the first try and only when
+                // the user enabled ultra low latency mode, so a configure() failure falls back to
+                // the stock MediaTek sequence (vdec-lowlatency + priority) on the next try.
+                if (ultraLowLatency && tryNumber == 0) {
+                    videoFormat.setInteger("vendor.mtk.vdec.low-latency.mode", 1);
+                    videoFormat.setInteger("vendor.mtk.vdec.ultra-low-latency", 1);
+                    videoFormat.setInteger("vendor.mtk.vdec.disable-idle", 1);
+                    videoFormat.setInteger("vendor.mtk.vdec.vsync.adjust.enable", 0);
+
+                    // Avoid one frame of preload. Queue depth 2 is safer than 1 on MTK.
+                    videoFormat.setInteger("vendor.mtk.vdec.preload.frame.count", 0);
+                    videoFormat.setInteger("vendor.mtk.vdec.input.max.queue.depth", 2);
+                    videoFormat.setInteger("vendor.mtk.vdec.output.max.queue.depth", 2);
+
+                    // Different MTK BSPs expose these keys with or without ".value"
+                    videoFormat.setInteger("vendor.mtk.vdec.buffer.fetch.timeout.ms", 2);
+                    videoFormat.setInteger("vendor.mtk.vdec.buffer.fetch.timeout.ms.value", 2);
+                    videoFormat.setInteger("vendor.mtk.vdec.bq.guard.interval.time", 2);
+                    videoFormat.setInteger("vendor.mtk.vdec.bq.guard.interval.time.value", 2);
+
+                    videoFormat.setInteger("vendor.mtk.vdec.cpu.boost.mode", 1);
+                    videoFormat.setInteger("vendor.mtk.vdec.cpu.boost.mode.value", 1);
+                    videoFormat.setInteger("vendor.mtk.vdec.dvfs.mode", 1);
+                    videoFormat.setInteger("vendor.mtk.vdec.dvfs.level", 1);
                     setNewOption = true;
                 }
             }
