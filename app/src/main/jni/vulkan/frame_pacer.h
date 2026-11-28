@@ -172,7 +172,7 @@ public:
     uint64_t framesSkipped() const { return framesSkipped_; }
 
     // Frames still arriving when they should be ready are cut short then, where the decoder can
-    // show what arrived (PyroWave), rather than shown late (LiSetPartialFrameDeadline()).
+    // show what arrived (PyroWave), rather than shown late (LiSetVideoReassemblyDeadlineCallback()).
     //
     // How long a frame took to be ready to show (decoded) once the decoder was free for it: from
     // its last packet, or the frame before it being decoded if that was later

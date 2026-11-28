@@ -16,8 +16,9 @@ LOCAL_SRC_FILES := \
 LOCAL_C_INCLUDES := $(LOCAL_PATH) $(LOCAL_PATH)/../moonlight-core/moonlight-common-c/src
 LOCAL_CPPFLAGS += -std=c++17 -Wall
 
-# For LiSetPartialFrameDeadline(), which tells moonlight-common-c when to cut short PyroWave frames
-# still arriving (VulkanRenderer::updatePartialDeadline()). MoonBridge loads it first.
+# For LiSetVideoReassemblyDeadlineCallback(), through which moonlight-common-c asks when to cut
+# short PyroWave frames still arriving (VulkanRenderer::updatePartialDeadline()), and
+# LiGetMicroseconds(). MoonBridge loads it first.
 LOCAL_SHARED_LIBRARIES := moonlight-core
 
 # Vulkan and the API 26+ NDK libraries are loaded at runtime (see ndk_api.h and vk_api.h),

@@ -98,9 +98,8 @@ public:
     // and queues it to be shown. lastPacketUs is when its last packet arrived, on
     // moonlight-common-c's clock. False if it couldn't be decoded.
     //
-    // Also tells moonlight-common-c when to cut short frames still arriving (see
-    // updatePartialDeadline()). It's called on moonlight-common-c's decoder thread, which stops
-    // before the video stream does.
+    // moonlight-common-c is told when to cut short frames still arriving as they arrive (see
+    // updatePartialDeadline()). It's called on moonlight-common-c's decoder thread.
     bool submitPyrowaveFrame(const uint8_t* data, size_t size, const PyrowaveDecoder::Gap* gaps, size_t gapCount,
                              const std::vector<size_t>* recordStarts, PyrowaveDecoder::Partial partial,
                              int64_t hostPtsNs, int64_t lastPacketUs);
@@ -356,25 +355,21 @@ private:
     std::deque<FramePtr> pending_;
     uint64_t queueOverflowDrops_ = 0;
 
-    // The deadline frames still arriving are cut short at (LiSetPartialFrameDeadline()), worked
-    // out as frames arrive and handed to moonlight-common-c with the next frame submitted
+    // The deadline frames still arriving are cut short at, worked out as frames arrive and read
+    // by moonlight-common-c's reassembly deadline callback (LiSetVideoReassemblyDeadlineCallback()),
+    // through atomics in vulkan_renderer.cpp
     void updatePartialDeadline(const VideoFrame& frame);
     // When the last frame came out of the decoder, for how long the next took once the decoder
     // was free for it (updatePartialDeadline())
     int64_t lastDecodedNs_ = 0;
     bool partialDeadlineEnabled_ = false;
     int64_t partialDeadlineOffsetUs_ = 0;
-    // What moonlight-common-c was last told. Only on its decoder thread. Taken as set at first,
-    // since a renderer before this one may have set a deadline, so the first frame clears it.
-    bool partialDeadlineSent_ = true;
-    int64_t partialDeadlineSentUs_ = 0;
     // From the PyroWave late frames setting (config.pyrowaveLateFrames): whether frames are cut,
-    // only with at least this share of their packets in, and how much earlier than they must
-    // be. debug.moonlight.partial (0 off, 1 on), debug.moonlight.partial_min_pct and
+    // and how much earlier than they must be. debug.moonlight.partial (0 off, 1 on) and
     // debug.moonlight.partial_margin_us override it, with adb shell setprop. Read when the
-    // renderer is made.
+    // renderer is made. moonlight-common-c only cuts a frame short once its critical packets are
+    // in, so there's no minimum share of packets as in MoreOrLessSoftware's.
     bool partialEnabled_ = true;
-    int partialMinPercent_ = 30;
     int64_t partialMarginNs_ = 2'000'000;
 
     // Running totals of skipped frames as the overlay last sampled them, for a count over the

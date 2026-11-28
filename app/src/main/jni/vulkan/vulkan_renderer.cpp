@@ -1,6 +1,7 @@
 #include "vulkan_renderer.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cinttypes>
 #include <cmath>
 #include <cstdlib>
@@ -26,6 +27,28 @@
 namespace vkr {
 
 namespace {
+    // The deadline frames still arriving are cut short at, which moonlight-common-c asks for
+    // with each PyroWave frame (LiSetVideoReassemblyDeadlineCallback()), on its receive thread.
+    // A frame's deadline is its host timestamp plus this offset, on moonlight-common-c's clock.
+    // The callback is installed once and never removed (it's a plain function pointer there),
+    // so a renderer only turns it on and off.
+    std::atomic<bool> reassemblyDeadlineEnabled {false};
+    std::atomic<int64_t> reassemblyDeadlineOffsetUs {0};
+
+    uint64_t reassemblyDeadlineUs(uint32_t rtpTimestamp) {
+        // A host that sends no timestamps leaves them 0; moonlight-common-c then makes up the
+        // decode units' from the receive time, which doesn't line up with this
+        if (!reassemblyDeadlineEnabled.load(std::memory_order_relaxed) || rtpTimestamp == 0) {
+            return 0;
+        }
+        // The frame's host timestamp as moonlight-common-c gives it to the decoder
+        // (DECODE_UNIT.presentationTimeUs, from the 90 kHz RTP timestamp)
+        const int64_t hostPtsUs = static_cast<int64_t>(static_cast<uint64_t>(rtpTimestamp) * 1000 / 90);
+        const int64_t deadlineUs = hostPtsUs + reassemblyDeadlineOffsetUs.load(std::memory_order_relaxed);
+        // 0 means unknown, so a deadline long past is the earliest time instead
+        return deadlineUs > 0 ? static_cast<uint64_t>(deadlineUs) : 1;
+    }
+
     // Keep in sync with the push constant block in the shaders
     struct PushConstants {
         float uvRect[4];
@@ -403,15 +426,12 @@ VulkanRenderer::VulkanRenderer(const NdkApi* ndk, const RendererConfig& config)
         partialEnabled_ = false;
         break;
     case 1:  // Sharper
-        partialMinPercent_ = 50;
         partialMarginNs_ = 1'000'000;
         break;
     case 3:  // Smoother
-        partialMinPercent_ = 25;
         partialMarginNs_ = 3'000'000;
         break;
     default:  // Balanced
-        partialMinPercent_ = 30;
         partialMarginNs_ = 2'000'000;
         break;
     }
@@ -420,16 +440,20 @@ VulkanRenderer::VulkanRenderer(const NdkApi* ndk, const RendererConfig& config)
     if (__system_property_get("debug.moonlight.partial", value) > 0) {
         partialEnabled_ = atoi(value) != 0;
     }
-    if (__system_property_get("debug.moonlight.partial_min_pct", value) > 0) {
-        partialMinPercent_ = std::clamp(atoi(value), 0, 100);
-    }
     if (__system_property_get("debug.moonlight.partial_margin_us", value) > 0) {
         partialMarginNs_ = static_cast<int64_t>(std::clamp(atoi(value), -20000, 20000)) * 1000;
     }
     ALOGI("Late PyroWave frames cut short: %s", partialEnabled_ ? "on" : "off");
     if (partialEnabled_) {
-        ALOGI("Cut with %d%% of their packets in, %lld us margin", partialMinPercent_,
-              static_cast<long long>(partialMarginNs_ / 1000));
+        ALOGI("Cut %lld us before they must be ready", static_cast<long long>(partialMarginNs_ / 1000));
+    }
+
+    // Off until this renderer has worked a deadline out. A renderer before this one may have
+    // left one set.
+    reassemblyDeadlineEnabled.store(false);
+    if (config.pyrowave && partialEnabled_) {
+        static std::once_flag installed;
+        std::call_once(installed, []() { LiSetVideoReassemblyDeadlineCallback(reassemblyDeadlineUs); });
     }
 }
 
@@ -741,6 +765,8 @@ VulkanRenderer::~VulkanRenderer() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         closing_ = true;
+        // Frames still arriving can't make a deadline this renderer worked out
+        reassemblyDeadlineEnabled.store(false);
         pending.swap(pending_);
         trace_.close();
     }
@@ -978,23 +1004,21 @@ bool VulkanRenderer::submitPyrowaveFrame(const uint8_t* data, size_t size, const
     if (!pyrowave_) {
         return false;
     }
-    bool deadlineEnabled;
-    int64_t deadlineOffsetUs;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (closing_) {
             return false;
         }
-        deadlineEnabled = partialDeadlineEnabled_;
-        deadlineOffsetUs = partialDeadlineOffsetUs_;
+        // moonlight-common-c doesn't say whether it delivered a frame with gaps at its deadline
+        // or because the next frame began. One whose last packet came after its deadline was
+        // cut short there (or would have been).
+        if (partial == PyrowaveDecoder::Partial::Lost && partialDeadlineEnabled_ &&
+                lastPacketUs >= hostPtsNs / 1000 + partialDeadlineOffsetUs_) {
+            partial = PyrowaveDecoder::Partial::Cut;
+        }
         if (partial != PyrowaveDecoder::Partial::None) {
             trace_.partial(hostPtsNs, static_cast<int>(partial));
         }
-    }
-    if (deadlineEnabled != partialDeadlineSent_ || (deadlineEnabled && deadlineOffsetUs != partialDeadlineSentUs_)) {
-        LiSetPartialFrameDeadline(deadlineEnabled, deadlineOffsetUs, partialMinPercent_);
-        partialDeadlineSent_ = deadlineEnabled;
-        partialDeadlineSentUs_ = deadlineOffsetUs;
     }
 
     uint64_t readyValue = 0;
@@ -1085,7 +1109,9 @@ void VulkanRenderer::updatePartialDeadline(const VideoFrame& frame) {
         partialDeadlineOffsetUs_ = (offsetNs - partialMarginNs_ - commonToLocalNs) / 1000;
         trace_.partialDeadline(frame.timing.hostPtsNs, readyByNs, readyCostNs, commonToLocalNs,
                                partialDeadlineOffsetUs_);
+        reassemblyDeadlineOffsetUs.store(partialDeadlineOffsetUs_, std::memory_order_relaxed);
     }
+    reassemblyDeadlineEnabled.store(partialDeadlineEnabled_, std::memory_order_relaxed);
 }
 
 // ---------------------------------------------------------------------------------------------
