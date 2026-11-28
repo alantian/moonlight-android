@@ -104,6 +104,12 @@ public:
                              const std::vector<size_t>* recordStarts, PyrowaveDecoder::Partial partial,
                              int64_t hostPtsNs, int64_t lastPacketUs);
 
+    // What the last PyroWave frames did about a stream size other than the negotiated one
+    // (PyrowaveDecoder::GeometryEvent as an int), cleared by reading it, and why the size can't
+    // be followed. Same thread as submitPyrowaveFrame().
+    int takePyrowaveGeometryEvent();
+    std::string pyrowaveGeometryError() const;
+
     void setHdrMode(bool enabled, const uint8_t* metadata, size_t metadataLength);
 
     // Network timing of a frame, for pacer traces

@@ -1,5 +1,6 @@
 #include "pyrowave_decoder.h"
 
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <dlfcn.h>
@@ -260,6 +261,8 @@ bool PyrowaveDecoder::init(int width, int height, bool tenBit) {
     }
     width_ = static_cast<uint32_t>(width);
     height_ = static_cast<uint32_t>(height);
+    negotiatedWidth_ = width_;
+    negotiatedHeight_ = height_;
     tenBit_ = tenBit;
 
     // Shares our device and queue. PyroWave reads the queue while it's being created.
@@ -315,16 +318,7 @@ bool PyrowaveDecoder::init(int width, int height, bool tenBit) {
     usage_ = VK_IMAGE_USAGE_SAMPLED_BIT |
              (fragmentPath_ ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : VK_IMAGE_USAGE_STORAGE_BIT);
 
-    pyrowave_decoder_create_info decoderInfo {};
-    decoderInfo.device = device_;
-    decoderInfo.width = width;
-    decoderInfo.height = height;
-    decoderInfo.chroma = PYROWAVE_CHROMA_SUBSAMPLING_420;
-    decoderInfo.fragment_path = fragmentPath_;
-    result = api.decoderCreate(&decoderInfo, &decoder_);
-    if (result != PYROWAVE_SUCCESS) {
-        ALOGE("pyrowave_decoder_create failed: %d", result);
-        decoder_ = nullptr;
+    if (!createDecoder()) {
         return false;
     }
 
@@ -399,6 +393,110 @@ bool PyrowaveDecoder::init(int width, int height, bool tenBit) {
     return true;
 }
 
+bool PyrowaveDecoder::createDecoder() {
+    pyrowave_decoder_create_info decoderInfo {};
+    decoderInfo.device = device_;
+    decoderInfo.width = static_cast<int>(width_);
+    decoderInfo.height = static_cast<int>(height_);
+    decoderInfo.chroma = PYROWAVE_CHROMA_SUBSAMPLING_420;
+    decoderInfo.fragment_path = fragmentPath_;
+    const pyrowave_result result = api.decoderCreate(&decoderInfo, &decoder_);
+    if (result != PYROWAVE_SUCCESS) {
+        ALOGE("pyrowave_decoder_create at %ux%u failed: %d", width_, height_, result);
+        decoder_ = nullptr;
+        return false;
+    }
+    return true;
+}
+
+PyrowaveDecoder::GeometryEvent PyrowaveDecoder::takeGeometryEvent() {
+    const GeometryEvent event = geometryEvent_;
+    geometryEvent_ = GeometryEvent::None;
+    return event;
+}
+
+namespace {
+    // Frames in a row whose sequence headers must agree on a new size before the decoder is
+    // remade, so one corrupt header can't do it
+    constexpr uint32_t kGeometryConfirmFrames = 3;
+}
+
+bool PyrowaveDecoder::followGeometry(const uint8_t* data, size_t size, const Gap* gaps, size_t gapCount) {
+    using namespace pyrowave_bitstream;
+
+    // Record framing starts each frame with its sequence header. If it was lost, or the frame is
+    // framed otherwise, the decoder judges the frame.
+    for (size_t i = 0; i < gapCount; i++) {
+        if (gaps[i].offset < kHeaderSize) {
+            return true;
+        }
+    }
+    SequenceHeader header {};
+    if (!readSequenceHeader(data, size, header) || header.code != 0) {
+        return true;
+    }
+    if (header.width == width_ && header.height == height_ && !header.chroma444) {
+        pendingFrames_ = 0;
+        return true;
+    }
+
+    if (pendingFrames_ != 0 && header.width == pendingWidth_ && header.height == pendingHeight_ &&
+            header.chroma444 == pendingChroma444_) {
+        pendingFrames_++;
+    }
+    else {
+        pendingWidth_ = header.width;
+        pendingHeight_ = header.height;
+        pendingChroma444_ = header.chroma444;
+        pendingFrames_ = 1;
+    }
+    if (pendingFrames_ < kGeometryConfirmFrames) {
+        return false;
+    }
+    pendingFrames_ = 0;
+
+    char sizeText[32];
+    snprintf(sizeText, sizeof(sizeText), "%ux%u", header.width, header.height);
+    char negotiated[32];
+    snprintf(negotiated, sizeof(negotiated), "%ux%u", negotiatedWidth_, negotiatedHeight_);
+
+    std::string unsupported;
+    if (header.chroma444) {
+        unsupported = "the host sends 4:4:4, which this client doesn't decode";
+    }
+    else if (header.width > negotiatedWidth_ || header.height > negotiatedHeight_) {
+        unsupported = std::string("the host sends ") + sizeText + ", larger than the negotiated " + negotiated;
+    }
+    else if ((header.width & 1) || (header.height & 1) || header.width > kMaxExtent || header.height > kMaxExtent) {
+        unsupported = std::string("the host sends ") + sizeText + ", which PyroWave 4:2:0 can't decode";
+    }
+    if (unsupported.empty()) {
+        // Waits for the GPU to be done with the old decoder's work
+        api.decoderDestroy(decoder_);
+        decoder_ = nullptr;
+        width_ = header.width;
+        height_ = header.height;
+        if (!createDecoder()) {
+            unsupported = std::string("the host sends ") + sizeText + " instead of the negotiated " + negotiated +
+                          ", and the decoder couldn't be made at that size";
+        }
+    }
+    if (!unsupported.empty()) {
+        ALOGE("Can't follow the stream's size: %s", unsupported.c_str());
+        geometryError_ = unsupported;
+        geometryUnsupported_ = true;
+        geometryEvent_ = GeometryEvent::Unsupported;
+        return false;
+    }
+
+    // Planes of the old size are remade at the new one as they come free (see acquirePlanes())
+    ALOGW("The host streams %s instead of the negotiated %s (a host resolution cap such as Sunshine's "
+          "max_stream_resolution); decoding at the host's size and scaling to the window", sizeText, negotiated);
+    loggedFailure_ = false;
+    geometryEvent_ = GeometryEvent::Resized;
+    return true;
+}
+
 PyrowaveDecoder::~PyrowaveDecoder() {
     // Waits for the GPU to be done with its own work
     if (decoder_) {
@@ -424,6 +522,10 @@ PyrowaveDecoder::~PyrowaveDecoder() {
 PyrowavePlanes* PyrowaveDecoder::decode(const uint8_t* data, size_t size, const Gap* gaps, size_t gapCount,
                                         const std::vector<size_t>* recordStarts, Partial partial,
                                         uint64_t* readyValue) {
+    if (geometryUnsupported_ || !followGeometry(data, size, gaps, gapCount) || !decoder_) {
+        return nullptr;
+    }
+
     // Each frame arrives on its own, so anything left from an earlier one is stale
     api.decoderClear(decoder_);
 
@@ -502,8 +604,8 @@ PyrowavePlanes* PyrowaveDecoder::decode(const uint8_t* data, size_t size, const 
     for (int i = 0; i < 3; i++) {
         pyrowave_image_view& view = buffers.planes[i];
         view.image = planes->images[i];
-        view.width = planeWidth(i);
-        view.height = planeHeight(i);
+        view.width = i == 0 ? planes->width : planes->width / 2;
+        view.height = i == 0 ? planes->height : planes->height / 2;
         view.image_format = format_;
         view.view_format = format_;
         view.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -564,9 +666,27 @@ PyrowavePlanes* PyrowaveDecoder::acquirePlanes() {
         for (auto& candidate : planes_) {
             if (!candidate->inUse) {
                 candidate->inUse = true;
-                return candidate.get();
+                planes = candidate.get();
+                break;
             }
         }
+        if (planes && planes->width == width_ && planes->height == height_) {
+            return planes;
+        }
+    }
+    if (planes) {
+        // Made before the stream changed size. Nothing reads them any more, so remake them.
+        destroyPlanes(*planes);
+        if (!createPlanes(*planes)) {
+            destroyPlanes(*planes);
+            std::lock_guard<std::mutex> lock(poolMutex_);
+            planes->inUse = false;
+            return nullptr;
+        }
+        return planes;
+    }
+    {
+        std::lock_guard<std::mutex> lock(poolMutex_);
         if (planes_.size() >= kMaxPlanes) {
             ALOGW("Every plane set is held");
             return nullptr;
@@ -591,6 +711,8 @@ bool PyrowaveDecoder::createPlanes(PyrowavePlanes& planes) {
     if (!fence_) {
         return false;
     }
+    planes.width = width_;
+    planes.height = height_;
 
     for (int i = 0; i < 3; i++) {
         VkImageCreateInfo imageInfo {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
@@ -738,7 +860,10 @@ void PyrowaveDecoder::destroyPlanes(PyrowavePlanes& planes) {
         if (planes.images[i]) vk_.vkDestroyImage(device, planes.images[i], nullptr);
         if (planes.memory[i]) vk_.vkFreeMemory(device, planes.memory[i], nullptr);
     }
+    // Whoever holds them still does
+    const bool inUse = planes.inUse;
     planes = PyrowavePlanes {};
+    planes.inUse = inUse;
 }
 
 }  // namespace vkr

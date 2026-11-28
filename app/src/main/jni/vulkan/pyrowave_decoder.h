@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 
 #include "pyrowave_bitstream.h"
@@ -63,6 +64,9 @@ struct PyrowavePlanes {
     VkDeviceMemory memory[3] {};
     VkImageView views[3] {};
     VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
+    // Size of the Y plane. Planes made before the stream changed size keep theirs until reused.
+    uint32_t width = 0;
+    uint32_t height = 0;
     bool inUse = false;
 };
 
@@ -137,10 +141,30 @@ public:
     // Returns planes to the pool once nothing reads them any more. Thread safe.
     void release(PyrowavePlanes* planes);
 
+    // A host may stream a smaller size than negotiated without saying so (Sunshine's
+    // max_stream_resolution caps the encode size after the launch request). H.264/HEVC/AV1
+    // decoders read the size from the bitstream; PyroWave's decoder is made for one size. When
+    // the sequence headers of consecutive frames agree on another size that fits within the
+    // negotiated one, decode() recreates the decoder at that size, new planes are made at it,
+    // and the renderer scales them to the window. A size it can't follow is reported instead of
+    // dropping every frame.
+    enum class GeometryEvent : int {
+        None = 0,
+        Resized = 1,      // Now decoding width() x height(); ask for an IDR frame
+        Unsupported = 2,  // The host's size can't be decoded; geometryError() says why
+    };
+
+    // The event the last decode() calls raised, cleared by reading it. Same thread as decode().
+    GeometryEvent takeGeometryEvent();
+    const std::string& geometryError() const { return geometryError_; }
+
 private:
     PyrowaveDecoder(const VkApi& vk, const DeviceInfo& info);
 
     bool init(int width, int height, bool tenBit);
+    bool createDecoder();
+    // Whether this frame can be decoded at the decoder's size, after following a size change
+    bool followGeometry(const uint8_t* data, size_t size, const Gap* gaps, size_t gapCount);
     PyrowavePlanes* acquirePlanes();
     bool createPlanes(PyrowavePlanes& planes);
     void destroyPlanes(PyrowavePlanes& planes);
@@ -153,8 +177,20 @@ private:
     pyrowave_device_opaque* device_ = nullptr;
     pyrowave_decoder_opaque* decoder_ = nullptr;
 
+    // The size being decoded, which follows the stream, and the size negotiated
     uint32_t width_ = 0;
     uint32_t height_ = 0;
+    uint32_t negotiatedWidth_ = 0;
+    uint32_t negotiatedHeight_ = 0;
+
+    GeometryEvent geometryEvent_ = GeometryEvent::None;
+    bool geometryUnsupported_ = false;
+    std::string geometryError_;
+    // A size the stream changed to, and for how many frames in a row
+    uint32_t pendingWidth_ = 0;
+    uint32_t pendingHeight_ = 0;
+    bool pendingChroma444_ = false;
+    uint32_t pendingFrames_ = 0;
     bool tenBit_ = false;
     bool fragmentPath_ = false;
     VkFormat format_ = VK_FORMAT_UNDEFINED;
