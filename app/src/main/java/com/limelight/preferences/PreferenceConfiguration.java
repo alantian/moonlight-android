@@ -43,6 +43,7 @@ public class PreferenceConfiguration {
     static final String RESOLUTION_PREF_STRING = "list_resolution";
     static final String FPS_PREF_STRING = "list_fps";
     static final String BITRATE_PREF_STRING = "seekbar_bitrate_kbps";
+    private static final String ENABLE_ULTRA_LOW_LATENCY_PREF_STRING = "checkbox_ultra_low_latency";
     private static final String BITRATE_PREF_OLD_STRING = "seekbar_bitrate";
     private static final String STRETCH_PREF_STRING = "checkbox_stretch_video";
     private static final String USE_VIRTUAL_DISPLAY_PREF_STRING = "checkbox_use_virtual_display";
@@ -94,6 +95,7 @@ public class PreferenceConfiguration {
     private static final String ABSOLUTE_MOUSE_MODE_PREF_STRING = "checkbox_absolute_mouse_mode";
     private static final String ENABLE_AUDIO_FX_PREF_STRING = "checkbox_enable_audiofx";
     static final String DOLBY_PASSTHROUGH_PREF_STRING = "checkbox_dolby_passthrough";
+    static final String AUDIO_RENDERER_PREF_STRING = "list_audio_renderer";
     private static final String REDUCE_REFRESH_RATE_PREF_STRING = "checkbox_reduce_refresh_rate";
     private static final String FULL_RANGE_PREF_STRING = "checkbox_full_range";
     private static final String GAMEPAD_TOUCHPAD_AS_MOUSE_PREF_STRING = "checkbox_gamepad_touchpad_as_mouse";
@@ -106,6 +108,7 @@ public class PreferenceConfiguration {
 
     static final String DEFAULT_RESOLUTION = "1280x720";
     static final String DEFAULT_FPS = "60";
+    private static final boolean DEFAULT_ENABLE_ULTRA_LOW_LATENCY = false;
     private static final boolean DEFAULT_STRETCH = false;
     private static final boolean DEFAULT_USE_VIRTUAL_DISPLAY = false;
     private static final int DEFAULT_RESOLUTION_SCALE_FACTOR = 100;
@@ -180,6 +183,7 @@ public class PreferenceConfiguration {
 
     public int width, height, fps;
     public int bitrate;
+    public boolean enableUltraLowLatency;
     public FormatOption videoFormat;
     public VideoRendererOption videoRenderer;
     public SpatialDitheringOption spatialDithering;
@@ -226,6 +230,15 @@ public class PreferenceConfiguration {
     public boolean absoluteMouseMode;
     public boolean enableAudioFx;
     public boolean dolbyPassthrough;
+    public AudioRendererOption audioRenderer;
+
+    // Which PCM (Opus) audio sink to use. AC-3/E-AC-3 passthrough always uses its own
+    // AudioTrack regardless of this setting.
+    public enum AudioRendererOption {
+        AUTO,       // AAudio when the system equalizer option is off, else AudioTrack (Artemide default)
+        AUDIOTRACK, // stock AudioTrack renderer
+        AAUDIO,     // always try AAudio first (falls back to AudioTrack if it can't be opened)
+    }
     public boolean reduceRefreshRate;
     public boolean fullRange;
     public boolean gamepadMotionSensors;
@@ -748,6 +761,7 @@ public class PreferenceConfiguration {
         config.disableWarnings = prefs.getBoolean(DISABLE_TOASTS_PREF_STRING, DEFAULT_DISABLE_TOASTS);
         config.useVirtualDisplay = prefs.getBoolean(USE_VIRTUAL_DISPLAY_PREF_STRING, DEFAULT_USE_VIRTUAL_DISPLAY);
         config.resolutionScaleFactor = prefs.getInt(RESOLUTION_SCALE_FACTOR_PREF_STRING, DEFAULT_RESOLUTION_SCALE_FACTOR);
+        config.enableUltraLowLatency = prefs.getBoolean(ENABLE_ULTRA_LOW_LATENCY_PREF_STRING, DEFAULT_ENABLE_ULTRA_LOW_LATENCY);
         config.enableSops = prefs.getBoolean(SOPS_PREF_STRING, DEFAULT_SOPS);
         config.clientNameOverride = prefs.getString(CLIENT_NAME_PREF_STRING, "").trim();
         config.clientVrrRequested = prefs.getBoolean(CLIENT_VRR_PREF_STRING, false);
@@ -787,6 +801,17 @@ public class PreferenceConfiguration {
         config.absoluteMouseMode = prefs.getBoolean(ABSOLUTE_MOUSE_MODE_PREF_STRING, DEFAULT_ABSOLUTE_MOUSE_MODE);
         config.enableAudioFx = prefs.getBoolean(ENABLE_AUDIO_FX_PREF_STRING, DEFAULT_ENABLE_AUDIO_FX);
         config.dolbyPassthrough = prefs.getBoolean(DOLBY_PASSTHROUGH_PREF_STRING, false);
+        switch (prefs.getString(AUDIO_RENDERER_PREF_STRING, "audiotrack")) {
+            case "auto":
+                config.audioRenderer = AudioRendererOption.AUTO;
+                break;
+            case "aaudio":
+                config.audioRenderer = AudioRendererOption.AAUDIO;
+                break;
+            default:
+                config.audioRenderer = AudioRendererOption.AUDIOTRACK;
+                break;
+        }
         config.reduceRefreshRate = prefs.getBoolean(REDUCE_REFRESH_RATE_PREF_STRING, DEFAULT_REDUCE_REFRESH_RATE);
         config.fullRange = prefs.getBoolean(FULL_RANGE_PREF_STRING, DEFAULT_FULL_RANGE);
         config.gamepadTouchpadAsMouse = prefs.getBoolean(GAMEPAD_TOUCHPAD_AS_MOUSE_PREF_STRING, DEFAULT_GAMEPAD_TOUCHPAD_AS_MOUSE);
