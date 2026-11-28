@@ -37,6 +37,42 @@ namespace pyrowave_bitstream {
     }
 
     constexpr size_t kHeaderSize = 8;
+
+    // The frame header (sequence header) that starts a record-framed frame: the frame's size
+    // (14 bits each, minus one), its block count, a code (0 for an ordinary frame) and whether
+    // its chroma is 4:4:4.
+    struct SequenceHeader {
+        uint32_t width;
+        uint32_t height;
+        uint32_t totalBlocks;
+        uint32_t code;
+        bool chroma444;
+    };
+
+    // Largest width or height a sequence header can carry
+    constexpr uint32_t kMaxExtent = 1u << 14;
+
+    // Reads the sequence header a frame starts with. False if the frame doesn't start with one
+    // (too short, padding, or another framing).
+    inline bool readSequenceHeader(const uint8_t* data, size_t size, SequenceHeader& header) {
+        if (size < kHeaderSize) {
+            return false;
+        }
+        uint32_t word0;
+        uint32_t word1;
+        memcpy(&word0, data, sizeof(word0));
+        memcpy(&word1, data + 4, sizeof(word1));
+        // Padding records are all ones in their first word
+        if (!(word0 & 0x80000000u) || word0 == 0xFFFFFFFFu) {
+            return false;
+        }
+        header.width = (word0 & 0x3FFFu) + 1;
+        header.height = ((word0 >> 14) & 0x3FFFu) + 1;
+        header.totalBlocks = word1 & 0xFFFFFFu;
+        header.code = (word1 >> 24) & 0x3u;
+        header.chroma444 = ((word1 >> 26) & 0x1u) != 0;
+        return true;
+    }
 }
 
 // Calls push(offset, length) for each run of whole blocks in a frame with gaps (in order), for

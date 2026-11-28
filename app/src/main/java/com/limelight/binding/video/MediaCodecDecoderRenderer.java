@@ -146,6 +146,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     // record framing and sites chroma at the center
     private boolean pyrowaveCenterChroma;
     private long pyrowaveDecodeNs;
+    // The host's PyroWave stream size couldn't be followed, and the user was told
+    private boolean reportedPyrowaveGeometry;
 
     // Direct renderer in the host frame timing pacing mode
     private HostFrameTimeline hostFrameTimeline;
@@ -1985,6 +1987,26 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         activeWindowVideoStats.decoderTimeMs += decodeMs;
         if (!USE_FRAME_RENDER_TIME) {
             activeWindowVideoStats.totalTimeMs += decodeMs;
+        }
+
+        // A host-side resolution cap (Sunshine's max_stream_resolution) makes the host stream a
+        // smaller size than negotiated, without saying so. The renderer follows it if it can.
+        switch (vulkan.takePyrowaveGeometryEvent()) {
+            case VulkanRendererBridge.PYROWAVE_GEOMETRY_RESIZED:
+                LimeLog.warning("PyroWave: the host streams a smaller size than negotiated; decoding at its size");
+                // Start the new size from a clean frame
+                return MoonBridge.DR_NEED_IDR;
+            case VulkanRendererBridge.PYROWAVE_GEOMETRY_UNSUPPORTED:
+                if (!reportedPyrowaveGeometry) {
+                    reportedPyrowaveGeometry = true;
+                    String reason = vulkan.getPyrowaveGeometryError();
+                    LimeLog.severe("PyroWave can't follow the host's stream size: " + reason);
+                    crashListener.notifyStreamFailure(
+                            activity.getString(R.string.pyrowave_host_size_unsupported, reason));
+                }
+                return MoonBridge.DR_OK;
+            default:
+                break;
         }
 
         // Every frame decodes on its own, so a frame that couldn't be decoded needs no IDR

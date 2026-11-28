@@ -120,6 +120,27 @@ public class VulkanRendererBridge {
                 missingRanges, recordStarts, partialKind);
     }
 
+    /** No change in the PyroWave stream's size (see takePyrowaveGeometryEvent()) */
+    public static final int PYROWAVE_GEOMETRY_NONE = 0;
+    /** The host streams PyroWave at a smaller size than negotiated, which is now decoded */
+    public static final int PYROWAVE_GEOMETRY_RESIZED = 1;
+    /** The host streams PyroWave at a size that can't be decoded (see getPyrowaveGeometryError()) */
+    public static final int PYROWAVE_GEOMETRY_UNSUPPORTED = 2;
+
+    /**
+     * What the last PyroWave frames did about a stream size other than the negotiated one, which
+     * a host-side resolution cap (Sunshine's max_stream_resolution) causes. Cleared by reading it.
+     * Call on the thread that submits frames.
+     */
+    public int takePyrowaveGeometryEvent() {
+        return handle != 0 ? nativeTakePyrowaveGeometryEvent(handle) : PYROWAVE_GEOMETRY_NONE;
+    }
+
+    /** Why the host's PyroWave stream size can't be decoded */
+    public String getPyrowaveGeometryError() {
+        return handle != 0 ? nativeGetPyrowaveGeometryError(handle) : "";
+    }
+
     /** Surface for the decoder to render into (null for PyroWave) */
     public Surface getDecoderSurface() {
         return decoderSurface;
@@ -191,6 +212,8 @@ public class VulkanRendererBridge {
     private static native boolean nativeSubmitPyrowaveFrame(long handle, byte[] frame, int length, long hostPtsUs,
                                                             long lastPacketUs, int[] missingRanges,
                                                             int[] recordStarts, int partialKind);
+    private static native int nativeTakePyrowaveGeometryEvent(long handle);
+    private static native String nativeGetPyrowaveGeometryError(long handle);
     private static native Surface nativeGetDecoderSurface(long handle);
     private static native boolean nativeIsTracing(long handle);
     private static native void nativeNoteReceived(long handle, long hostPtsUs, long receiveTimeUs, long enqueueTimeUs);

@@ -432,6 +432,28 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         tombstonePrefs.edit().putInt("CrashCount", tombstonePrefs.getInt("CrashCount", 0) + 1).commit();
                         reportedCrash = true;
                     }
+
+                    @Override
+                    public void notifyStreamFailure(final String message) {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (displayedFailureDialog) {
+                                    return;
+                                }
+                                displayedFailureDialog = true;
+                                LimeLog.severe("Stopping the stream: " + message);
+
+                                // Let the display go to sleep now
+                                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                                controllerHandler.stop();
+                                setInputGrabState(false);
+                                stopConnection();
+                                Dialog.displayDialog(Game.this, getResources().getString(R.string.conn_terminated_title),
+                                        message, true);
+                            }
+                        });
+                    }
                 },
                 tombstonePrefs.getInt("CrashCount", 0),
                 connMgr.isActiveNetworkMetered(),

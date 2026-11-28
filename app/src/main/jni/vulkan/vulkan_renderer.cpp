@@ -1054,6 +1054,14 @@ bool VulkanRenderer::submitPyrowaveFrame(const uint8_t* data, size_t size, const
     return true;
 }
 
+int VulkanRenderer::takePyrowaveGeometryEvent() {
+    return pyrowave_ ? static_cast<int>(pyrowave_->takeGeometryEvent()) : 0;
+}
+
+std::string VulkanRenderer::pyrowaveGeometryError() const {
+    return pyrowave_ ? pyrowave_->geometryError() : std::string();
+}
+
 void VulkanRenderer::enqueueFrame(FramePtr frame) {
     std::deque<FramePtr> dropped;
     {
@@ -1406,8 +1414,9 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
 
     // Where the picture is within the buffer, which the decoder may pad
     PushConstants pc {};
-    const uint32_t width = planar ? pyrowave_->width() : imported->width;
-    const uint32_t height = planar ? pyrowave_->height() : imported->height;
+    // PyroWave planes carry their own size, which follows a host-side resolution cap
+    const uint32_t width = planar ? frame->planes->width : imported->width;
+    const uint32_t height = planar ? frame->planes->height : imported->height;
     const float bufferWidth = static_cast<float>(width);
     const float bufferHeight = static_cast<float>(height);
     AImageCropRect crop = frame->crop;
