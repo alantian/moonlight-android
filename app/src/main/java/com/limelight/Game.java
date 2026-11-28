@@ -155,6 +155,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private volatile String hostMetricsText;
     private String lastPerfText = "";
     private Toast bitrateToast;
+    private AlertDialog gameMenuDialog;
 
     private MediaCodecDecoderRenderer decoderRenderer;
     private boolean reportedCrash;
@@ -1107,6 +1108,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         SpinnerDialog.closeDialogs(this);
         Dialog.closeDialogs();
+        dismissGameMenu();
 
         if (virtualController != null) {
             virtualController.hide();
@@ -2806,7 +2808,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     };
 
+    private void dismissGameMenu() {
+        if (gameMenuDialog != null) {
+            gameMenuDialog.dismiss();
+            gameMenuDialog = null;
+        }
+    }
+
     private void showGameMenu() {
+        dismissGameMenu();
         final int current = hostRuntimeControl.getCurrentBitrateKbps();
         final String[] items = new String[] {
                 getString(R.string.game_menu_bitrate_up),
@@ -2816,7 +2826,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 getString(R.string.game_menu_disconnect),
         };
 
-        new AlertDialog.Builder(this)
+        gameMenuDialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.game_menu_title)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
@@ -2857,7 +2867,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
         }
 
-        new AlertDialog.Builder(this)
+        dismissGameMenu();
+        gameMenuDialog = new AlertDialog.Builder(this)
                 .setTitle(getString(R.string.bitrate_change_title) + " (" + formatBitrate(this, current) + ")")
                 .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
                     @Override
@@ -2874,7 +2885,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     public void onBackPressed() {
         // Only Vibeshine hosts with runtime bitrate get the in-stream menu; elsewhere Back
         // keeps its stock behaviour (disconnect).
-        if (connected && hostRuntimeControl != null && hostRuntimeControl.isRuntimeBitrateSupported()) {
+        if (prefConfig.backOpensStreamMenu && connected && !isFinishing() &&
+                hostRuntimeControl != null && hostRuntimeControl.isRuntimeBitrateSupported()) {
             showGameMenu();
             return;
         }

@@ -159,6 +159,11 @@
             android:summary="@string/summary_checkbox_mouse_nav_buttons"
             android:defaultValue="false" />
         <CheckBoxPreference
+            android:key="checkbox_back_stream_menu"
+            android:title="@string/title_checkbox_back_stream_menu"
+            android:summary="@string/summary_checkbox_back_stream_menu"
+            android:defaultValue="true" />
+        <CheckBoxPreference
             android:key="checkbox_absolute_mouse_mode"
             android:title="@string/title_checkbox_absolute_mouse_mode"
             android:summary="@string/summary_checkbox_absolute_mouse_mode"

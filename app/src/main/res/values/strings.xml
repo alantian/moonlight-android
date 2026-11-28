@@ -330,6 +330,8 @@
     <string name="sleep_host_unsupported">The host does not support sleeping</string>
     <string name="sleep_host_failed">The host refused the sleep request</string>
     <string name="sleep_host_unknown">Sleep request outcome unknown; the host may already be asleep</string>
+    <string name="title_checkbox_back_stream_menu">Back opens the stream menu</string>
+    <string name="summary_checkbox_back_stream_menu">On hosts that support runtime bitrate changes (Vibeshine), the system Back button opens a stream menu instead of disconnecting</string>
     <string name="game_menu_title">Stream menu</string>
     <string name="game_menu_disconnect">Disconnect</string>
     <string name="game_menu_bitrate">Change bitrate (%1$s)</string>
