@@ -273,6 +273,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             InputDeviceContext context = inputDeviceContexts.get(deviceId);
             if (context != null) {
                 LimeLog.info("Removed controller: "+context.name+" ("+deviceId+")");
+                releaseWaveformHaptics(context);
                 releaseControllerNumber(context);
                 context.destroy();
                 inputDeviceContexts.remove(deviceId);
@@ -2293,6 +2294,26 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         return true;
     }
 
+    /**
+     * The controller that advertised LI_CCAP_HAPTICS_PCM left: close the actuator track now (its
+     * USB audio output is gone, and a track whose preferred device vanished falls back to the
+     * default route, i.e. the phone speaker) and allow a re-plugged DualSense to claim and open
+     * the coils again.
+     */
+    private void releaseWaveformHaptics(GenericControllerContext context) {
+        if (!context.advertisedHapticsPcm) {
+            return;
+        }
+        context.advertisedHapticsPcm = false;
+        synchronized (waveformHapticsLock) {
+            if (waveformHaptics != null) {
+                waveformHaptics.close();
+                waveformHaptics = null;
+            }
+            waveformHapticsTried = false;
+        }
+    }
+
     private boolean takesWaveformHaptics(short controllerNumber) {
         for (InputDeviceContext context : inputDeviceContextSnapshot) {
             if (context.advertisedHapticsPcm && context.assignedControllerNumber &&
@@ -3198,6 +3219,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             UsbDeviceContext context = usbDeviceContexts.get(controller.getControllerId());
             if (context != null) {
                 LimeLog.info("Removed controller: "+controller.getControllerId());
+                releaseWaveformHaptics(context);
                 releaseControllerNumber(context);
                 context.destroy();
                 usbDeviceContexts.remove(controller.getControllerId());
