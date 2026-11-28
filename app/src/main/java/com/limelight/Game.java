@@ -2482,7 +2482,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
         else if (message != null) {
             // Unknown code: show the host's own plain-text explanation, if any
-            text = message.replaceAll("\\p{Cntrl}", " ").trim();
+            // Strip control and format characters (e.g. bidi overrides) and collapse whitespace
+            text = message.replaceAll("[\\p{Cntrl}\\p{Cf}]", " ").replaceAll("\\s+", " ").trim();
             if (text.length() > 300) {
                 text = text.substring(0, 300) + "…";
             }
