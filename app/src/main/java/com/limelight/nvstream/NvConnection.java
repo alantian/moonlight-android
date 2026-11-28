@@ -422,6 +422,11 @@ public class NvConnection {
         }
     }
 
+    /** True once the host was identified as GFE (NVIDIA server software). */
+    public boolean isNvidiaServerSoftware() {
+        return context.isNvidiaServerSoftware;
+    }
+
     private boolean launchNotRunningApp(NvHTTP h, ConnectionContext context)
             throws IOException, XmlPullParserException {
         // Launch the app since it's not running

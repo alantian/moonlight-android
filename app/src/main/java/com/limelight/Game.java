@@ -2583,6 +2583,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                     String dialogText = getResources().getString(R.string.conn_error_msg) + " " + stage +" (error "+errorCode+")";
 
+                    // Vibeshine canary (7f767e0fe) rejects ANNOUNCE with RTSP 400 when the
+                    // bitrate plus FEC/packet overhead exceeds the host's pacing limit.
+                    // common-c only reports the status code, so this is a hint. Not on GFE.
+                    if (errorCode == 400 && "RTSP handshake".equals(stage) &&
+                            conn != null && !conn.isNvidiaServerSoftware()) {
+                        dialogText += "\n\n" + getResources().getString(R.string.conn_error_pacing_hint);
+                    }
+
                     if (portFlags != 0) {
                         dialogText += "\n\n" + getResources().getString(R.string.check_ports_msg) + "\n" +
                                 MoonBridge.stringifyPortFlags(portFlags, "\n");
@@ -3171,7 +3179,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         dialog.dismiss();
-                        hostRuntimeControl.setBitrate(BITRATE_PRESETS_MBPS[which] * 1000);
+                        hostRuntimeControl.setBitrate(presets[which] * 1000);
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
