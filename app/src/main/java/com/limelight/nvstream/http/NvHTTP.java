@@ -49,6 +49,7 @@ import org.xmlpull.v1.XmlPullParserFactory;
 import com.limelight.BuildConfig;
 import com.limelight.LimeLog;
 import com.limelight.nvstream.ConnectionContext;
+import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.PairingManager.PairState;
 import com.limelight.nvstream.jni.MoonBridge;
 
@@ -380,6 +381,13 @@ public class NvHTTP {
         details.externalPort = getExternalPort(serverInfo);
         details.remoteAddress = makeTuple(getXmlString(serverInfo, "ExternalIP", false), details.externalPort);
 
+        // Virtual display capabilities (Apollo/Vibeshine). Absent on stock Sunshine and GFE.
+        details.vDisplaySupported = getServerSupportsVDisplay(serverInfo);
+        if (details.vDisplaySupported) {
+            details.vDisplayDriverReady = getServerVDisplayDriverReady(serverInfo);
+            details.vDisplayHdrCapable = parseXmlBoolean(getXmlString(serverInfo, "VirtualDisplayHDRCapable", false));
+        }
+
         details.pairState = getPairState(serverInfo);
         details.runningGameId = getCurrentGame(serverInfo);
 
@@ -479,6 +487,33 @@ public class NvHTTP {
     public String getServerVersion(String serverInfo) throws XmlPullParserException, IOException {
         // appversion is present in all supported GFE versions
         return getXmlString(serverInfo, "appversion", true);
+    }
+
+    public boolean getServerSupportsVDisplay(String serverInfo) throws XmlPullParserException, IOException {
+        String supportVdisplay = getXmlString(serverInfo, "VirtualDisplayCapable", false);
+        if (supportVdisplay == null) {
+            return false;
+        }
+
+        return parseXmlBoolean(supportVdisplay);
+    }
+
+    // Boost property trees emit "true"/"false"; tolerate "1"/"0" too.
+    private static boolean parseXmlBoolean(String value) {
+        if (value == null) {
+            return false;
+        }
+        value = value.trim();
+        return value.equalsIgnoreCase("true") || value.equals("1");
+    }
+
+    public boolean getServerVDisplayDriverReady(String serverInfo) throws XmlPullParserException, IOException {
+        String driverReady = getXmlString(serverInfo, "VirtualDisplayDriverReady", false);
+        if (driverReady == null) {
+            return false;
+        }
+
+        return parseXmlBoolean(driverReady);
     }
 
     public PairingManager.PairState getPairState() throws IOException, XmlPullParserException {
@@ -662,6 +697,10 @@ public class NvHTTP {
                     app.setAppId(xpp.getText());
                 } else if (currentTag.peek().equals("IsHdrSupported")) {
                     app.setHdrSupported(xpp.getText().equals("1"));
+                } else if (currentTag.peek().equals("UUID")) {
+                    app.setUuid(xpp.getText().trim());
+                } else if (currentTag.peek().equals("ArtVersion")) {
+                    app.setArtVersion(xpp.getText().trim());
                 }
                 break;
             }
@@ -754,6 +793,43 @@ public class NvHTTP {
         return new String(hexChars);
     }
     
+    // virtualDisplay and scaleFactor are Apollo/Vibeshine extensions. Only send them when the host
+    // advertised VirtualDisplayCapable, and only send virtualDisplay when the user made an explicit
+    // choice (an explicit virtualDisplay=0 makes Vibeshine override its own per-client policy).
+    private static String getVirtualDisplayQueryParameters(ConnectionContext context) {
+        if (!context.hostVirtualDisplayCapable) {
+            return "";
+        }
+
+        StringBuilder sb = new StringBuilder();
+        int mode = context.streamConfig.getVirtualDisplayMode();
+        if (mode == StreamConfiguration.VIRTUAL_DISPLAY_ON || mode == StreamConfiguration.VIRTUAL_DISPLAY_OFF) {
+            sb.append("&virtualDisplay=").append(mode);
+        }
+        int scaleFactor = context.streamConfig.getResolutionScaleFactor();
+        if (scaleFactor > 0 && scaleFactor != 100) {
+            sb.append("&scaleFactor=").append(scaleFactor);
+        }
+        return sb.toString();
+    }
+
+    // clientName (Apollo/Vibeshine) names this device in the host's session and virtual display
+    // UI. Other hosts ignore unknown launch parameters, so it is always sent when known.
+    private static String getClientNameQueryParameter(ConnectionContext context) {
+        String clientName = context.streamConfig.getClientName();
+        if (clientName == null || clientName.trim().isEmpty()) {
+            return "";
+        }
+
+        // The query string is canonicalized (but not split-aware) by OkHttp, so strip the
+        // characters that would break parameter parsing instead of percent-encoding them.
+        clientName = clientName.replaceAll("[&=#%+?\\p{Cntrl}]", "").trim();
+        if (clientName.length() > 64) {
+            clientName = clientName.substring(0, 64).trim();
+        }
+        return clientName.isEmpty() ? "" : "&clientName=" + clientName;
+    }
+
     public boolean launchApp(ConnectionContext context, String verb, int appId, boolean enableHdr) throws IOException, XmlPullParserException {
         // Using an FPS value over 60 causes SOPS to default to 720p60,
         // so force it to 0 to ensure the correct resolution is set. We
@@ -784,16 +860,29 @@ public class NvHTTP {
             "&rikey="+bytesToHex(context.riKey.getEncoded()) +
             "&rikeyid="+context.riKeyId +
             (!enableHdr ? "" : "&hdrMode=1&clientHdrCapVersion=0&clientHdrCapSupportedFlagsInUint32=0&clientHdrCapMetaDataId=NV_STATIC_METADATA_TYPE_1&clientHdrCapDisplayData=0x0x0x0x0x0x0x0x0x0x0") +
+            getVirtualDisplayQueryParameters(context) +
+            getClientNameQueryParameter(context) +
+            // Tells VRR-aware hosts (Vibeshine) to capture with minimal queueing / precise frame
+            // timing on its virtual display. Other hosts ignore unknown launch parameters.
+            (context.streamConfig.getClientVrrRequested() ? "&clientVrrRequested=1" : "") +
             "&localAudioPlayMode=" + (context.streamConfig.getPlayLocalAudio() ? 1 : 0) +
             "&surroundAudioInfo=" + context.streamConfig.getAudioConfiguration().getSurroundAudioInfo() +
             "&remoteControllersBitmap=" + context.streamConfig.getAttachedGamepadMask() +
             "&gcmap=" + context.streamConfig.getAttachedGamepadMask() +
             "&gcpersist="+(context.streamConfig.getPersistGamepadsAfterDisconnect() ? 1 : 0) +
+            // PlayStation-controller hint (Vibeshine); ignored by other hosts
+            (context.streamConfig.getAttachedPlayStationGamepadMask() != 0 ?
+                    "&psmap=" + context.streamConfig.getAttachedPlayStationGamepadMask() : "") +
             MoonBridge.getLaunchUrlQueryParameters());
         if ((verb.equals("launch") && !getXmlString(xmlStr, "gamesession", true).equals("0") ||
                 (verb.equals("resume") && !getXmlString(xmlStr, "resume", true).equals("0")))) {
             // sessionUrl0 will be missing for older GFE versions
             context.rtspSessionUrl = getXmlString(xmlStr, "sessionUrl0", false);
+
+            // Vibeshine may attach a non-fatal warning to a successful launch/resume
+            context.clientWarning = getXmlString(xmlStr, "clientWarning", false);
+            context.clientWarningMessage = context.clientWarning != null ?
+                    getXmlString(xmlStr, "clientWarningMessage", false) : null;
             return true;
         }
         else {

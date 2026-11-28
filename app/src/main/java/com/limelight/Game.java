@@ -180,6 +180,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     public static final String EXTRA_PC_NAME = "PcName";
     public static final String EXTRA_APP_HDR = "HDR";
     public static final String EXTRA_SERVER_CERT = "ServerCert";
+    public static final String EXTRA_VDISPLAY = "VirtualDisplay";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -315,6 +316,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         int httpsPort = Game.this.getIntent().getIntExtra(EXTRA_HTTPS_PORT, 0); // 0 is treated as unknown
         int appId = Game.this.getIntent().getIntExtra(EXTRA_APP_ID, StreamConfiguration.INVALID_APP_ID);
         String uniqueId = Game.this.getIntent().getStringExtra(EXTRA_UNIQUEID);
+        int vDisplayMode = Game.this.getIntent().getIntExtra(EXTRA_VDISPLAY, StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT);
         boolean appSupportsHdr = Game.this.getIntent().getBooleanExtra(EXTRA_APP_HDR, false);
         byte[] derCertData = Game.this.getIntent().getByteArrayExtra(EXTRA_SERVER_CERT);
 
@@ -436,6 +438,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             gamepadMask |= 1;
         }
 
+        int playStationGamepadMask = ControllerHandler.getAttachedPlayStationControllerMask(this);
+        if (!prefConfig.multiController) {
+            // Everything is reported as gamepad 1, so only flag it if the first pad is a PlayStation one
+            playStationGamepadMask &= 1;
+        }
+        playStationGamepadMask &= gamepadMask;
+
         // Set to the optimal mode for streaming
         float displayRefreshRate = prepareDisplayForRendering();
         LimeLog.info("Display refresh rate: "+displayRefreshRate);
@@ -466,6 +475,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setResolution(prefConfig.width, prefConfig.height)
                 .setLaunchRefreshRate(prefConfig.fps)
                 .setRefreshRate(chosenFrameRate)
+                .setVirtualDisplayMode(vDisplayMode)
+                .setResolutionScaleFactor(prefConfig.resolutionScaleFactor)
                 .setApp(app)
                 .setBitrate(prefConfig.bitrate)
                 .setEnableSops(prefConfig.enableSops)
@@ -474,11 +485,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setRemoteConfiguration(StreamConfiguration.STREAM_CFG_AUTO) // NvConnection will perform LAN and VPN detection
                 .setSupportedVideoFormats(supportedVideoFormats)
                 .setAttachedGamepadMask(gamepadMask)
+                .setAttachedPlayStationGamepadMask(playStationGamepadMask)
                 .setClientRefreshRateX100((int)(displayRefreshRate * 100))
                 .setAudioConfiguration(prefConfig.audioConfiguration)
                 .setColorSpace(decoderRenderer.getPreferredColorSpace())
                 .setColorRange(decoderRenderer.getPreferredColorRange())
                 .setPersistGamepadsAfterDisconnect(!prefConfig.multiController)
+                .setClientName(PreferenceConfiguration.getClientName(this, prefConfig))
+                .setClientVrrRequested(prefConfig.clientVrrRequested)
                 .build();
 
         // Initialize the connection
@@ -2458,6 +2472,29 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 Toast.makeText(Game.this, message, Toast.LENGTH_LONG).show();
             }
         });
+    }
+
+    @Override
+    public void displayClientWarning(String code, String message) {
+        String text;
+        if ("virtual_display_disabled_by_client".equals(code)) {
+            text = getResources().getString(R.string.client_warning_virtual_display_disabled);
+        }
+        else if (message != null) {
+            // Unknown code: show the host's own plain-text explanation, if any
+            // Strip control and format characters (e.g. bidi overrides) and collapse whitespace
+            text = message.replaceAll("[\\p{Cntrl}\\p{Cf}]", " ").replaceAll("\\s+", " ").trim();
+            if (text.length() > 300) {
+                text = text.substring(0, 300) + "…";
+            }
+        }
+        else {
+            return;
+        }
+
+        if (!text.isEmpty()) {
+            displayTransientMessage(text);
+        }
     }
 
     @Override

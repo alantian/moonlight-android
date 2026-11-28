@@ -77,6 +77,11 @@ public class ComputerDetails {
     public String rawAppList;
     public boolean nvidiaServer;
 
+    // VDisplay info
+    public boolean vDisplaySupported = false;
+    public boolean vDisplayDriverReady = false;
+    public boolean vDisplayHdrCapable = false;
+
     public ComputerDetails() {
         // Use defaults
         state = State.UNKNOWN;
@@ -146,6 +151,10 @@ public class ComputerDetails {
         this.runningGameId = details.runningGameId;
         this.nvidiaServer = details.nvidiaServer;
         this.rawAppList = details.rawAppList;
+
+        this.vDisplayDriverReady = details.vDisplayDriverReady;
+        this.vDisplaySupported = details.vDisplaySupported;
+        this.vDisplayHdrCapable = details.vDisplayHdrCapable;
     }
 
     @Override

@@ -233,6 +233,9 @@ public class NvConnection {
 
         ComputerDetails details = h.getComputerDetails(serverInfo);
         context.isNvidiaServerSoftware = details.nvidiaServer;
+        context.hostVirtualDisplayCapable = details.vDisplaySupported;
+        context.hostVirtualDisplayDriverReady = details.vDisplayDriverReady;
+        context.hostVirtualDisplayHdrCapable = details.vDisplayHdrCapable;
 
         // May be missing for older servers
         context.serverGfeVersion = h.getGfeVersion(serverInfo);
@@ -250,6 +253,18 @@ public class NvConnection {
             context.negotiatedHdr = false;
         }
         
+        if (context.streamConfig.getVirtualDisplayMode() == StreamConfiguration.VIRTUAL_DISPLAY_ON) {
+            if (!context.hostVirtualDisplayCapable) {
+                context.connListener.displayTransientMessage("This host does not support virtual displays. The host's default display will be used.");
+            }
+            else if (!context.hostVirtualDisplayDriverReady) {
+                context.connListener.displayTransientMessage("The host's virtual display driver is not ready. The stream may fall back to a physical display.");
+            }
+            else if (context.negotiatedHdr && !context.hostVirtualDisplayHdrCapable) {
+                context.connListener.displayTransientMessage("The host's virtual display does not support HDR. The stream may be SDR.");
+            }
+        }
+
         //
         // Decide on negotiated stream parameters now
         //
@@ -337,6 +352,7 @@ public class NvConnection {
             }
             
             LimeLog.info("Resumed existing game session");
+            notifyClientWarning();
             return true;
         }
         else {
@@ -366,6 +382,14 @@ public class NvConnection {
         return launchNotRunningApp(h, context);
     }
     
+    private void notifyClientWarning() {
+        if (context.clientWarning != null && !context.clientWarning.trim().isEmpty()) {
+            LimeLog.warning("Host client warning: " + context.clientWarning +
+                    (context.clientWarningMessage != null ? " (" + context.clientWarningMessage + ")" : ""));
+            context.connListener.displayClientWarning(context.clientWarning.trim(), context.clientWarningMessage);
+        }
+    }
+
     private boolean launchNotRunningApp(NvHTTP h, ConnectionContext context)
             throws IOException, XmlPullParserException {
         // Launch the app since it's not running
@@ -375,6 +399,7 @@ public class NvConnection {
         }
         
         LimeLog.info("Launched new game session");
+        notifyClientWarning();
         
         return true;
     }

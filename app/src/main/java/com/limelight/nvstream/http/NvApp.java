@@ -7,6 +7,9 @@ public class NvApp {
     private int appId;
     private boolean initialized;
     private boolean hdrSupported;
+    // Vibeshine extensions (absent on stock hosts)
+    private String uuid;
+    private String artVersion;
     
     public NvApp() {}
     
@@ -43,6 +46,23 @@ public class NvApp {
         this.hdrSupported = hdrSupported;
     }
     
+    public void setUuid(String uuid) {
+        this.uuid = uuid;
+    }
+
+    public String getUuid() {
+        return this.uuid;
+    }
+
+    public void setArtVersion(String artVersion) {
+        this.artVersion = artVersion;
+    }
+
+    // Changes whenever the host's cover art changes; null if the host doesn't report it
+    public String getArtVersion() {
+        return this.artVersion;
+    }
+
     public String getAppName() {
         return this.appName;
     }

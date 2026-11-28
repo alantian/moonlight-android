@@ -4,6 +4,12 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.jni.MoonBridge;
 
 public class StreamConfiguration {
+    // virtualDisplay launch parameter (Apollo/Vibeshine). DEFAULT omits the parameter so the
+    // host applies its own per-client policy; OFF/ON are sent verbatim as 0/1.
+    public static final int VIRTUAL_DISPLAY_DEFAULT = -1;
+    public static final int VIRTUAL_DISPLAY_OFF = 0;
+    public static final int VIRTUAL_DISPLAY_ON = 1;
+
     public static final int INVALID_APP_ID = 0;
 
     public static final int STREAM_CFG_LOCAL = 0;
@@ -14,6 +20,8 @@ public class StreamConfiguration {
     private int width, height;
     private int refreshRate;
     private int launchRefreshRate;
+    private int virtualDisplayMode;
+    private int resolutionScaleFactor;
     private int clientRefreshRateX100;
     private int bitrate;
     private boolean sops;
@@ -24,10 +32,13 @@ public class StreamConfiguration {
     private MoonBridge.AudioConfiguration audioConfiguration;
     private int supportedVideoFormats;
     private int attachedGamepadMask;
+    private int attachedPlayStationGamepadMask;
     private int encryptionFlags;
     private int colorRange;
     private int colorSpace;
     private boolean persistGamepadsAfterDisconnect;
+    private String clientName;
+    private boolean clientVrrRequested;
 
     public static class Builder {
         private StreamConfiguration config = new StreamConfiguration();
@@ -55,6 +66,16 @@ public class StreamConfiguration {
 
         public StreamConfiguration.Builder setLaunchRefreshRate(int refreshRate) {
             config.launchRefreshRate = refreshRate;
+            return this;
+        }
+
+        public StreamConfiguration.Builder setVirtualDisplayMode(int mode) {
+            config.virtualDisplayMode = mode;
+            return this;
+        }
+
+        public StreamConfiguration.Builder setResolutionScaleFactor(int scaleFactor) {
+            config.resolutionScaleFactor = scaleFactor;
             return this;
         }
         
@@ -103,6 +124,21 @@ public class StreamConfiguration {
             return this;
         }
 
+        public StreamConfiguration.Builder setAttachedPlayStationGamepadMask(int mask) {
+            config.attachedPlayStationGamepadMask = mask;
+            return this;
+        }
+
+        public StreamConfiguration.Builder setClientName(String clientName) {
+            config.clientName = clientName;
+            return this;
+        }
+
+        public StreamConfiguration.Builder setClientVrrRequested(boolean requested) {
+            config.clientVrrRequested = requested;
+            return this;
+        }
+
         public StreamConfiguration.Builder setClientRefreshRateX100(int refreshRateX100) {
             config.clientRefreshRateX100 = refreshRateX100;
             return this;
@@ -140,6 +176,8 @@ public class StreamConfiguration {
         this.height = 720;
         this.refreshRate = 60;
         this.launchRefreshRate = 60;
+        this.virtualDisplayMode = VIRTUAL_DISPLAY_DEFAULT;
+        this.resolutionScaleFactor = 100;
         this.bitrate = 10000;
         this.maxPacketSize = 1024;
         this.remote = STREAM_CFG_AUTO;
@@ -165,6 +203,10 @@ public class StreamConfiguration {
     public int getLaunchRefreshRate() {
         return launchRefreshRate;
     }
+
+    public int getVirtualDisplayMode() { return virtualDisplayMode; }
+
+    public int getResolutionScaleFactor() { return resolutionScaleFactor; }
     
     public int getBitrate() {
         return bitrate;
@@ -208,6 +250,18 @@ public class StreamConfiguration {
 
     public boolean getPersistGamepadsAfterDisconnect() {
         return persistGamepadsAfterDisconnect;
+    }
+
+    public int getAttachedPlayStationGamepadMask() {
+        return attachedPlayStationGamepadMask;
+    }
+
+    public String getClientName() {
+        return clientName;
+    }
+
+    public boolean getClientVrrRequested() {
+        return clientVrrRequested;
     }
 
     public int getClientRefreshRateX100() {

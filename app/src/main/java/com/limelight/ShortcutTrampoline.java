@@ -11,6 +11,8 @@ import android.os.IBinder;
 import com.limelight.computers.ComputerDatabaseManager;
 import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
+import com.limelight.nvstream.StreamConfiguration;
+import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
@@ -129,7 +131,8 @@ public class ShortcutTrampoline extends Activity {
                                             // Launch game if provided app ID, otherwise launch app view
                                             if (app != null) {
                                                 if (details.runningGameId == 0 || details.runningGameId == app.getAppId()) {
-                                                    intentStack.add(ServerHelper.createStartIntent(ShortcutTrampoline.this, app, details, managerBinder));
+                                                    intentStack.add(ServerHelper.createStartIntent(ShortcutTrampoline.this, app, details, managerBinder,
+                                                            details.runningGameId == 0 ? getDefaultVirtualDisplayMode() : StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT));
 
                                                     // Close this activity
                                                     finish();
@@ -139,7 +142,7 @@ public class ShortcutTrampoline extends Activity {
                                                 } else {
                                                     // Create the start intent immediately, so we can safely unbind the managerBinder
                                                     // below before we return.
-                                                    final Intent startIntent = ServerHelper.createStartIntent(ShortcutTrampoline.this, app, details, managerBinder);
+                                                    final Intent startIntent = ServerHelper.createStartIntent(ShortcutTrampoline.this, app, details, managerBinder, getDefaultVirtualDisplayMode());
 
                                                     UiHelper.displayQuitConfirmationDialog(ShortcutTrampoline.this, new Runnable() {
                                                         @Override
@@ -179,7 +182,7 @@ public class ShortcutTrampoline extends Activity {
                                                 // If a game is running, we'll make the stream the top level activity
                                                 if (details.runningGameId != 0) {
                                                     intentStack.add(ServerHelper.createStartIntent(ShortcutTrampoline.this,
-                                                            new NvApp(null, details.runningGameId, false), details, managerBinder));
+                                                            new NvApp(null, details.runningGameId, false), details, managerBinder, StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT));
                                                 }
 
                                                 // Now start the activities
@@ -381,5 +384,11 @@ public class ShortcutTrampoline extends Activity {
         }
 
         finish();
+    }
+
+    // Respect the global "Use Virtual Display" preference for new launches from shortcuts
+    private int getDefaultVirtualDisplayMode() {
+        return PreferenceConfiguration.readPreferences(this).useVirtualDisplay ?
+                StreamConfiguration.VIRTUAL_DISPLAY_ON : StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT;
     }
 }
