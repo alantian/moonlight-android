@@ -202,6 +202,11 @@ public class StreamConfiguration {
         return supportedVideoFormats;
     }
 
+    // For codecs the host turns out not to support
+    public void removeSupportedVideoFormats(int videoFormats) {
+        supportedVideoFormats &= ~videoFormats;
+    }
+
     public int getAttachedGamepadMask() {
         return attachedGamepadMask;
     }
