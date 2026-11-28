@@ -82,6 +82,12 @@ public class ComputerDetails {
     public boolean vDisplayDriverReady = false;
     public boolean vDisplayHdrCapable = false;
 
+    // Vibeshine host extensions (serverinfo, paired HTTPS only)
+    public int powerActionVersion = 0;
+    public boolean sleepSupported = false;
+    public boolean sleepAllowed = false;
+    public int hardwareMetricsVersion = 0;
+
     public ComputerDetails() {
         // Use defaults
         state = State.UNKNOWN;
@@ -155,6 +161,16 @@ public class ComputerDetails {
         this.vDisplayDriverReady = details.vDisplayDriverReady;
         this.vDisplaySupported = details.vDisplaySupported;
         this.vDisplayHdrCapable = details.vDisplayHdrCapable;
+
+        this.powerActionVersion = details.powerActionVersion;
+        this.sleepSupported = details.sleepSupported;
+        this.sleepAllowed = details.sleepAllowed;
+        this.hardwareMetricsVersion = details.hardwareMetricsVersion;
+    }
+
+    // Vibeshine power action v1: the host advertised that this paired client may put it to sleep
+    public boolean canRequestHostSleep() {
+        return powerActionVersion == 1 && sleepSupported && sleepAllowed;
     }
 
     @Override

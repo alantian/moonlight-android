@@ -120,6 +120,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     private final static int FULL_APP_LIST_ID = 9;
     private final static int TEST_NETWORK_ID = 10;
     private final static int GAMESTREAM_EOL_ID = 11;
+    private final static int SLEEP_ID = 12;
 
     private void initializeViews() {
         setContentView(R.layout.activity_pc_view);
@@ -378,6 +379,11 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
             }
 
             menu.add(Menu.NONE, FULL_APP_LIST_ID, 4, getResources().getString(R.string.pcview_menu_app_list));
+
+            // Vibeshine power action v1: only offered when the host says this client may
+            if (computer.details.canRequestHostSleep()) {
+                menu.add(Menu.NONE, SLEEP_ID, 4, getResources().getString(R.string.pcview_menu_sleep_host));
+            }
         }
 
         menu.add(Menu.NONE, TEST_NETWORK_ID, 5, getResources().getString(R.string.pcview_menu_test_network));
@@ -531,6 +537,75 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         }).start();
     }
 
+    private void doSleepHost(final ComputerDetails computer) {
+        if (computer.state != ComputerDetails.State.ONLINE || computer.activeAddress == null) {
+            Toast.makeText(PcView.this, getResources().getString(R.string.error_pc_offline), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (managerBinder == null) {
+            Toast.makeText(PcView.this, getResources().getString(R.string.error_manager_not_running), Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        UiHelper.displayConfirmationDialog(PcView.this,
+                computer.name,
+                getResources().getString(R.string.sleep_host_confirmation),
+                getResources().getString(R.string.yes),
+                getResources().getString(R.string.no),
+                () -> {
+                    if (managerBinder == null) {
+                        Toast.makeText(PcView.this, getResources().getString(R.string.error_manager_not_running), Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    final String uniqueId = managerBinder.getUniqueId();
+
+                    // One request per confirmation; never retried automatically
+                    new Thread(() -> {
+                        String message;
+                        try {
+                            NvHTTP httpConn = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer),
+                                    computer.httpsPort, uniqueId, computer.serverCert,
+                                    PlatformBinding.getCryptoProvider(PcView.this));
+                            NvHTTP.SleepResult result = httpConn.requestHostSleep();
+                            if (result.accepted) {
+                                message = getResources().getString(R.string.sleep_host_accepted);
+                            }
+                            else {
+                                switch (result.statusCode) {
+                                    case 401:
+                                    case 403:
+                                        message = getResources().getString(R.string.sleep_host_not_allowed);
+                                        break;
+                                    case 409:
+                                        message = getResources().getString(R.string.sleep_host_busy);
+                                        break;
+                                    case 501:
+                                        message = getResources().getString(R.string.sleep_host_unsupported);
+                                        break;
+                                    default:
+                                        message = getResources().getString(R.string.sleep_host_failed);
+                                        break;
+                                }
+                                if (result.message != null && !result.message.isEmpty()) {
+                                    message += " (" + result.statusCode + ": " + result.message + ")";
+                                }
+                            }
+                        } catch (UnknownHostException e) {
+                            message = getResources().getString(R.string.error_unknown_host);
+                        } catch (FileNotFoundException e) {
+                            message = getResources().getString(R.string.sleep_host_unsupported);
+                        } catch (XmlPullParserException | IOException e) {
+                            // Includes a lost acceptance response: the outcome is unknown
+                            message = getResources().getString(R.string.sleep_host_unknown) + " (" + e.getMessage() + ")";
+                            e.printStackTrace();
+                        }
+
+                        final String toastMessage = message;
+                        runOnUiThread(() -> Toast.makeText(PcView.this, toastMessage, Toast.LENGTH_LONG).show());
+                    }).start();
+                }, null);
+    }
+
     private void doUnpair(final ComputerDetails computer) {
         if (computer.state == ComputerDetails.State.OFFLINE || computer.activeAddress == null) {
             Toast.makeText(PcView.this, getResources().getString(R.string.error_pc_offline), Toast.LENGTH_SHORT).show();
@@ -616,6 +691,10 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
             case WOL_ID:
                 doWakeOnLan(computer.details);
+                return true;
+
+            case SLEEP_ID:
+                doSleepHost(computer.details);
                 return true;
 
             case DELETE_ID:
