@@ -40,6 +40,13 @@ static jmethodID BridgeClSetMotionEventStateMethod;
 static jmethodID BridgeClSetControllerLEDMethod;
 static jbyteArray DecodedFrameBuffer;
 static jshortArray DecodedAudioBuffer;
+static jbyteArray EncodedAudioBuffer;
+static jmethodID BridgeArInitPassthroughMethod;
+static jmethodID BridgeArPlayEncodedSampleMethod;
+static bool AudioPassthrough;
+
+// Large enough for any AC-3/E-AC-3 access unit from Vibeshine (<= 4096 bytes)
+#define ENCODED_AUDIO_BUFFER_SIZE 8192
 
 void DetachThread(void* context) {
     (*JVM)->DetachCurrentThread(JVM);
@@ -91,6 +98,8 @@ Java_com_limelight_nvstream_jni_MoonBridge_init(JNIEnv *env, jclass clazz) {
     BridgeArStopMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeArStop", "()V");
     BridgeArCleanupMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeArCleanup", "()V");
     BridgeArPlaySampleMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeArPlaySample", "([S)V");
+    BridgeArInitPassthroughMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeArInitPassthrough", "(II)I");
+    BridgeArPlayEncodedSampleMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeArPlayEncodedSample", "([BI)V");
     BridgeClStageStartingMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClStageStarting", "(I)V");
     BridgeClStageCompleteMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClStageComplete", "(I)V");
     BridgeClStageFailedMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClStageFailed", "(II)V");
@@ -204,6 +213,20 @@ int BridgeArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusCon
     JNIEnv* env = GetThreadEnv();
     int err;
 
+    AudioPassthrough = LiGetNegotiatedAudioCodec() != AUDIO_CODEC_OPUS;
+    if (AudioPassthrough) {
+        // The host sends AC-3/E-AC-3 frames: hand them to a passthrough AudioTrack as-is
+        err = (*env)->CallStaticIntMethod(env, GlobalBridgeClass, BridgeArInitPassthroughMethod,
+                                          audioConfiguration, LiGetNegotiatedAudioCodec());
+        if ((*env)->ExceptionCheck(env)) {
+            err = -1;
+        }
+        if (err == 0) {
+            EncodedAudioBuffer = (*env)->NewGlobalRef(env, (*env)->NewByteArray(env, ENCODED_AUDIO_BUFFER_SIZE));
+        }
+        return err;
+    }
+
     err = (*env)->CallStaticIntMethod(env, GlobalBridgeClass, BridgeArInitMethod, audioConfiguration, opusConfig->sampleRate, opusConfig->samplesPerFrame);
     if ((*env)->ExceptionCheck(env)) {
         // This is called on a Java thread, so it's safe to return
@@ -244,6 +267,14 @@ void BridgeArStop(void) {
 void BridgeArCleanup() {
     JNIEnv* env = GetThreadEnv();
 
+    if (AudioPassthrough) {
+        (*env)->DeleteGlobalRef(env, EncodedAudioBuffer);
+        EncodedAudioBuffer = NULL;
+        AudioPassthrough = false;
+        (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArCleanupMethod);
+        return;
+    }
+
     opus_multistream_decoder_destroy(Decoder);
 
     (*env)->DeleteGlobalRef(env, DecodedAudioBuffer);
@@ -253,6 +284,21 @@ void BridgeArCleanup() {
 
 void BridgeArDecodeAndPlaySample(char* sampleData, int sampleLength) {
     JNIEnv* env = GetThreadEnv();
+
+    if (AudioPassthrough) {
+        // A lost frame (NULL) is skipped; the sink handles the gap.
+        if (sampleData == NULL || sampleLength <= 0 || sampleLength > ENCODED_AUDIO_BUFFER_SIZE) {
+            return;
+        }
+
+        (*env)->SetByteArrayRegion(env, EncodedAudioBuffer, 0, sampleLength, (const jbyte*)sampleData);
+        (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArPlayEncodedSampleMethod, EncodedAudioBuffer, sampleLength);
+        if ((*env)->ExceptionCheck(env)) {
+            // We will crash here
+            (*JVM)->DetachCurrentThread(JVM);
+        }
+        return;
+    }
 
     jshort* decodedData = (*env)->GetPrimitiveArrayCritical(env, DecodedAudioBuffer, NULL);
 
@@ -461,7 +507,8 @@ Java_com_limelight_nvstream_jni_MoonBridge_startConnection(JNIEnv *env, jclass c
                                                            jint clientRefreshRateX100,
                                                            jbyteArray riAesKey, jbyteArray riAesIv,
                                                            jint videoCapabilities,
-                                                           jint colorSpace, jint colorRange) {
+                                                           jint colorSpace, jint colorRange,
+                                                           jint supportedAudioCodecs) {
     SERVER_INFORMATION serverInfo = {
             .address = (*env)->GetStringUTFChars(env, address, 0),
             .serverInfoAppVersion = (*env)->GetStringUTFChars(env, appVersion, 0),
@@ -481,7 +528,8 @@ Java_com_limelight_nvstream_jni_MoonBridge_startConnection(JNIEnv *env, jclass c
             .clientRefreshRateX100 = clientRefreshRateX100,
             .encryptionFlags = ENCFLG_AUDIO,
             .colorSpace = colorSpace,
-            .colorRange = colorRange
+            .colorRange = colorRange,
+            .supportedAudioCodecs = supportedAudioCodecs
     };
 
     jbyte* riAesKeyBuf = (*env)->GetByteArrayElements(env, riAesKey, NULL);

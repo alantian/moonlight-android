@@ -172,6 +172,9 @@
     <string name="title_audio_config_list">Surround sound configuration</string>
     <string name="summary_audio_config_list">Enable 5.1 or 7.1 surround sound for home-theater systems</string>
     <string name="title_checkbox_enable_audiofx">Enable system equalizer support</string>
+    <string name="title_checkbox_dolby_passthrough">Dolby audio passthrough (AC-3/E-AC-3)</string>
+    <string name="summary_checkbox_dolby_passthrough">Accept AC-3/E-AC-3 audio from hosts that offer it (Vibeshine) and pass it through to an AV receiver. Only used when the current audio output supports Dolby passthrough with stereo or 5.1 audio; otherwise Opus is used.</string>
+    <string name="summary_checkbox_dolby_passthrough_unsupported">Requires Android 10 or later</string>
     <string name="summary_checkbox_enable_audiofx">Allows audio effects to function while streaming, but may increase audio latency</string>
 
     <string name="category_gamepad_settings">Gamepad Settings</string>

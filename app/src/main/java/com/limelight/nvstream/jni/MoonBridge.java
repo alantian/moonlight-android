@@ -11,6 +11,11 @@ public class MoonBridge {
     public static final AudioConfiguration AUDIO_CONFIGURATION_51_SURROUND = new AudioConfiguration(6, 0x3F);
     public static final AudioConfiguration AUDIO_CONFIGURATION_71_SURROUND = new AudioConfiguration(8, 0x63F);
 
+    // STREAM_CONFIGURATION.supportedAudioCodecs / LiGetNegotiatedAudioCodec() (Vibeshine AC-3/E-AC-3)
+    public static final int AUDIO_CODEC_OPUS = 0x00;
+    public static final int AUDIO_CODEC_AC3 = 0x01;
+    public static final int AUDIO_CODEC_EAC3 = 0x02;
+
     public static final int VIDEO_FORMAT_H264 = 0x0001;
     public static final int VIDEO_FORMAT_H265 = 0x0100;
     public static final int VIDEO_FORMAT_H265_MAIN10 = 0x0200;
@@ -238,6 +243,21 @@ public class MoonBridge {
         }
     }
 
+    public static int bridgeArInitPassthrough(int audioConfiguration, int audioCodec) {
+        if (audioRenderer != null) {
+            return audioRenderer.setupPassthrough(new AudioConfiguration(audioConfiguration), audioCodec);
+        }
+        else {
+            return -1;
+        }
+    }
+
+    public static void bridgeArPlayEncodedSample(byte[] frame, int length) {
+        if (audioRenderer != null) {
+            audioRenderer.playEncodedAudio(frame, length);
+        }
+    }
+
     public static void bridgeArStart() {
         if (audioRenderer != null) {
             audioRenderer.start();
@@ -348,7 +368,8 @@ public class MoonBridge {
                                               int clientRefreshRateX100,
                                               byte[] riAesKey, byte[] riAesIv,
                                               int videoCapabilities,
-                                              int colorSpace, int colorRange);
+                                              int colorSpace, int colorRange,
+                                              int supportedAudioCodecs);
 
     public static native void stopConnection();
 

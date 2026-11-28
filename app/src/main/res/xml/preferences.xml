@@ -73,6 +73,11 @@
             android:title="@string/title_checkbox_enable_audiofx"
             android:summary="@string/summary_checkbox_enable_audiofx"
             android:defaultValue="false" />
+        <CheckBoxPreference
+            android:key="checkbox_dolby_passthrough"
+            android:title="@string/title_checkbox_dolby_passthrough"
+            android:summary="@string/summary_checkbox_dolby_passthrough"
+            android:defaultValue="false" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_gamepad_settings"
         android:key="category_gamepad_settings">

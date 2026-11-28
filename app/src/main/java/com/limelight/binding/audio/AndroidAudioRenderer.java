@@ -19,6 +19,82 @@ public class AndroidAudioRenderer implements AudioRenderer {
     private final boolean enableAudioFx;
 
     private AudioTrack track;
+    private boolean passthrough;
+
+    // Largest AC-3 frame Vibeshine produces (640 kbps, 1536 samples at 48 kHz)
+    private static final int MAX_DOLBY_FRAME_BYTES = 2560;
+
+    private static int getPassthroughChannelMask(int channelCount) {
+        switch (channelCount) {
+            case 2:
+                return AudioFormat.CHANNEL_OUT_STEREO;
+            case 6:
+                return AudioFormat.CHANNEL_OUT_5POINT1;
+            default:
+                // Vibeshine only encodes AC-3/E-AC-3 for stereo and 5.1
+                return 0;
+        }
+    }
+
+    private static int getPassthroughEncoding(int audioCodec) {
+        switch (audioCodec) {
+            case MoonBridge.AUDIO_CODEC_AC3:
+                return AudioFormat.ENCODING_AC3;
+            case MoonBridge.AUDIO_CODEC_EAC3:
+                return AudioFormat.ENCODING_E_AC3;
+            default:
+                return AudioFormat.ENCODING_INVALID;
+        }
+    }
+
+    private static AudioAttributes getPassthroughAttributes() {
+        return new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                .build();
+    }
+
+    private static AudioFormat getPassthroughFormat(int encoding, int channelMask) {
+        return new AudioFormat.Builder()
+                .setEncoding(encoding)
+                .setSampleRate(48000)
+                .setChannelMask(channelMask)
+                .build();
+    }
+
+    /**
+     * Returns the MoonBridge.AUDIO_CODEC_* mask that the current audio output can play
+     * as a compressed bitstream (e.g. HDMI/S/PDIF to an AV receiver), or 0 if none or
+     * if the platform can't tell (before Android 10). Only then do we offer AC-3/E-AC-3
+     * to the host; otherwise the stream stays on Opus.
+     */
+    public static int getSupportedPassthroughCodecs(MoonBridge.AudioConfiguration audioConfiguration) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return 0;
+        }
+
+        int channelMask = getPassthroughChannelMask(audioConfiguration.channelCount);
+        if (channelMask == 0) {
+            return 0;
+        }
+
+        int codecs = 0;
+        AudioAttributes attributes = getPassthroughAttributes();
+        try {
+            if (AudioTrack.isDirectPlaybackSupported(getPassthroughFormat(AudioFormat.ENCODING_AC3, channelMask), attributes)) {
+                codecs |= MoonBridge.AUDIO_CODEC_AC3;
+            }
+            if (AudioTrack.isDirectPlaybackSupported(getPassthroughFormat(AudioFormat.ENCODING_E_AC3, channelMask), attributes)) {
+                codecs |= MoonBridge.AUDIO_CODEC_EAC3;
+            }
+        } catch (Exception e) {
+            LimeLog.warning("Dolby passthrough capability check failed: " + e);
+            return 0;
+        }
+
+        LimeLog.info("Dolby passthrough codecs: " + String.format("0x%X", codecs));
+        return codecs;
+    }
 
     public AndroidAudioRenderer(Context context, boolean enableAudioFx) {
         this.context = context;
@@ -186,6 +262,64 @@ public class AndroidAudioRenderer implements AudioRenderer {
     }
 
     @Override
+    public int setupPassthrough(MoonBridge.AudioConfiguration audioConfiguration, int audioCodec) {
+        int encoding = getPassthroughEncoding(audioCodec);
+        int channelMask = getPassthroughChannelMask(audioConfiguration.channelCount);
+        if (encoding == AudioFormat.ENCODING_INVALID || channelMask == 0 ||
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            LimeLog.severe("Unsupported passthrough configuration: codec " + audioCodec +
+                    ", " + audioConfiguration.channelCount + " channels");
+            return -1;
+        }
+
+        // Keep roughly 4 frames (~128 ms) in the sink. Compressed sinks need some
+        // headroom, and latency is bounded again in playEncodedAudio().
+        int bufferSize = 4 * MAX_DOLBY_FRAME_BYTES;
+        int minBufferSize = AudioTrack.getMinBufferSize(48000, channelMask, encoding);
+        if (minBufferSize > 0) {
+            bufferSize = Math.max(bufferSize, minBufferSize);
+        }
+
+        try {
+            track = new AudioTrack.Builder()
+                    .setAudioAttributes(getPassthroughAttributes())
+                    .setAudioFormat(getPassthroughFormat(encoding, channelMask))
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(bufferSize)
+                    .build();
+            track.play();
+        } catch (Exception e) {
+            e.printStackTrace();
+            if (track != null) {
+                try {
+                    track.release();
+                } catch (Exception ignored) {}
+                track = null;
+            }
+            // The host is already encoding Dolby audio for this session, so we
+            // can't fall back to Opus here.
+            LimeLog.severe("Failed to create passthrough AudioTrack");
+            return -2;
+        }
+
+        passthrough = true;
+        LimeLog.info("Audio passthrough: " + (audioCodec == MoonBridge.AUDIO_CODEC_EAC3 ? "E-AC-3" : "AC-3") +
+                ", " + audioConfiguration.channelCount + " channels, buffer " + bufferSize);
+        return 0;
+    }
+
+    @Override
+    public void playEncodedAudio(byte[] frame, int length) {
+        // Frames are 32 ms each. Bound queued latency to ~3 frames beyond the AudioTrack buffer.
+        if (MoonBridge.getPendingAudioDuration() < 96) {
+            track.write(frame, 0, length, AudioTrack.WRITE_BLOCKING);
+        }
+        else {
+            LimeLog.info("Too much pending audio data: " + MoonBridge.getPendingAudioDuration() +" ms");
+        }
+    }
+
+    @Override
     public void playDecodedAudio(short[] audioData) {
         // Only queue up to 40 ms of pending audio data in addition to what AudioTrack is buffering for us.
         if (MoonBridge.getPendingAudioDuration() < 40) {
@@ -201,7 +335,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void start() {
-        if (enableAudioFx) {
+        if (enableAudioFx && !passthrough) {
             // Open an audio effect control session to allow equalizers to apply audio effects
             Intent i = new Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION);
             i.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, track.getAudioSessionId());
@@ -213,7 +347,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void stop() {
-        if (enableAudioFx) {
+        if (enableAudioFx && !passthrough) {
             // Close our audio effect control session when we're stopping
             Intent i = new Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);
             i.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, track.getAudioSessionId());
