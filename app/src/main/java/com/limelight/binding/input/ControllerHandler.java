@@ -39,6 +39,7 @@ import android.widget.Toast;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.input.driver.AbstractController;
+import com.limelight.binding.input.driver.AbstractXboxController;
 import com.limelight.binding.input.driver.UsbDriverListener;
 import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.nvstream.NvConnection;
@@ -2119,6 +2120,15 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
     }
 
+    // A fresh USB context is controller 0 until its first input assigns a number. A Steam
+    // Controller must not take the host's packets for a real controller 0 meanwhile (fork.116),
+    // but an Xbox pad keeps upstream behaviour: it was counted into the initial controller mask
+    // as controller 0, so the host may rumble it before its first input.
+    private static boolean usbContextTakesRumble(UsbDeviceContext context, short controllerNumber) {
+        return context.controllerNumber == controllerNumber &&
+                (context.assignedControllerNumber || context.device instanceof AbstractXboxController);
+    }
+
     public void handleRumble(short controllerNumber, short lowFreqMotor, short highFreqMotor) {
         boolean foundMatchingDevice = false;
         boolean vibrated = false;
@@ -2161,9 +2171,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         for (UsbDeviceContext deviceContext : usbDeviceContexts.values()) {
-            // A fresh context is controller 0 until its first input assigns a number: the host's
-            // packets for a real controller 0 must not reach it meanwhile (fork.116).
-            if (deviceContext.assignedControllerNumber && deviceContext.controllerNumber == controllerNumber) {
+            if (usbContextTakesRumble(deviceContext, controllerNumber)) {
                 foundMatchingDevice = vibrated = true;
                 deviceContext.device.rumble(lowFreqMotor, highFreqMotor);
             }
@@ -2215,7 +2223,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         for (UsbDeviceContext deviceContext : usbDeviceContexts.values()) {
-            if (deviceContext.assignedControllerNumber && deviceContext.controllerNumber == controllerNumber) {
+            if (usbContextTakesRumble(deviceContext, controllerNumber)) {
                 deviceContext.device.rumbleTriggers(leftTrigger, rightTrigger);
             }
         }
