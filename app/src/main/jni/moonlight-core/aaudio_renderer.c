@@ -31,6 +31,7 @@ typedef void (*AAudioStreamBuilder_setChannelCount_fn)(AAudioStreamBuilder* buil
 typedef void (*AAudioStreamBuilder_setPerformanceMode_fn)(AAudioStreamBuilder* builder, aaudio_performance_mode_t mode);
 typedef void (*AAudioStreamBuilder_setSharingMode_fn)(AAudioStreamBuilder* builder, aaudio_sharing_mode_t mode);
 typedef void (*AAudioStreamBuilder_setDataCallback_fn)(AAudioStreamBuilder* builder, AAudioStream_dataCallback callback, void* userData);
+typedef void (*AAudioStreamBuilder_setErrorCallback_fn)(AAudioStreamBuilder* builder, AAudioStream_errorCallback callback, void* userData);
 typedef void (*AAudioStreamBuilder_setUsage_fn)(AAudioStreamBuilder* builder, aaudio_usage_t usage);
 typedef void (*AAudioStreamBuilder_setContentType_fn)(AAudioStreamBuilder* builder, aaudio_content_type_t contentType);
 typedef aaudio_result_t (*AAudioStream_requestStart_fn)(AAudioStream* stream);
@@ -56,6 +57,7 @@ static AAudioStreamBuilder_setChannelCount_fn p_AAudioStreamBuilder_setChannelCo
 static AAudioStreamBuilder_setPerformanceMode_fn p_AAudioStreamBuilder_setPerformanceMode;
 static AAudioStreamBuilder_setSharingMode_fn p_AAudioStreamBuilder_setSharingMode;
 static AAudioStreamBuilder_setDataCallback_fn p_AAudioStreamBuilder_setDataCallback;
+static AAudioStreamBuilder_setErrorCallback_fn p_AAudioStreamBuilder_setErrorCallback;
 static AAudioStreamBuilder_setUsage_fn p_AAudioStreamBuilder_setUsage;
 static AAudioStreamBuilder_setContentType_fn p_AAudioStreamBuilder_setContentType;
 static AAudioStream_requestStart_fn p_AAudioStream_requestStart;
@@ -71,6 +73,15 @@ static AAudio_convertResultToText_fn p_AAudio_convertResultToText;
 
 static pthread_mutex_t streamMutex = PTHREAD_MUTEX_INITIALIZER;
 static AAudioStream* stream;
+
+// Serializes setup/start/stop/cleanup with the reopen thread that runs after a
+// device disconnect (e.g. headphones or a Bluetooth sink appearing/disappearing).
+// AudioTrack follows route changes by itself; an AAudio stream just stops.
+static pthread_mutex_t lifecycleMutex = PTHREAD_MUTEX_INITIALIZER;
+static int savedSampleRate;
+static int savedSamplesPerFrame;
+static bool streamStarted;
+static int streamGeneration;
 static int channelCount;
 static int16_t* ringBuffer;
 static int ringCapacitySamples;
@@ -131,6 +142,7 @@ static bool loadAaudioSymbols(void) {
     LOAD_REQUIRED(AAudioStream_getBufferCapacityInFrames);
     LOAD_REQUIRED(AAudioStream_getBufferSizeInFrames);
     LOAD_REQUIRED(AAudioStream_setBufferSizeInFrames);
+    LOAD_OPTIONAL(AAudioStreamBuilder_setErrorCallback);
     LOAD_OPTIONAL(AAudioStreamBuilder_setUsage);
     LOAD_OPTIONAL(AAudioStreamBuilder_setContentType);
     LOAD_OPTIONAL(AAudioStream_getPerformanceMode);
@@ -196,6 +208,8 @@ static aaudio_data_callback_result_t dataCallback(AAudioStream* ignoredStream, v
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 
+static void errorCallback(AAudioStream* errorStream, void* userData, aaudio_result_t error);
+
 static aaudio_result_t openAaudioStream(int requestedChannelCount, int sampleRate, aaudio_sharing_mode_t sharingMode) {
     AAudioStreamBuilder* builder = NULL;
     AAudioStream* newStream = NULL;
@@ -212,6 +226,9 @@ static aaudio_result_t openAaudioStream(int requestedChannelCount, int sampleRat
     p_AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
     p_AAudioStreamBuilder_setSharingMode(builder, sharingMode);
     p_AAudioStreamBuilder_setDataCallback(builder, dataCallback, NULL);
+    if (p_AAudioStreamBuilder_setErrorCallback != NULL) {
+        p_AAudioStreamBuilder_setErrorCallback(builder, errorCallback, NULL);
+    }
 
     if (p_AAudioStreamBuilder_setUsage != NULL) {
         p_AAudioStreamBuilder_setUsage(builder, AAUDIO_USAGE_GAME);
@@ -238,29 +255,14 @@ JNIEXPORT jboolean JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer
     return loadAaudioSymbols() ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jint JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer_nativeSetup(JNIEnv* env, jclass clazz, jint requestedChannelCount, jint sampleRate, jint samplesPerFrame) {
-    (void)env;
-    (void)clazz;
-
-    if (!loadAaudioSymbols()) {
-        return -1;
-    }
-
-    pthread_mutex_lock(&streamMutex);
-    if (stream != NULL) {
-        p_AAudioStream_requestStop(stream);
-        p_AAudioStream_close(stream);
-        stream = NULL;
-    }
-    freeRingLocked();
-    channelCount = requestedChannelCount;
-    pthread_mutex_unlock(&streamMutex);
-
+// Opens the stream (exclusive, then shared) and sizes its buffer. Caller holds lifecycleMutex.
+static aaudio_result_t openAndConfigureStreamLocked(int requestedChannelCount, int sampleRate, int samplesPerFrame,
+                                                    int* outBurstFrames, int* outTargetBufferFrames) {
     aaudio_result_t result = openAaudioStream(requestedChannelCount, sampleRate, AAUDIO_SHARING_MODE_EXCLUSIVE);
     if (result != AAUDIO_OK) {
         result = openAaudioStream(requestedChannelCount, sampleRate, AAUDIO_SHARING_MODE_SHARED);
         if (result != AAUDIO_OK) {
-            return -2;
+            return result;
         }
     }
 
@@ -269,29 +271,128 @@ JNIEXPORT jint JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer_nat
     int actualBufferFrames = p_AAudioStream_setBufferSizeInFrames(stream, targetBufferFrames);
     int capacityFrames = p_AAudioStream_getBufferCapacityInFrames(stream);
     int bufferFrames = p_AAudioStream_getBufferSizeInFrames(stream);
+    int performanceMode = p_AAudioStream_getPerformanceMode != NULL ? p_AAudioStream_getPerformanceMode(stream) : -1;
+    int sharingMode = p_AAudioStream_getSharingMode != NULL ? p_AAudioStream_getSharingMode(stream) : -1;
+    LOGI("AAudio config: channels=%d sampleRate=%d packetFrames=%d burst=%d targetBuffer=%d actualSet=%d buffer=%d capacity=%d perf=%d sharing=%d",
+         requestedChannelCount, sampleRate, samplesPerFrame, burstFrames, targetBufferFrames,
+         actualBufferFrames, bufferFrames, capacityFrames, performanceMode, sharingMode);
+
+    if (outBurstFrames != NULL) {
+        *outBurstFrames = burstFrames;
+    }
+    if (outTargetBufferFrames != NULL) {
+        *outTargetBufferFrames = targetBufferFrames;
+    }
+    return AAUDIO_OK;
+}
+
+static void closeStreamLocked(void) {
+    if (stream != NULL) {
+        p_AAudioStream_requestStop(stream);
+        p_AAudioStream_close(stream);
+        stream = NULL;
+    }
+}
+
+static void* reopenThread(void* arg) {
+    int generation = (int)(intptr_t)arg;
+
+    pthread_mutex_lock(&lifecycleMutex);
+    if (generation != streamGeneration || stream == NULL) {
+        // Cleaned up or set up again in the meantime
+        pthread_mutex_unlock(&lifecycleMutex);
+        return NULL;
+    }
+
+    LOGW("AAudio stream disconnected; reopening on the new output device");
+    closeStreamLocked();
+
+    if (openAndConfigureStreamLocked(channelCount, savedSampleRate, savedSamplesPerFrame, NULL, NULL) != AAUDIO_OK) {
+        LOGE("Failed to reopen AAudio stream; audio stays silent for this session");
+    }
+    else if (streamStarted) {
+        pthread_mutex_lock(&streamMutex);
+        clearRingLocked();
+        pthread_mutex_unlock(&streamMutex);
+
+        aaudio_result_t result = p_AAudioStream_requestStart(stream);
+        if (result != AAUDIO_OK) {
+            LOGE("AAudio requestStart after reopen failed: %s", resultText(result));
+        }
+    }
+    pthread_mutex_unlock(&lifecycleMutex);
+    return NULL;
+}
+
+static void errorCallback(AAudioStream* errorStream, void* userData, aaudio_result_t error) {
+    (void)errorStream;
+    (void)userData;
+
+    if (error != AAUDIO_ERROR_DISCONNECTED) {
+        LOGW("AAudio stream error: %s", resultText(error));
+        return;
+    }
+
+    // The stream must not be closed from its own callback thread, so reopen on a new thread.
+    // Don't take lifecycleMutex here: a stop/close holding it may be waiting on this callback.
+    pthread_t thread;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    int generation = __atomic_load_n(&streamGeneration, __ATOMIC_SEQ_CST);
+    if (pthread_create(&thread, &attr, reopenThread, (void*)(intptr_t)generation) != 0) {
+        LOGE("Failed to start AAudio reopen thread");
+    }
+    pthread_attr_destroy(&attr);
+}
+
+JNIEXPORT jint JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer_nativeSetup(JNIEnv* env, jclass clazz, jint requestedChannelCount, jint sampleRate, jint samplesPerFrame) {
+    (void)env;
+    (void)clazz;
+
+    if (!loadAaudioSymbols()) {
+        return -1;
+    }
+
+    pthread_mutex_lock(&lifecycleMutex);
+    __atomic_add_fetch(&streamGeneration, 1, __ATOMIC_SEQ_CST);
+    closeStreamLocked();
+    streamStarted = false;
+    savedSampleRate = sampleRate;
+    savedSamplesPerFrame = samplesPerFrame;
+
+    pthread_mutex_lock(&streamMutex);
+    freeRingLocked();
+    channelCount = requestedChannelCount;
+    pthread_mutex_unlock(&streamMutex);
+
+    int burstFrames = 0, targetBufferFrames = 0;
+    if (openAndConfigureStreamLocked(requestedChannelCount, sampleRate, samplesPerFrame,
+                                     &burstFrames, &targetBufferFrames) != AAUDIO_OK) {
+        pthread_mutex_unlock(&lifecycleMutex);
+        return -2;
+    }
+
     int ringCapacityFrames = maxInt(samplesPerFrame * 6, maxInt(burstFrames * 4, targetBufferFrames * 2));
 
     pthread_mutex_lock(&streamMutex);
     ringCapacitySamples = ringCapacityFrames * channelCount;
     ringBuffer = (int16_t*)calloc((size_t)ringCapacitySamples, sizeof(*ringBuffer));
+    if (ringBuffer == NULL) {
+        ringCapacitySamples = 0;
+    }
     clearRingLocked();
     pthread_mutex_unlock(&streamMutex);
 
     if (ringBuffer == NULL) {
         LOGE("Failed to allocate AAudio ring buffer");
-        pthread_mutex_lock(&streamMutex);
-        p_AAudioStream_close(stream);
-        stream = NULL;
-        pthread_mutex_unlock(&streamMutex);
+        closeStreamLocked();
+        pthread_mutex_unlock(&lifecycleMutex);
         return -3;
     }
 
-    int performanceMode = p_AAudioStream_getPerformanceMode != NULL ? p_AAudioStream_getPerformanceMode(stream) : -1;
-    int sharingMode = p_AAudioStream_getSharingMode != NULL ? p_AAudioStream_getSharingMode(stream) : -1;
-    LOGI("AAudio config: channels=%d sampleRate=%d packetFrames=%d burst=%d targetBuffer=%d actualSet=%d buffer=%d capacity=%d ringFrames=%d perf=%d sharing=%d",
-         requestedChannelCount, sampleRate, samplesPerFrame, burstFrames, targetBufferFrames,
-         actualBufferFrames, bufferFrames, capacityFrames, ringCapacityFrames, performanceMode, sharingMode);
-
+    LOGI("AAudio ring buffer: %d frames", ringCapacityFrames);
+    pthread_mutex_unlock(&lifecycleMutex);
     return 0;
 }
 
@@ -299,31 +400,35 @@ JNIEXPORT void JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer_nat
     (void)env;
     (void)clazz;
 
+    pthread_mutex_lock(&lifecycleMutex);
     pthread_mutex_lock(&streamMutex);
     clearRingLocked();
-    AAudioStream* localStream = stream;
     pthread_mutex_unlock(&streamMutex);
 
-    if (localStream != NULL) {
-        aaudio_result_t result = p_AAudioStream_requestStart(localStream);
+    streamStarted = true;
+    if (stream != NULL) {
+        aaudio_result_t result = p_AAudioStream_requestStart(stream);
         if (result != AAUDIO_OK) {
             LOGE("AAudio requestStart failed: %s", resultText(result));
         }
     }
+    pthread_mutex_unlock(&lifecycleMutex);
 }
 
 JNIEXPORT void JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer_nativeStop(JNIEnv* env, jclass clazz) {
     (void)env;
     (void)clazz;
 
+    pthread_mutex_lock(&lifecycleMutex);
     pthread_mutex_lock(&streamMutex);
-    AAudioStream* localStream = stream;
     clearRingLocked();
     pthread_mutex_unlock(&streamMutex);
 
-    if (localStream != NULL) {
-        p_AAudioStream_requestStop(localStream);
+    streamStarted = false;
+    if (stream != NULL) {
+        p_AAudioStream_requestStop(stream);
     }
+    pthread_mutex_unlock(&lifecycleMutex);
 }
 
 JNIEXPORT void JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer_nativeWrite(JNIEnv* env, jclass clazz, jshortArray audioData, jint sampleCount) {
@@ -380,14 +485,13 @@ JNIEXPORT void JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer_nat
     (void)env;
     (void)clazz;
 
+    pthread_mutex_lock(&lifecycleMutex);
+    __atomic_add_fetch(&streamGeneration, 1, __ATOMIC_SEQ_CST);
+    streamStarted = false;
+    closeStreamLocked();
+
     pthread_mutex_lock(&streamMutex);
-    AAudioStream* localStream = stream;
-    stream = NULL;
     freeRingLocked();
     pthread_mutex_unlock(&streamMutex);
-
-    if (localStream != NULL) {
-        p_AAudioStream_requestStop(localStream);
-        p_AAudioStream_close(localStream);
-    }
+    pthread_mutex_unlock(&lifecycleMutex);
 }
