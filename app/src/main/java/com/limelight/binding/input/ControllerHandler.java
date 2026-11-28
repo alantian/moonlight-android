@@ -37,6 +37,7 @@ import android.view.Surface;
 import android.widget.Toast;
 
 import com.limelight.LimeLog;
+import com.limelight.binding.audio.DualSenseHaptics;
 import com.limelight.R;
 import com.limelight.binding.input.driver.AbstractController;
 import com.limelight.binding.input.driver.AbstractXboxController;
@@ -272,6 +273,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             InputDeviceContext context = inputDeviceContexts.get(deviceId);
             if (context != null) {
                 LimeLog.info("Removed controller: "+context.name+" ("+deviceId+")");
+                releaseWaveformHaptics(context);
                 releaseControllerNumber(context);
                 context.destroy();
                 inputDeviceContexts.remove(deviceId);
@@ -328,6 +330,13 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         deviceVibrator.cancel();
+
+        synchronized (waveformHapticsLock) {
+            if (waveformHaptics != null) {
+                waveformHaptics.close();
+                waveformHaptics = null;
+            }
+        }
     }
 
     public void destroy() {
@@ -2245,6 +2254,112 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
     }
 
+    // Wired DualSense voice-coil haptics (host 0x5601 PCM). Negotiated per session by Game
+    // (pref + a USB DualSense with 4-channel audio); the track opens on the first packet and
+    // closes in stop(). A failed open is not retried and leaves rumble untouched.
+    private final Object waveformHapticsLock = new Object();
+    private volatile boolean waveformHapticsEnabled;
+    private DualSenseHaptics waveformHaptics;
+    private boolean waveformHapticsTried;
+
+    public void setWaveformHapticsEnabled(boolean enabled) {
+        waveformHapticsEnabled = enabled;
+    }
+
+    /**
+     * Whether a DualSense arrival may advertise LI_CCAP_HAPTICS_PCM: the session negotiated it,
+     * the context is a DualSense, exactly one is on USB with its 4-channel audio, and no other
+     * context already claimed it (a Bluetooth DualSense alongside can't be told apart by
+     * InputDevice, so only the first DualSense to arrive gets the coils).
+     */
+    private boolean claimWaveformHaptics(GenericControllerContext context) {
+        context.advertisedHapticsPcm = false;
+        if (!waveformHapticsEnabled || !DualSenseHaptics.isDualSense(context.vendorId, context.productId)) {
+            return false;
+        }
+        for (InputDeviceContext other : inputDeviceContextSnapshot) {
+            if (other != context && other.advertisedHapticsPcm) {
+                return false;
+            }
+        }
+        for (UsbDeviceContext other : usbDeviceContexts.values()) {
+            if (other != context && other.advertisedHapticsPcm) {
+                return false;
+            }
+        }
+        if (!DualSenseHaptics.isAvailable(activityContext)) {
+            return false;
+        }
+        context.advertisedHapticsPcm = true;
+        return true;
+    }
+
+    /**
+     * The controller that advertised LI_CCAP_HAPTICS_PCM left: close the actuator track now (its
+     * USB audio output is gone, and a track whose preferred device vanished falls back to the
+     * default route, i.e. the phone speaker) and allow a re-plugged DualSense to claim and open
+     * the coils again.
+     */
+    private void releaseWaveformHaptics(GenericControllerContext context) {
+        if (!context.advertisedHapticsPcm) {
+            return;
+        }
+        context.advertisedHapticsPcm = false;
+        synchronized (waveformHapticsLock) {
+            if (waveformHaptics != null) {
+                waveformHaptics.close();
+                waveformHaptics = null;
+            }
+            waveformHapticsTried = false;
+        }
+    }
+
+    private boolean takesWaveformHaptics(short controllerNumber) {
+        for (InputDeviceContext context : inputDeviceContextSnapshot) {
+            if (context.advertisedHapticsPcm && context.assignedControllerNumber &&
+                    context.controllerNumber == controllerNumber) {
+                return true;
+            }
+        }
+        for (UsbDeviceContext context : usbDeviceContexts.values()) {
+            if (context.advertisedHapticsPcm && context.assignedControllerNumber &&
+                    context.controllerNumber == controllerNumber) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Controller haptic PCM from the host (0x5601) for the wired DualSense that advertised
+     * LI_CCAP_HAPTICS_PCM. Runs on the control receive thread; every write is non-blocking.
+     */
+    public void handleControllerHaptics(short controllerNumber, byte[] pcm, int frames) {
+        if (stopped || !waveformHapticsEnabled || !takesWaveformHaptics(controllerNumber)) {
+            return;
+        }
+        synchronized (waveformHapticsLock) {
+            if (stopped) {
+                return;
+            }
+            if (waveformHaptics == null) {
+                if (waveformHapticsTried) {
+                    return;
+                }
+                waveformHapticsTried = true;
+                waveformHaptics = DualSenseHaptics.open(activityContext);
+                LimeLog.info("DualSense haptic PCM for controller " + controllerNumber + ": " +
+                        (waveformHaptics != null ? "playing on the voice coils" : "unavailable, rumble only"));
+                if (waveformHaptics == null) {
+                    return;
+                }
+            }
+            if (!waveformHaptics.play(pcm, frames)) {
+                waveformHaptics = null;
+            }
+        }
+    }
+
     /**
      * A Steam Controller (2026) settings write from the host, for the driver-fed controller that
      * advertised LI_CCAP_STEAM_SETTINGS. The in-app Bluetooth driver applies it to the real unit.
@@ -3104,6 +3219,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             UsbDeviceContext context = usbDeviceContexts.get(controller.getControllerId());
             if (context != null) {
                 LimeLog.info("Removed controller: "+controller.getControllerId());
+                releaseWaveformHaptics(context);
                 releaseControllerNumber(context);
                 context.destroy();
                 usbDeviceContexts.remove(controller.getControllerId());
@@ -3142,6 +3258,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         public boolean assignedControllerNumber;
         public boolean reservedControllerNumber;
         public short controllerNumber;
+
+        // This arrival advertised LI_CCAP_HAPTICS_PCM (wired DualSense voice coils)
+        public volatile boolean advertisedHapticsPcm;
 
         // Scratch for reportControllerState (driver binder thread only).
         final Vector2d driverLeftStick = new Vector2d();
@@ -3476,6 +3595,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 }
             }
 
+            if (claimWaveformHaptics(this)) {
+                capabilities |= MoonBridge.LI_CCAP_HAPTICS_PCM;
+            }
+
             conn.sendControllerArrivalEvent((byte)controllerNumber, getActiveControllerMask(),
                     reportedType, supportedButtonFlags, capabilities);
 
@@ -3502,6 +3625,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             this.assignedControllerNumber = oldContext.assignedControllerNumber;
             this.reservedControllerNumber = oldContext.reservedControllerNumber;
             this.controllerNumber = oldContext.controllerNumber;
+            this.advertisedHapticsPcm = oldContext.advertisedHapticsPcm;
 
             // We may have set this device to use the built-in sensor manager. If so, do that again.
             if (oldContext.sensorManager == deviceSensorManager) {
@@ -3574,8 +3698,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         @Override
         public void sendControllerArrival() {
+            short capabilities = device.getCapabilities();
+            if (claimWaveformHaptics(this)) {
+                capabilities |= MoonBridge.LI_CCAP_HAPTICS_PCM;
+            }
             conn.sendControllerArrivalEvent((byte)controllerNumber, getActiveControllerMask(),
-                    device.getType(), device.getSupportedButtonFlags(), device.getCapabilities());
+                    device.getType(), device.getSupportedButtonFlags(), capabilities);
 
             // A Steam Controller's firmware attributes follow the arrival on the same channel when
             // the driver has read them already; otherwise the driver reports them when its read

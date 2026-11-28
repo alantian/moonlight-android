@@ -532,6 +532,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
         }
 
+        // Wired DualSense voice-coil haptics (host 0x5601 PCM): only negotiated when exactly one
+        // USB DualSense with a 4-channel audio output is attached now. Otherwise the callback stays
+        // unregistered, ML_FF_HAPTICS_PCM is not sent and the session is stock.
+        boolean dualSenseHapticsPcm = prefConfig.dualSenseHaptics &&
+                com.limelight.binding.audio.DualSenseHaptics.isAvailable(this);
+        LimeLog.info("DualSense haptic PCM: " + (dualSenseHapticsPcm ? "offered" :
+                (prefConfig.dualSenseHaptics ? "no wired DualSense with 4-channel audio" : "disabled")));
+
         StreamConfiguration config = new StreamConfiguration.Builder()
                 .setResolution(prefConfig.width, prefConfig.height)
                 .setLaunchRefreshRate(prefConfig.fps)
@@ -557,6 +565,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setPersistGamepadsAfterDisconnect(!prefConfig.multiController)
                 .setClientName(PreferenceConfiguration.getClientName(this, prefConfig))
                 .setClientVrrRequested(prefConfig.clientVrrRequested)
+                .setControllerHapticsPcm(dualSenseHapticsPcm)
                 .build();
 
         // Initialize the connection
@@ -568,6 +577,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 new ComputerDetails.AddressTuple(host, port), httpsPort, uniqueId, serverCert,
                 PlatformBinding.getCryptoProvider(this), prefConfig.bitrate, prefConfig.enablePerfOverlay);
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
+        controllerHandler.setWaveformHapticsEnabled(dualSenseHapticsPcm);
         keyboardTranslator = new KeyboardTranslator();
 
         InputManager inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
@@ -2877,6 +2887,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // Not gated on "Enable Rumble": the writes carry pad modes and LED brightness as well
         // as the haptic gains, and the driver keeps the ids that matter to the link to itself.
         controllerHandler.handleSteamSettings(controllerNumber, command, triples);
+    }
+
+    @Override
+    public void controllerHaptics(short controllerNumber, byte[] pcm, int frames) {
+        controllerHandler.handleControllerHaptics(controllerNumber, pcm, frames);
     }
 
     @Override

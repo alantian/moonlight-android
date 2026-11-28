@@ -507,7 +507,8 @@ public class NvConnection {
                             context.videoCapabilities,
                             context.streamConfig.getColorSpace(),
                             context.streamConfig.getColorRange(),
-                            context.streamConfig.getSupportedAudioCodecs());
+                            context.streamConfig.getSupportedAudioCodecs(),
+                            context.streamConfig.getControllerHapticsPcm());
                     if (ret != 0) {
                         // LiStartConnection() failed, so the caller is not expected
                         // to stop the connection themselves. We need to release their

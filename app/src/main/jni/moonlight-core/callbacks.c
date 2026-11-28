@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include <Limelight.h>
+#include <ControllerHaptics.h>
 
 #include <opus_multistream.h>
 #include <android/log.h>
@@ -47,6 +48,8 @@ static jmethodID BridgeClSetMotionEventStateMethod;
 static jmethodID BridgeClSetControllerLEDMethod;
 static jmethodID BridgeClSteamHapticMethod;
 static jmethodID BridgeClSteamSettingsMethod;
+static jmethodID BridgeClControllerHapticsMethod;
+static jbyteArray HapticsPcmBuffer;
 static jbyteArray DecodedFrameBuffer;
 static jshortArray DecodedAudioBuffer;
 static jbyteArray EncodedAudioBuffer;
@@ -122,6 +125,8 @@ Java_com_limelight_nvstream_jni_MoonBridge_init(JNIEnv *env, jclass clazz) {
     BridgeClSetControllerLEDMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSetControllerLED", "(SBBB)V");
     BridgeClSteamHapticMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSteamHaptic", "(S[B)V");
     BridgeClSteamSettingsMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSteamSettings", "(SB[B)V");
+    BridgeClControllerHapticsMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClControllerHaptics", "(S[BI)V");
+    HapticsPcmBuffer = (jbyteArray)(*env)->NewGlobalRef(env, (*env)->NewByteArray(env, ML_HAPTICS_MAX_FRAMES * ML_HAPTICS_FRAME_BYTES));
 }
 
 int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* context, int drFlags) {
@@ -621,6 +626,26 @@ void BridgeClSteamSettings(uint16_t controllerNumber, uint8_t command, uint8_t c
     }
 }
 
+// Vibepollo/Vibeshine controller haptic PCM (0x5601): 48 kHz S16LE stereo actuator frames for
+// a controller that advertised LI_CCAP_HAPTICS_PCM, every few ms on the control receive thread.
+// common-c bounds frames to ML_HAPTICS_MAX_FRAMES. One preallocated array serves every packet
+// (only this thread uses it); Java consumes it before returning.
+void BridgeClControllerHaptics(uint16_t controllerNumber, uint32_t sequence, const uint8_t* pcm, uint16_t frames) {
+    (void)sequence;
+    if (HapticsPcmBuffer == NULL || frames == 0 || frames > ML_HAPTICS_MAX_FRAMES) {
+        return;
+    }
+
+    JNIEnv* env = GetThreadEnv();
+    (*env)->SetByteArrayRegion(env, HapticsPcmBuffer, 0, (jsize)frames * ML_HAPTICS_FRAME_BYTES, (const jbyte*)pcm);
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClControllerHapticsMethod,
+                                 (short)controllerNumber, HapticsPcmBuffer, (jint)frames);
+    if ((*env)->ExceptionCheck(env)) {
+        // We will crash here
+        (*JVM)->DetachCurrentThread(JVM);
+    }
+}
+
 void BridgeClLogMessage(const char* format, ...) {
     va_list va;
     va_start(va, format);
@@ -694,7 +719,8 @@ Java_com_limelight_nvstream_jni_MoonBridge_startConnection(JNIEnv *env, jclass c
                                                            jbyteArray riAesKey, jbyteArray riAesIv,
                                                            jint videoCapabilities,
                                                            jint colorSpace, jint colorRange,
-                                                           jint supportedAudioCodecs) {
+                                                           jint supportedAudioCodecs,
+                                                           jboolean controllerHapticsPcm) {
     SERVER_INFORMATION serverInfo = {
             .address = (*env)->GetStringUTFChars(env, address, 0),
             .serverInfoAppVersion = (*env)->GetStringUTFChars(env, appVersion, 0),
@@ -737,9 +763,15 @@ Java_com_limelight_nvstream_jni_MoonBridge_startConnection(JNIEnv *env, jclass c
     // 3f9c009) so CONNECTION_LISTENER_CALLBACKS keeps its upstream layout. They only fire for
     // Vibepollo/Vibeshine host packets addressed to a controller that announced LI_CTYPE_STEAM
     // with LI_CCAP_STEAM_HAPTIC / LI_CCAP_STEAM_SETTINGS; stock hosts never send them.
+    // common-c sets ML_FF_HAPTICS_PCM only when controllerHaptics is set, so register it only
+    // when the Java side found a wired DualSense with 4-channel audio and the pref is on.
+    // Stock Sunshine/GFE ignore the flag and never send 0x5601.
+    CONNECTION_LISTENER_CALLBACKS connCallbacks = BridgeConnListenerCallbacks;
+    connCallbacks.controllerHaptics = controllerHapticsPcm ? BridgeClControllerHaptics : NULL;
+
     int ret = LiStartConnectionWithSteamController(&serverInfo,
                                 &streamConfig,
-                                &BridgeConnListenerCallbacks,
+                                &connCallbacks,
                                 &BridgeVideoRendererCallbacks,
                                 &BridgeAudioRendererCallbacks,
                                 NULL, 0,
