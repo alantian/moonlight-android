@@ -91,7 +91,10 @@ import java.lang.reflect.Method;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 
 
@@ -504,7 +507,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         playStationGamepadMask &= gamepadMask;
 
         // Set to the optimal mode for streaming
-        float displayRefreshRate = prepareDisplayForRendering();
+        float displayRefreshRate = prepareDisplayForRendering(getAcceptableHdrTypes(willStreamHdr));
         LimeLog.info("Display refresh rate: "+displayRefreshRate);
 
         // If the user requested frame pacing using a capped FPS, we will need to change our
@@ -865,13 +868,60 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 (prefConfig.framePacing == PreferenceConfiguration.FRAME_PACING_BALANCED && prefConfig.reduceRefreshRate);
     }
 
-    private float prepareDisplayForRendering() {
+    // HDR types a display mode must advertise to present the stream. Android 14+ reports HDR
+    // support per display mode, so a mode switch (e.g. to a higher refresh rate) can otherwise
+    // land on a mode that can't show HDR.
+    private int[] getAcceptableHdrTypes(boolean willStreamHdr) {
+        if (willStreamHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return new int[] {
+                    // A mode advertising HDR10+ can also present the static HDR10 base layer.
+                    Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS,
+                    Display.HdrCapabilities.HDR_TYPE_HDR10,
+            };
+        }
+        return new int[0];
+    }
+
+    private static boolean modeSupportsAnyHdrType(Display.Mode mode, int[] acceptableHdrTypes) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return false;
+        }
+        for (int supportedType : mode.getSupportedHdrTypes()) {
+            for (int acceptableType : acceptableHdrTypes) {
+                if (supportedType == acceptableType) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private float prepareDisplayForRendering(int[] acceptableHdrTypes) {
         Display display = getWindowManager().getDefaultDisplay();
         WindowManager.LayoutParams windowLayoutParams = getWindow().getAttributes();
         float displayRefreshRate;
 
         // On M, we can explicitly set the optimal display mode
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            List<Display.Mode> eligibleModes = new ArrayList<>();
+            if (acceptableHdrTypes.length > 0) {
+                for (Display.Mode mode : display.getSupportedModes()) {
+                    if (modeSupportsAnyHdrType(mode, acceptableHdrTypes)) {
+                        eligibleModes.add(mode);
+                    }
+                }
+                if (eligibleModes.isEmpty()) {
+                    LimeLog.warning("No display mode supports the requested HDR type; using normal mode selection");
+                }
+            }
+            if (eligibleModes.isEmpty()) {
+                eligibleModes.addAll(Arrays.asList(display.getSupportedModes()));
+            }
+
+            // Start from the mode Android is actually using. A candidate may be
+            // rejected by the resolution/refresh-rate constraints below; in that
+            // case we must keep the current mode instead of retaining an arbitrary
+            // first HDR-eligible mode that was never validated by those constraints.
             Display.Mode bestMode = display.getMode();
             boolean isNativeResolutionStream = PreferenceConfiguration.isNativeResolution(prefConfig.width, prefConfig.height);
             boolean refreshRateIsGood = isRefreshRateGoodMatch(bestMode.getRefreshRate());
@@ -880,7 +930,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             LimeLog.info("Current display mode: "+bestMode.getPhysicalWidth()+"x"+
                     bestMode.getPhysicalHeight()+"x"+bestMode.getRefreshRate());
 
-            for (Display.Mode candidate : display.getSupportedModes()) {
+            for (Display.Mode candidate : eligibleModes) {
                 boolean refreshRateReduced = candidate.getRefreshRate() < bestMode.getRefreshRate();
                 boolean resolutionReduced = candidate.getPhysicalWidth() < bestMode.getPhysicalWidth() ||
                         candidate.getPhysicalHeight() < bestMode.getPhysicalHeight();
@@ -965,7 +1015,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 // If we only changed refresh rate and we're on an OS that supports Surface.setFrameRate()
                 // use that instead of using preferredDisplayModeId to avoid the possibility of triggering
                 // bugs that can cause the system to switch from 4K60 to 4K24 on Chromecast 4K.
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                // setFrameRate() requests only a refresh rate, so Android may choose a different
+                // same-resolution mode whose HDR types don't match the mode we validated above.
+                // Pin the exact mode whenever mode-specific HDR capabilities influenced selection.
+                boolean requiresExactHdrMode = acceptableHdrTypes.length > 0;
+                if (requiresExactHdrMode || Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
                         display.getMode().getPhysicalWidth() != bestMode.getPhysicalWidth() ||
                         display.getMode().getPhysicalHeight() != bestMode.getPhysicalHeight()) {
                     // Apply the display mode change
