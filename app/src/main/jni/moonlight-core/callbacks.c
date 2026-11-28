@@ -219,10 +219,22 @@ int BridgeArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusCon
         err = (*env)->CallStaticIntMethod(env, GlobalBridgeClass, BridgeArInitPassthroughMethod,
                                           audioConfiguration, LiGetNegotiatedAudioCodec());
         if ((*env)->ExceptionCheck(env)) {
+            // This is called on a Java thread, so it's safe to return
             err = -1;
         }
         if (err == 0) {
-            EncodedAudioBuffer = (*env)->NewGlobalRef(env, (*env)->NewByteArray(env, ENCODED_AUDIO_BUFFER_SIZE));
+            jbyteArray localBuffer = (*env)->NewByteArray(env, ENCODED_AUDIO_BUFFER_SIZE);
+            EncodedAudioBuffer = localBuffer != NULL ? (*env)->NewGlobalRef(env, localBuffer) : NULL;
+            if (localBuffer != NULL) {
+                (*env)->DeleteLocalRef(env, localBuffer);
+            }
+            if (EncodedAudioBuffer == NULL) {
+                // Release the passthrough AudioTrack; no cleanup callback follows a failed init
+                (*env)->ExceptionClear(env);
+                (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArCleanupMethod);
+                AudioPassthrough = false;
+                return -1;
+            }
         }
         return err;
     }

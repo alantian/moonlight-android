@@ -1,5 +1,6 @@
 package com.limelight.binding.audio;
 
+import android.annotation.TargetApi;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
@@ -79,21 +80,65 @@ public class AndroidAudioRenderer implements AudioRenderer {
         }
 
         int codecs = 0;
-        AudioAttributes attributes = getPassthroughAttributes();
-        try {
-            if (AudioTrack.isDirectPlaybackSupported(getPassthroughFormat(AudioFormat.ENCODING_AC3, channelMask), attributes)) {
-                codecs |= MoonBridge.AUDIO_CODEC_AC3;
-            }
-            if (AudioTrack.isDirectPlaybackSupported(getPassthroughFormat(AudioFormat.ENCODING_E_AC3, channelMask), attributes)) {
-                codecs |= MoonBridge.AUDIO_CODEC_EAC3;
-            }
-        } catch (Exception e) {
-            LimeLog.warning("Dolby passthrough capability check failed: " + e);
-            return 0;
+        if (canOpenPassthroughTrack(AudioFormat.ENCODING_AC3, channelMask)) {
+            codecs |= MoonBridge.AUDIO_CODEC_AC3;
+        }
+        if (canOpenPassthroughTrack(AudioFormat.ENCODING_E_AC3, channelMask)) {
+            codecs |= MoonBridge.AUDIO_CODEC_EAC3;
         }
 
         LimeLog.info("Dolby passthrough codecs: " + String.format("0x%X", codecs));
         return codecs;
+    }
+
+    private static int getPassthroughBufferSize(int encoding, int channelMask) {
+        // Keep roughly 4 frames (~128 ms) in the sink. Compressed sinks need some
+        // headroom, and latency is bounded again in playEncodedAudio().
+        int bufferSize = 4 * MAX_DOLBY_FRAME_BYTES;
+        int minBufferSize = AudioTrack.getMinBufferSize(48000, channelMask, encoding);
+        if (minBufferSize > 0) {
+            bufferSize = Math.max(bufferSize, minBufferSize);
+        }
+        return bufferSize;
+    }
+
+    private static AudioTrack createPassthroughTrack(int encoding, int channelMask) {
+        return new AudioTrack.Builder()
+                .setAudioAttributes(getPassthroughAttributes())
+                .setAudioFormat(getPassthroughFormat(encoding, channelMask))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(getPassthroughBufferSize(encoding, channelMask))
+                .build();
+    }
+
+    // Once the host has switched to AC-3/E-AC-3 we can't fall back to Opus, so only
+    // offer a codec if the output reports direct playback for it AND a passthrough
+    // track with the exact session parameters can actually be created right now.
+    @TargetApi(Build.VERSION_CODES.Q)
+    private static boolean canOpenPassthroughTrack(int encoding, int channelMask) {
+        AudioTrack probe = null;
+        try {
+            if (!AudioTrack.isDirectPlaybackSupported(getPassthroughFormat(encoding, channelMask),
+                    getPassthroughAttributes())) {
+                return false;
+            }
+
+            probe = createPassthroughTrack(encoding, channelMask);
+            if (probe.getState() != AudioTrack.STATE_INITIALIZED) {
+                LimeLog.warning("Passthrough probe track not initialized for encoding " + encoding);
+                return false;
+            }
+            return true;
+        } catch (Exception e) {
+            LimeLog.warning("Passthrough probe failed for encoding " + encoding + ": " + e);
+            return false;
+        } finally {
+            if (probe != null) {
+                try {
+                    probe.release();
+                } catch (Exception ignored) {}
+            }
+        }
     }
 
     public AndroidAudioRenderer(Context context, boolean enableAudioFx) {
@@ -272,21 +317,13 @@ public class AndroidAudioRenderer implements AudioRenderer {
             return -1;
         }
 
-        // Keep roughly 4 frames (~128 ms) in the sink. Compressed sinks need some
-        // headroom, and latency is bounded again in playEncodedAudio().
-        int bufferSize = 4 * MAX_DOLBY_FRAME_BYTES;
-        int minBufferSize = AudioTrack.getMinBufferSize(48000, channelMask, encoding);
-        if (minBufferSize > 0) {
-            bufferSize = Math.max(bufferSize, minBufferSize);
-        }
+        int bufferSize = getPassthroughBufferSize(encoding, channelMask);
 
         try {
-            track = new AudioTrack.Builder()
-                    .setAudioAttributes(getPassthroughAttributes())
-                    .setAudioFormat(getPassthroughFormat(encoding, channelMask))
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .setBufferSizeInBytes(bufferSize)
-                    .build();
+            track = createPassthroughTrack(encoding, channelMask);
+            if (track.getState() != AudioTrack.STATE_INITIALIZED) {
+                throw new IllegalStateException("AudioTrack not initialized");
+            }
             track.play();
         } catch (Exception e) {
             e.printStackTrace();
