@@ -476,8 +476,6 @@ static CONNECTION_LISTENER_CALLBACKS BridgeConnListenerCallbacks = {
         .rumbleTriggers = BridgeClRumbleTriggers,
         .setMotionEventState = BridgeClSetMotionEventState,
         .setControllerLED = BridgeClSetControllerLED,
-        .steamHaptic = BridgeClSteamHaptic,
-        .steamSettings = BridgeClSteamSettings,
 };
 
 static bool
@@ -551,13 +549,20 @@ Java_com_limelight_nvstream_jni_MoonBridge_startConnection(JNIEnv *env, jclass c
         streamConfig.encryptionFlags = ENCFLG_ALL;
     }
 
-    int ret = LiStartConnection(&serverInfo,
+    // The Steam Controller (2026) callbacks are passed separately in our common-c (Nonary
+    // 3f9c009) so CONNECTION_LISTENER_CALLBACKS keeps its upstream layout. They only fire for
+    // Vibepollo/Vibeshine host packets addressed to a controller that announced LI_CTYPE_STEAM
+    // with LI_CCAP_STEAM_HAPTIC / LI_CCAP_STEAM_SETTINGS; stock hosts never send them.
+    int ret = LiStartConnectionWithSteamController(&serverInfo,
                                 &streamConfig,
                                 &BridgeConnListenerCallbacks,
                                 &BridgeVideoRendererCallbacks,
                                 &BridgeAudioRendererCallbacks,
                                 NULL, 0,
-                                NULL, 0);
+                                NULL, 0,
+                                NULL,
+                                BridgeClSteamHaptic,
+                                BridgeClSteamSettings);
 
     (*env)->ReleaseStringUTFChars(env, address, serverInfo.address);
     (*env)->ReleaseStringUTFChars(env, appVersion, serverInfo.serverInfoAppVersion);
