@@ -365,7 +365,7 @@ PyrowavePlanes* PyrowaveDecoder::decode(const uint8_t* data, size_t size, const 
         // deadline needs only the coarsest levels: it's missing the finest blocks at its end,
         // and was only cut with most of its packets in. Dropping it would leave the frame before
         // on screen for another frame, worse than the late frame it was cut short to avoid. In
-        // record framing, moonlight-common-c already checked that the coarsest level arrived, and
+        // record framing, callbacks.c already checked that the coarsest level arrived, and
         // which blocks were sent can't be told, so it needs nothing more.
         bool ready;
         if (partial == Partial::None) {

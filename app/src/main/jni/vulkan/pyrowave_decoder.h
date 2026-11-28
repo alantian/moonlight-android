@@ -103,9 +103,9 @@ public:
     // Frames are in record framing, which we ask hosts for: padding records between the blocks
     // may need stripping. A partial frame whose host laid its records out on packets comes with
     // the offsets where records start in it (see pushArrivedRecords()), as its blocks needn't be
-    // in order. moonlight-common-c only delivers one if the packets holding its lowest frequency
-    // blocks arrived, so it's decoded with whatever else did. Otherwise recordStarts is null, and
-    // its blocks are in order.
+    // in order. One is only delivered if the packets holding its lowest frequency blocks arrived
+    // (moonlight-core's callbacks.c drops the rest), so it's decoded with whatever else did.
+    // Otherwise recordStarts is null, and its blocks are in order.
     PyrowavePlanes* decode(const uint8_t* data, size_t size, const Gap* gaps, size_t gapCount,
                            const std::vector<size_t>* recordStarts, Partial partial, uint64_t* readyValue);
 

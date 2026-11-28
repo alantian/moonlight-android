@@ -14,7 +14,8 @@
 // Matches MoonBridge.PARTIAL_KIND_*
 #define PARTIAL_KIND_NONE 0
 #define PARTIAL_KIND_LOST 1 // Packets were lost
-#define PARTIAL_KIND_CUT 2  // Cut short at its deadline (see LiSetPartialFrameDeadline())
+#define PARTIAL_KIND_CUT 2  // Cut short at its deadline (only the Vulkan renderer tells; see
+                            // LiSetVideoReassemblyDeadlineCallback())
 
 static OpusMSDecoder* Decoder;
 static OPUS_MULTISTREAM_CONFIGURATION OpusConfig;
@@ -171,11 +172,6 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     PLENTRY currentEntry;
     int offset;
 
-    // Whether, and how, the frame is partial (MoonBridge.PARTIAL_KIND_*). A frame cut short at
-    // its deadline may have no gaps: it can end where a block of its packets did.
-    const jint partialKind = !decodeUnit->partialFrame ? PARTIAL_KIND_NONE :
-                             decodeUnit->partialLate ? PARTIAL_KIND_CUT : PARTIAL_KIND_LOST;
-
     // A partial frame's gaps, as offset and length pairs into the frame data, and in record
     // framing where records start in it (an empty array if nowhere but the frame's start).
     // alantian/moonlight-common-c delivers every PyroWave frame, marking each lost packet
@@ -186,21 +182,48 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     jintArray recordStartOffsets = NULL;
     jint* recordStarts = NULL;
     int recordStartCount = 0;
-    for (currentEntry = decodeUnit->bufferList; currentEntry != NULL; currentEntry = currentEntry->next) {
+    // PyroWave buffers are one per packet. The host announces how many leading packets hold the
+    // sequence header and the coarsest level (pyrowaveCriticalPackets, 0 if unknown); a frame
+    // that lost any of them can't be decoded.
+    bool criticalLost = false;
+    int index = 0;
+    for (currentEntry = decodeUnit->bufferList; currentEntry != NULL; currentEntry = currentEntry->next, index++) {
         if (currentEntry->bufferType == BUFFER_TYPE_LOST) {
             missingCount++;
+            if (index < decodeUnit->pyrowaveCriticalPackets) {
+                criticalLost = true;
+            }
         }
         else if (currentEntry->bufferType == BUFFER_TYPE_RECORD_START) {
             recordStartCount++;
         }
     }
+
+    // Whether, and how, the frame is partial (MoonBridge.PARTIAL_KIND_*). This moonlight-common-c
+    // doesn't say whether it delivered a frame at its reassembly deadline
+    // (LiSetVideoReassemblyDeadlineCallback()) or because its next frame began: the Vulkan
+    // renderer tells a frame cut short from its deadline. Either way it has gaps.
+    const jint partialKind = missingCount != 0 ? PARTIAL_KIND_LOST : PARTIAL_KIND_NONE;
+
+    // A frame that lost any of its critical packets can't be decoded. Nor can one from a host
+    // that lays its records out on packets (it flags record starts) unless the host said which
+    // packets are critical: its blocks are in no particular order, so it's parsed around its gaps
+    // from the record starts, and only decoded knowing its coarsest level arrived.
+    // MoreOrLessSoftware/moonlight-common-c doesn't deliver such frames; this one does, so they
+    // are dropped here.
+    if (missingCount != 0 &&
+            (criticalLost || (recordStartCount != 0 && decodeUnit->pyrowaveCriticalPackets == 0))) {
+        return DR_OK;
+    }
+
     if (missingCount != 0) {
         missing = malloc(sizeof(*missing) * 2 * missingCount);
         if (missing == NULL) {
             return DR_OK;
         }
         missingCount = 0;
-        if (decodeUnit->partialRecords) {
+        // What MoreOrLessSoftware/moonlight-common-c flags as DECODE_UNIT.partialRecords
+        if (recordStartCount != 0) {
             // At least one, so it's never NULL
             recordStarts = malloc(sizeof(*recordStarts) * (recordStartCount + 1));
             if (recordStarts == NULL) {
