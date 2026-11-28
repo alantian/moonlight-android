@@ -157,30 +157,31 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     PLENTRY currentEntry;
     int offset;
 
-    // A partial frame's gaps, as offset and length pairs into the frame data
+    // A partial frame's gaps, as offset and length pairs into the frame data.
+    // alantian/moonlight-common-c delivers every PyroWave frame, marking each lost packet
+    // with a zero-filled BUFFER_TYPE_LOST entry (no partialFrame flag or capability).
     jintArray missingRanges = NULL;
     jint* missing = NULL;
     int missingCount = 0;
-    if (decodeUnit->partialFrame) {
-        for (currentEntry = decodeUnit->bufferList; currentEntry != NULL; currentEntry = currentEntry->next) {
-            if (currentEntry->bufferType == BUFFER_TYPE_MISSING) {
-                missingCount++;
-            }
+    for (currentEntry = decodeUnit->bufferList; currentEntry != NULL; currentEntry = currentEntry->next) {
+        if (currentEntry->bufferType == BUFFER_TYPE_LOST) {
+            missingCount++;
         }
-        if (missingCount != 0) {
-            missing = malloc(sizeof(*missing) * 2 * missingCount);
-            if (missing == NULL) {
-                return DR_OK;
-            }
-            missingCount = 0;
+    }
+    if (missingCount != 0) {
+        missing = malloc(sizeof(*missing) * 2 * missingCount);
+        if (missing == NULL) {
+            return DR_OK;
         }
+        missingCount = 0;
     }
 
     currentEntry = decodeUnit->bufferList;
     offset = 0;
     while (currentEntry != NULL) {
-        if (currentEntry->bufferType == BUFFER_TYPE_MISSING) {
-            // Nothing to copy: the gap is left as it is in the buffer
+        if (currentEntry->bufferType == BUFFER_TYPE_LOST) {
+            // The entry is zero-filled, so the gap holds zeros
+            (*env)->SetByteArrayRegion(env, DecodedFrameBuffer, offset, currentEntry->length, (jbyte*)currentEntry->data);
             if (missing != NULL) {
                 missing[missingCount * 2] = offset;
                 missing[missingCount * 2 + 1] = currentEntry->length;
@@ -188,8 +189,10 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
             }
             offset += currentEntry->length;
         }
-        // Submit parameter set NALUs separately from picture data
-        else if (currentEntry->bufferType != BUFFER_TYPE_PICDATA) {
+        // Submit parameter set NALUs separately from picture data. PyroWave's record-start
+        // buffers are picture data too.
+        else if (currentEntry->bufferType != BUFFER_TYPE_PICDATA &&
+                 currentEntry->bufferType != BUFFER_TYPE_RECORD_START) {
             // Use the beginning of the buffer each time since this is a separate
             // invocation of the decoder each time.
             (*env)->SetByteArrayRegion(env, DecodedFrameBuffer, 0, currentEntry->length, (jbyte*)currentEntry->data);

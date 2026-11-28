@@ -1992,11 +1992,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             capabilities |= MoonBridge.CAPABILITY_DIRECT_SUBMIT;
         }
 
-        // PyroWave frames stand alone, so one that lost packets can still be decoded from the
-        // blocks that arrived, with some blur where they're missing, rather than dropped
-        if (prefs.videoFormat == PreferenceConfiguration.FormatOption.FORCE_PYROWAVE && isPyrowaveSupported()) {
-            capabilities |= MoonBridge.CAPABILITY_PARTIAL_FRAMES;
-        }
+        // PyroWave frames that lost packets need no capability bit: moonlight-common-c always
+        // delivers them, with BUFFER_TYPE_LOST entries where packets are missing
 
         return capabilities;
     }
