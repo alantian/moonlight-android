@@ -57,6 +57,7 @@ import okhttp3.ConnectionPool;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
+import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 
@@ -239,6 +240,10 @@ public class NvHTTP {
     }
 
     static String getXmlString(Reader r, String tagname, boolean throwIfMissing) throws XmlPullParserException, IOException {
+        return getXmlString(r, tagname, throwIfMissing, true);
+    }
+
+    static String getXmlString(Reader r, String tagname, boolean throwIfMissing, boolean verifyStatus) throws XmlPullParserException, IOException {
         XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
         factory.setNamespaceAware(true);
         XmlPullParser xpp = factory.newPullParser();
@@ -250,7 +255,7 @@ public class NvHTTP {
         while (eventType != XmlPullParser.END_DOCUMENT) {
             switch (eventType) {
             case (XmlPullParser.START_TAG):
-                if (xpp.getName().equals("root")) {
+                if (verifyStatus && xpp.getName().equals("root")) {
                     verifyResponseStatus(xpp);
                 }
                 currentTag.push(xpp.getName());
@@ -388,6 +393,13 @@ public class NvHTTP {
             details.vDisplayHdrCapable = parseXmlBoolean(getXmlString(serverInfo, "VirtualDisplayHDRCapable", false));
         }
 
+        // Vibeshine host extensions. Absent (or 0) on stock Sunshine and GFE.
+        // PowerActionVersion and friends are only sent to paired clients over HTTPS.
+        details.powerActionVersion = parseXmlInt(getXmlString(serverInfo, "PowerActionVersion", false));
+        details.sleepSupported = parseXmlBoolean(getXmlString(serverInfo, "SleepSupported", false));
+        details.sleepAllowed = parseXmlBoolean(getXmlString(serverInfo, "SleepAllowed", false));
+        details.hardwareMetricsVersion = parseXmlInt(getXmlString(serverInfo, "HardwareMetricsVersion", false));
+
         details.pairState = getPairState(serverInfo);
         details.runningGameId = getCurrentGame(serverInfo);
 
@@ -499,6 +511,17 @@ public class NvHTTP {
     }
 
     // Boost property trees emit "true"/"false"; tolerate "1"/"0" too.
+    private static int parseXmlInt(String value) {
+        if (value == null) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     private static boolean parseXmlBoolean(String value) {
         if (value == null) {
             return false;
@@ -905,5 +928,124 @@ public class NvHTTP {
         }
 
         return true;
+    }
+
+    /**
+     * Result of a paired-HTTPS request whose HTTP error statuses are handed back to the
+     * caller instead of being thrown (Vibeshine's JSON/XML APIs carry details in error bodies).
+     */
+    public static class HttpsResponse {
+        public final int code;
+        public final String body;
+
+        HttpsResponse(int code, String body) {
+            this.code = code;
+            this.body = body;
+        }
+    }
+
+    private HttpsResponse requestHttps(OkHttpClient client, HttpUrl url, boolean post) throws IOException {
+        Request.Builder builder = new Request.Builder().url(url);
+        if (post) {
+            builder.post(RequestBody.create(new byte[0], null));
+        }
+        else {
+            builder.get();
+        }
+
+        try (Response response = performAndroidTlsHack(client).newCall(builder.build()).execute()) {
+            ResponseBody body = response.body();
+            String bodyString = body != null ? body.string() : "";
+            if (verbose) {
+                LimeLog.info(url.encodedPath()+" -> "+response.code()+" "+bodyString);
+            }
+            return new HttpsResponse(response.code(), bodyString);
+        }
+    }
+
+    public static class SleepResult {
+        // True only when the host replied 202 with SleepAccepted=1. Even then sleep is
+        // not confirmed, only accepted.
+        public final boolean accepted;
+        public final int statusCode;
+        public final String message;
+
+        SleepResult(boolean accepted, int statusCode, String message) {
+            this.accepted = accepted;
+            this.statusCode = statusCode;
+            this.message = message;
+        }
+    }
+
+    private static SleepResult parsePowerActionError(HttpsResponse resp) {
+        String message = null;
+        try {
+            Reader r = new StringReader(resp.body);
+            XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
+            XmlPullParser xpp = factory.newPullParser();
+            xpp.setInput(r);
+            for (int ev = xpp.getEventType(); ev != XmlPullParser.END_DOCUMENT; ev = xpp.next()) {
+                if (ev == XmlPullParser.START_TAG && "root".equals(xpp.getName())) {
+                    message = xpp.getAttributeValue(XmlPullParser.NO_NAMESPACE, "status_message");
+                    break;
+                }
+            }
+        } catch (XmlPullParserException | IOException ignored) {
+        }
+        return new SleepResult(false, resp.code, message);
+    }
+
+    /**
+     * Vibeshine power action v1: fetch a fresh single-use token from GET /power-actions/v1,
+     * then send exactly one empty POST /power-actions/v1/sleep?token=... (no other query
+     * arguments, no body, no redirects, no automatic retries). Only call this after an
+     * explicit user confirmation and only if serverinfo advertised PowerActionVersion=1,
+     * SleepSupported=1 and SleepAllowed=1.
+     */
+    public SleepResult requestHostSleep() throws IOException, XmlPullParserException {
+        HttpUrl httpsUrl = getHttpsUrl(true);
+
+        HttpsResponse caps = requestHttps(httpClientLongConnectTimeout,
+                httpsUrl.newBuilder()
+                        .addPathSegments("power-actions/v1")
+                        .addQueryParameter("uniqueid", uniqueId)
+                        .addQueryParameter("uuid", UUID.randomUUID().toString())
+                        .build(), false);
+        if (caps.code == 404) {
+            throw new FileNotFoundException("power-actions/v1");
+        }
+        if (caps.code != 200) {
+            return parsePowerActionError(caps);
+        }
+
+        if (parseXmlInt(getXmlString(new StringReader(caps.body), "PowerActionVersion", false, false)) != 1 ||
+                !parseXmlBoolean(getXmlString(new StringReader(caps.body), "SleepSupported", false, false)) ||
+                !parseXmlBoolean(getXmlString(new StringReader(caps.body), "SleepAllowed", false, false))) {
+            return new SleepResult(false, 403, null);
+        }
+        if (!parseXmlBoolean(getXmlString(new StringReader(caps.body), "SleepAvailable", false, false))) {
+            return new SleepResult(false, 409, null);
+        }
+        String token = getXmlString(new StringReader(caps.body), "SleepToken", false, false);
+        if (token == null || token.trim().isEmpty()) {
+            return new SleepResult(false, 409, null);
+        }
+
+        // The host rejects any query argument besides the token, so don't add uniqueid/uuid
+        OkHttpClient noRetryClient = httpClientLongConnectTimeout.newBuilder()
+                .retryOnConnectionFailure(false)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build();
+        HttpsResponse resp = requestHttps(noRetryClient,
+                httpsUrl.newBuilder()
+                        .addPathSegments("power-actions/v1/sleep")
+                        .addQueryParameter("token", token.trim())
+                        .build(), true);
+        if (resp.code == 202 &&
+                parseXmlBoolean(getXmlString(new StringReader(resp.body), "SleepAccepted", false, false))) {
+            return new SleepResult(true, 202, null);
+        }
+        return parsePowerActionError(resp);
     }
 }
