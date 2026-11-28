@@ -12,7 +12,6 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.os.Build;
 
-import androidx.core.content.ContextCompat;
 
 import com.limelight.LimeLog;
 import com.limelight.binding.input.driver.UsbDriverListener;
@@ -120,7 +119,11 @@ public final class SteamControllerBleManager {
     }
 
     public static boolean hasPermission(Context context) {
-        return ContextCompat.checkSelfPermission(context, requiredPermission()) == PackageManager.PERMISSION_GRANTED;
+        // Install-time permissions before Android 6.0 (upstream's minSdk is 21; no androidx.core here)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return true;
+        }
+        return context.checkSelfPermission(requiredPermission()) == PackageManager.PERMISSION_GRANTED;
     }
 
     @SuppressLint("MissingPermission")
