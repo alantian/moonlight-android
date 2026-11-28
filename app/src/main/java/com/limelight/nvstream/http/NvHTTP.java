@@ -913,6 +913,42 @@ public class NvHTTP {
         }
     }
     
+    /**
+     * Vibeshine remote-session action tiles (Disconnect Monitor/Input, Terminate): the host
+     * performs the action inside /launch and replies status 410 with a human-readable
+     * message instead of starting a stream. Returns that message, or null if the host
+     * unexpectedly accepted it as a normal launch. Other failures are thrown.
+     */
+    public String performHostAction(NvApp app) throws IOException, XmlPullParserException {
+        // The host requires the usual launch parameters even though no stream is created.
+        // Use a throwaway input key.
+        java.security.SecureRandom random = new java.security.SecureRandom();
+        byte[] riKey = new byte[16];
+        random.nextBytes(riKey);
+
+        String xmlStr = openHttpConnectionToString(httpClientLongConnectNoReadTimeout, getHttpsUrl(true), "launch",
+                "appid=" + app.getAppId() +
+                (app.getUuid() != null ? "&appuuid=" + app.getUuid() : "") +
+                "&rikey=" + bytesToHex(riKey) +
+                "&rikeyid=" + (random.nextInt(Integer.MAX_VALUE - 1) + 1) +
+                "&localAudioPlayMode=0");
+        try {
+            getXmlString(xmlStr, "gamesession", false);
+        } catch (HostHttpResponseException e) {
+            if (e.getErrorCode() == 410) {
+                return e.getErrorMessage() != null ? e.getErrorMessage() : "";
+            }
+            throw e;
+        }
+        return null;
+    }
+
+    // Vibeshine asks for some actions (e.g. Terminate from a secondary client) to be
+    // confirmed by launching the same tile again within 60 seconds.
+    public static boolean isHostActionConfirmationPrompt(String message) {
+        return message != null && message.toLowerCase(java.util.Locale.ROOT).contains("again within");
+    }
+
     public boolean quitApp() throws IOException, XmlPullParserException {
         String xmlStr = openHttpConnectionToString(httpClientLongConnectNoReadTimeout, getHttpsUrl(true), "cancel");
         if (getXmlString(xmlStr, "cancel", true).equals("0")) {

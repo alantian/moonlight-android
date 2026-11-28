@@ -5,6 +5,7 @@ import java.io.StringReader;
 import java.util.HashSet;
 import java.util.List;
 
+import com.limelight.binding.PlatformBinding;
 import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.grid.AppGridAdapter;
@@ -406,7 +407,11 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
 
         menu.setHeaderTitle(selectedApp.app.getAppName());
 
-        if (lastRunningAppId == 0) {
+        if (selectedApp.app.isHostControl()) {
+            // Vibeshine host control: no quit/virtual display choices
+            menu.add(Menu.NONE, START_OR_RESUME_ID, 1, getResources().getString(R.string.host_control_menu_run));
+        }
+        else if (lastRunningAppId == 0) {
             if (prefConfig.useVirtualDisplay) {
                 menu.add(Menu.NONE, START_OR_RESUME_ID, 1, getResources().getString(R.string.applist_menu_start_primarydisplay));
             } else {
@@ -437,7 +442,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
 
         menu.add(Menu.NONE, VIEW_DETAILS_ID, 4, getResources().getString(R.string.applist_menu_details));
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !selectedApp.app.isHostControl()) {
             // Only add an option to create shortcut if box art is loaded
             // and when we're in grid-mode (not list-mode).
             ImageView appImageView = info.targetView.findViewById(R.id.grid_image);
@@ -506,6 +511,10 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
 
             case START_OR_RESUME_ID:
             case START_WITH_VDISPLAY: {
+                if (app.app.isHostControl()) {
+                    startHostControl(app);
+                    return true;
+                }
                 boolean withVDiaplay = itemId == START_WITH_VDISPLAY;
                 if (withVDiaplay && !(computer.vDisplaySupported && computer.vDisplayDriverReady)) {
                     UiHelper.displayVdisplayConfirmationDialog(
@@ -613,7 +622,102 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
         });
     }
 
+    // Friendly labels for Vibeshine remote-session host controls (UUID-identified,
+    // never present on stock Sunshine/GFE).
+    private String getHostControlLabel(NvApp app) {
+        switch (app.getHostControl()) {
+            case NvApp.HOST_CONTROL_RUNNING_GAME:
+                return getResources().getString(R.string.host_control_running_game, app.getAppName().trim());
+            case NvApp.HOST_CONTROL_RESUME:
+                return getResources().getString(R.string.host_control_resume);
+            case NvApp.HOST_CONTROL_REMOTE_MONITOR:
+                return getResources().getString(R.string.host_control_remote_monitor);
+            case NvApp.HOST_CONTROL_REMOTE_INPUT:
+                return getResources().getString(R.string.host_control_remote_input);
+            case NvApp.HOST_CONTROL_DISCONNECT_MONITOR:
+                return getResources().getString(R.string.host_control_disconnect_monitor);
+            case NvApp.HOST_CONTROL_DISCONNECT_INPUT:
+                return getResources().getString(R.string.host_control_disconnect_input);
+            case NvApp.HOST_CONTROL_TERMINATE:
+                return getResources().getString(R.string.host_control_terminate);
+            default:
+                return app.getAppName();
+        }
+    }
+
+    // Vibeshine host controls: join tiles stream next to the running game (never quit it);
+    // action tiles are performed by the host without a stream.
+    private void startHostControl(final AppObject app) {
+        if (!app.app.isHostAction()) {
+            ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT);
+            return;
+        }
+
+        if (app.app.getHostControl() == NvApp.HOST_CONTROL_TERMINATE) {
+            UiHelper.displayConfirmationDialog(this,
+                    app.app.getAppName(),
+                    getResources().getString(R.string.host_control_terminate_confirmation),
+                    getResources().getString(R.string.yes),
+                    getResources().getString(R.string.no),
+                    () -> performHostAction(app.app, true),
+                    null);
+        }
+        else {
+            performHostAction(app.app, false);
+        }
+    }
+
+    private void performHostAction(final NvApp app, final boolean autoConfirm) {
+        if (computer.state == ComputerDetails.State.OFFLINE || computer.activeAddress == null) {
+            Toast.makeText(this, getResources().getString(R.string.pair_pc_offline), Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        final SpinnerDialog spinner = SpinnerDialog.displayDialog(this, app.getAppName(),
+                getResources().getString(R.string.host_control_waiting), false);
+        final ComputerDetails target = computer;
+        final String uniqueId = managerBinder.getUniqueId();
+        new Thread(() -> {
+            String message;
+            boolean success = true;
+            try {
+                NvHTTP http = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(target), target.httpsPort,
+                        uniqueId, target.serverCert, PlatformBinding.getCryptoProvider(AppView.this));
+                message = http.performHostAction(app);
+                if (autoConfirm && NvHTTP.isHostActionConfirmationPrompt(message)) {
+                    // The user already confirmed in our dialog
+                    message = http.performHostAction(app);
+                }
+            } catch (IOException | XmlPullParserException e) {
+                success = false;
+                message = e.getMessage();
+            }
+
+            final String text = (message == null || message.isEmpty()) ?
+                    getResources().getString(R.string.host_control_done) : message;
+            final boolean ok = success;
+            runOnUiThread(() -> {
+                spinner.dismiss();
+                if (ok) {
+                    Toast.makeText(AppView.this, text, Toast.LENGTH_LONG).show();
+                }
+                else {
+                    Dialog.displayDialog(AppView.this, app.getAppName(), text, false);
+                }
+                if (poller != null) {
+                    poller.pollNow();
+                }
+            });
+        }).start();
+    }
+
     private void updateUiWithAppList(final List<NvApp> appList) {
+        for (NvApp app : appList) {
+            if (app.isHostControl()) {
+                app.setAppName(getHostControlLabel(app));
+            }
+        }
+
         AppView.this.runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -709,7 +813,10 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                 AppObject app = (AppObject) appGridAdapter.getItem(pos);
 
                 // Only open the context menu if something is running, otherwise start it
-                if (lastRunningAppId != 0) {
+                if (app.app.isHostControl()) {
+                    startHostControl(app);
+                }
+                else if (lastRunningAppId != 0) {
                     openContextMenu(arg1);
                 } else {
                     if (prefConfig.useVirtualDisplay && !(computer.vDisplaySupported && computer.vDisplayDriverReady)) {

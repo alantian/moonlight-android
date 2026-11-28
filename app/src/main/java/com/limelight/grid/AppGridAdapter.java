@@ -125,6 +125,11 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
         Collections.sort(list, new Comparator<AppView.AppObject>() {
             @Override
             public int compare(AppView.AppObject lhs, AppView.AppObject rhs) {
+                // Vibeshine host controls go after the regular apps
+                int rankCompare = Integer.compare(lhs.app.getHostControlSortRank(), rhs.app.getHostControlSortRank());
+                if (rankCompare != 0) {
+                    return rankCompare;
+                }
                 return lhs.app.getAppName().toLowerCase().compareTo(rhs.app.getAppName().toLowerCase());
             }
         });
