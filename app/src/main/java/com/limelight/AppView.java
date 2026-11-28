@@ -8,6 +8,7 @@ import java.util.List;
 import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.grid.AppGridAdapter;
+import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
@@ -455,6 +456,21 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     public void onContextMenuClosed(Menu menu) {
     }
 
+    // Explicit "virtual display" choices send virtualDisplay=1. When virtual display is the
+    // default, the "primary display" alternatives send virtualDisplay=0. Otherwise (and when
+    // resuming) we omit the parameter so the host applies its own policy.
+    private int getVirtualDisplayMode(boolean withVDisplay, boolean isResume) {
+        if (withVDisplay) {
+            return StreamConfiguration.VIRTUAL_DISPLAY_ON;
+        }
+        else if (prefConfig.useVirtualDisplay && !isResume) {
+            return StreamConfiguration.VIRTUAL_DISPLAY_OFF;
+        }
+        else {
+            return StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT;
+        }
+    }
+
     @Override
     public boolean onContextItemSelected(MenuItem item) {
         AdapterContextMenuInfo info = (AdapterContextMenuInfo) item.getMenuInfo();
@@ -471,7 +487,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                         () -> UiHelper.displayQuitConfirmationDialog(this, new Runnable() {
                             @Override
                             public void run() {
-                                ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, true);
+                                ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, StreamConfiguration.VIRTUAL_DISPLAY_ON);
                             }
                         }, null),
                         null
@@ -481,7 +497,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                     UiHelper.displayQuitConfirmationDialog(this, new Runnable() {
                         @Override
                         public void run() {
-                            ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, withVDiaplay);
+                            ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, getVirtualDisplayMode(withVDiaplay, lastRunningAppId == app.app.getAppId()));
                         }
                     }, null);
                 }
@@ -495,12 +511,12 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                     UiHelper.displayVdisplayConfirmationDialog(
                             AppView.this,
                             computer,
-                            () -> ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, true),
+                            () -> ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, StreamConfiguration.VIRTUAL_DISPLAY_ON),
                             null
                     );
                 } else {
                     // Resume is the same as start for us
-                    ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, withVDiaplay);
+                    ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, getVirtualDisplayMode(withVDiaplay, lastRunningAppId == app.app.getAppId()));
                 }
                 return true;
             }
@@ -694,11 +710,11 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                         UiHelper.displayVdisplayConfirmationDialog(
                                 AppView.this,
                                 computer,
-                                () -> ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, true),
+                                () -> ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, StreamConfiguration.VIRTUAL_DISPLAY_ON),
                                 null
                         );
                     } else {
-                        ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, prefConfig.useVirtualDisplay);
+                        ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, getVirtualDisplayMode(prefConfig.useVirtualDisplay, false));
                     }
                 }
             }

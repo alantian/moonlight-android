@@ -21,6 +21,11 @@ public class ConnectionContext {
     public String serverGfeVersion;
     public int serverCodecModeSupport;
 
+    // Virtual display capabilities from /serverinfo (Apollo/Vibeshine only)
+    public boolean hostVirtualDisplayCapable;
+    public boolean hostVirtualDisplayDriverReady;
+    public boolean hostVirtualDisplayHdrCapable;
+
     // This is the sessionUrl0 tag from /resume and /launch
     public String rtspSessionUrl;
     

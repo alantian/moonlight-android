@@ -80,6 +80,7 @@ public class ComputerDetails {
     // VDisplay info
     public boolean vDisplaySupported = false;
     public boolean vDisplayDriverReady = false;
+    public boolean vDisplayHdrCapable = false;
 
     public ComputerDetails() {
         // Use defaults
@@ -153,6 +154,7 @@ public class ComputerDetails {
 
         this.vDisplayDriverReady = details.vDisplayDriverReady;
         this.vDisplaySupported = details.vDisplaySupported;
+        this.vDisplayHdrCapable = details.vDisplayHdrCapable;
     }
 
     @Override

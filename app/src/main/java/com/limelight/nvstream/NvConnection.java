@@ -233,6 +233,9 @@ public class NvConnection {
 
         ComputerDetails details = h.getComputerDetails(serverInfo);
         context.isNvidiaServerSoftware = details.nvidiaServer;
+        context.hostVirtualDisplayCapable = details.vDisplaySupported;
+        context.hostVirtualDisplayDriverReady = details.vDisplayDriverReady;
+        context.hostVirtualDisplayHdrCapable = details.vDisplayHdrCapable;
 
         // May be missing for older servers
         context.serverGfeVersion = h.getGfeVersion(serverInfo);
@@ -250,6 +253,18 @@ public class NvConnection {
             context.negotiatedHdr = false;
         }
         
+        if (context.streamConfig.getVirtualDisplayMode() == StreamConfiguration.VIRTUAL_DISPLAY_ON) {
+            if (!context.hostVirtualDisplayCapable) {
+                context.connListener.displayTransientMessage("This host does not support virtual displays. The host's default display will be used.");
+            }
+            else if (!context.hostVirtualDisplayDriverReady) {
+                context.connListener.displayTransientMessage("The host's virtual display driver is not ready. The stream may fall back to a physical display.");
+            }
+            else if (context.negotiatedHdr && !context.hostVirtualDisplayHdrCapable) {
+                context.connListener.displayTransientMessage("The host's virtual display does not support HDR. The stream may be SDR.");
+            }
+        }
+
         //
         // Decide on negotiated stream parameters now
         //

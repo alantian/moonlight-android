@@ -4,6 +4,12 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.jni.MoonBridge;
 
 public class StreamConfiguration {
+    // virtualDisplay launch parameter (Apollo/Vibeshine). DEFAULT omits the parameter so the
+    // host applies its own per-client policy; OFF/ON are sent verbatim as 0/1.
+    public static final int VIRTUAL_DISPLAY_DEFAULT = -1;
+    public static final int VIRTUAL_DISPLAY_OFF = 0;
+    public static final int VIRTUAL_DISPLAY_ON = 1;
+
     public static final int INVALID_APP_ID = 0;
 
     public static final int STREAM_CFG_LOCAL = 0;
@@ -14,7 +20,7 @@ public class StreamConfiguration {
     private int width, height;
     private int refreshRate;
     private int launchRefreshRate;
-    private boolean virtualDisplay;
+    private int virtualDisplayMode;
     private int resolutionScaleFactor;
     private int clientRefreshRateX100;
     private int bitrate;
@@ -60,8 +66,8 @@ public class StreamConfiguration {
             return this;
         }
 
-        public StreamConfiguration.Builder setVirtualDisplay(boolean enable) {
-            config.virtualDisplay = enable;
+        public StreamConfiguration.Builder setVirtualDisplayMode(int mode) {
+            config.virtualDisplayMode = mode;
             return this;
         }
 
@@ -152,7 +158,7 @@ public class StreamConfiguration {
         this.height = 720;
         this.refreshRate = 60;
         this.launchRefreshRate = 60;
-        this.virtualDisplay = false;
+        this.virtualDisplayMode = VIRTUAL_DISPLAY_DEFAULT;
         this.resolutionScaleFactor = 100;
         this.bitrate = 10000;
         this.maxPacketSize = 1024;
@@ -180,7 +186,7 @@ public class StreamConfiguration {
         return launchRefreshRate;
     }
 
-    public boolean getVirtualDisplay() { return virtualDisplay; }
+    public int getVirtualDisplayMode() { return virtualDisplayMode; }
 
     public int getResolutionScaleFactor() { return resolutionScaleFactor; }
     
