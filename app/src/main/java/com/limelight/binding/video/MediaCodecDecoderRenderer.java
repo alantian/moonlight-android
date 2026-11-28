@@ -112,7 +112,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     private long lastTimestampUs;
     private int lastFrameNumber;
+    // Local clock timestamps (enqueue time plus this), once the host's are found unusable
     private long baseTimestampUs;
+    // The host's last presentation timestamp, and whether its timestamps were given up on
+    private long lastHostPtsUs = -1;
+    private boolean localTimestamps;
     private int refreshRate;
     private PreferenceConfiguration prefs;
 
@@ -1863,7 +1867,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             }
         }
 
-        long timestampUs = presentationTimeUs;
+        long timestampUs = frameTimestampUs(presentationTimeUs, enqueueTimeUs);
         if (timestampUs <= lastTimestampUs) {
             // We can't submit multiple buffers with the same timestamp
             // so bump it up by one before queuing
@@ -1920,6 +1924,34 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             activeWindowVideoStats.totalTimeMs += (enqueueTimeUs - receiveTimeUs) / 1000;
         }
     }
+
+    // MediaCodec's timestamp for a frame. The host's presentation timestamp, which host frame
+    // timing pacing schedules frames by, as long as the host's timestamps behave: upstream
+    // moonlight-android uses the local enqueue time instead, which is always usable.
+    // moonlight-common-c already makes up timestamps from the receive time for a host that sends
+    // none (some Sunshine versions), but not for one whose timestamps go backwards, stall at 0 or
+    // leap ahead (a host that resets its clock mid-stream, or the 32-bit 90 kHz RTP timestamp
+    // wrapping after about 13 hours). Bumping such timestamps past the last one, as below, would
+    // leave every later frame a microsecond apart, so from the first such frame on this falls back
+    // to the local clock for the rest of the stream, carrying on from the last timestamp.
+    private long frameTimestampUs(long presentationTimeUs, long enqueueTimeUs) {
+        if (!localTimestamps && lastHostPtsUs >= 0) {
+            long deltaUs = presentationTimeUs - lastHostPtsUs;
+            if (presentationTimeUs == 0 || deltaUs < 0 || deltaUs > HOST_PTS_MAX_STEP_US) {
+                LimeLog.warning("Host presentation timestamps unusable (" + lastHostPtsUs + " us then " +
+                        presentationTimeUs + " us); using the local clock for MediaCodec timestamps");
+                localTimestamps = true;
+                // Uptime based, as upstream, but never behind the timestamps given so far
+                baseTimestampUs = Math.max((SystemClock.uptimeMillis() * 1000) - enqueueTimeUs,
+                        lastTimestampUs + 1 - enqueueTimeUs);
+            }
+        }
+        lastHostPtsUs = presentationTimeUs;
+        return localTimestamps ? baseTimestampUs + enqueueTimeUs : presentationTimeUs;
+    }
+
+    // A host timestamp further ahead of the last frame's than this is taken as a reset
+    private static final long HOST_PTS_MAX_STEP_US = 10_000_000;
 
     private int submitPyrowaveFrame(byte[] decodeUnitData, int decodeUnitLength, char frameHostProcessingLatency,
                                     long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs,
