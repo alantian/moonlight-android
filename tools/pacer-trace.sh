@@ -10,13 +10,13 @@
 #                                        analyse traces (the newest pulled one by default), and
 #                                        replay them through the pacer as it is in this checkout
 #
-# Environment: MOONLIGHT_PACKAGE (default com.limelight.mlsoft.debug), ADB, CXX (default g++),
+# Environment: MOONLIGHT_PACKAGE (default com.limelight.debug), ADB, CXX (default g++),
 # PACER_TRACE_DIR (default ./pacer-traces).
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG="${MOONLIGHT_PACKAGE:-com.limelight.mlsoft.debug}"
+PKG="${MOONLIGHT_PACKAGE:-com.limelight.debug}"
 OUT="${PACER_TRACE_DIR:-$ROOT/pacer-traces}"
 REMOTE="/sdcard/Android/data/$PKG/files/pacer-traces"
 SRC="$ROOT/app/src/main/jni/vulkan"
