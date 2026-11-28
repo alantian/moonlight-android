@@ -28,6 +28,10 @@ public class ConnectionContext {
 
     // This is the sessionUrl0 tag from /resume and /launch
     public String rtspSessionUrl;
+
+    // Non-fatal clientWarning (+ clientWarningMessage) from /launch or /resume (Vibeshine)
+    public String clientWarning;
+    public String clientWarningMessage;
     
     public int negotiatedWidth, negotiatedHeight;
     public boolean negotiatedHdr;

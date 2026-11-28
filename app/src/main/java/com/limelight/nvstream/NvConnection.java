@@ -352,6 +352,7 @@ public class NvConnection {
             }
             
             LimeLog.info("Resumed existing game session");
+            notifyClientWarning();
             return true;
         }
         else {
@@ -381,6 +382,14 @@ public class NvConnection {
         return launchNotRunningApp(h, context);
     }
     
+    private void notifyClientWarning() {
+        if (context.clientWarning != null && !context.clientWarning.trim().isEmpty()) {
+            LimeLog.warning("Host client warning: " + context.clientWarning +
+                    (context.clientWarningMessage != null ? " (" + context.clientWarningMessage + ")" : ""));
+            context.connListener.displayClientWarning(context.clientWarning.trim(), context.clientWarningMessage);
+        }
+    }
+
     private boolean launchNotRunningApp(NvHTTP h, ConnectionContext context)
             throws IOException, XmlPullParserException {
         // Launch the app since it's not running
@@ -390,6 +399,7 @@ public class NvConnection {
         }
         
         LimeLog.info("Launched new game session");
+        notifyClientWarning();
         
         return true;
     }

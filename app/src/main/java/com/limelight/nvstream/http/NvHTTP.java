@@ -871,6 +871,11 @@ public class NvHTTP {
                 (verb.equals("resume") && !getXmlString(xmlStr, "resume", true).equals("0")))) {
             // sessionUrl0 will be missing for older GFE versions
             context.rtspSessionUrl = getXmlString(xmlStr, "sessionUrl0", false);
+
+            // Vibeshine may attach a non-fatal warning to a successful launch/resume
+            context.clientWarning = getXmlString(xmlStr, "clientWarning", false);
+            context.clientWarningMessage = context.clientWarning != null ?
+                    getXmlString(xmlStr, "clientWarningMessage", false) : null;
             return true;
         }
         else {

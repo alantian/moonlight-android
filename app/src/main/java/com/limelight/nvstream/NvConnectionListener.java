@@ -12,6 +12,9 @@ public interface NvConnectionListener {
     void displayMessage(String message);
     void displayTransientMessage(String message);
 
+    // Non-fatal host warning attached to a successful launch/resume (code may be unknown)
+    void displayClientWarning(String code, String message);
+
     void rumble(short controllerNumber, short lowFreqMotor, short highFreqMotor);
     void rumbleTriggers(short controllerNumber, short leftTrigger, short rightTrigger);
 

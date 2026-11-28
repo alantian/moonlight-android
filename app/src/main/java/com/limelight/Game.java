@@ -2467,6 +2467,28 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
+    public void displayClientWarning(String code, String message) {
+        String text;
+        if ("virtual_display_disabled_by_client".equals(code)) {
+            text = getResources().getString(R.string.client_warning_virtual_display_disabled);
+        }
+        else if (message != null) {
+            // Unknown code: show the host's own plain-text explanation, if any
+            text = message.replaceAll("\\p{Cntrl}", " ").trim();
+            if (text.length() > 300) {
+                text = text.substring(0, 300) + "…";
+            }
+        }
+        else {
+            return;
+        }
+
+        if (!text.isEmpty()) {
+            displayTransientMessage(text);
+        }
+    }
+
+    @Override
     public void displayTransientMessage(final String message) {
         if (!prefConfig.disableWarnings) {
             runOnUiThread(new Runnable() {

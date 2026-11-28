@@ -319,4 +319,5 @@
     <string name="summary_edit_client_name">Name this device reports to the host (shown by Vibeshine/Apollo for sessions and virtual displays). Leave empty to use the device name.</string>
     <string name="title_checkbox_client_vrr">Request VRR capture</string>
     <string name="summary_checkbox_client_vrr">Ask the host to capture its virtual display with variable-refresh timing for lower latency (Vibeshine). Best with a display that supports adaptive refresh. Ignored by other hosts.</string>
+    <string name="client_warning_virtual_display_disabled">This client disabled the virtual display requested by the host. Streaming continues with the existing display. To use a virtual display, enable it in Moonlight\'s settings.</string>
 </resources>
