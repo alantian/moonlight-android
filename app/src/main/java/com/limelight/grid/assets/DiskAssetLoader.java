@@ -200,6 +200,11 @@ public class DiskAssetLoader {
                     e.printStackTrace();
                 }
             }
+            else if (success) {
+                // Untagged art (host without ArtVersion): drop any stale tag so a later
+                // ArtVersion-reporting host doesn't treat this PNG as current
+                CacheHelper.deleteCacheFile(cacheDir, "boxart", tuple.computer.uuid, artVersionFileName(tuple));
+            }
 
             if (!success) {
                 LimeLog.warning("Unable to populate cache with tuple: "+tuple);
