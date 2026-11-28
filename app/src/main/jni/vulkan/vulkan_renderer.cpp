@@ -1,8 +1,10 @@
 #include "vulkan_renderer.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cinttypes>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <sys/eventfd.h>
@@ -13,6 +15,10 @@
 
 #include "shaders_spv.h"
 
+#include <sys/system_properties.h>
+
+#include <Limelight.h>
+
 #define LOG_TAG "VulkanRenderer"
 #define ALOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 #define ALOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
@@ -21,6 +27,28 @@
 namespace vkr {
 
 namespace {
+    // The deadline frames still arriving are cut short at, which moonlight-common-c asks for
+    // with each PyroWave frame (LiSetVideoReassemblyDeadlineCallback()), on its receive thread.
+    // A frame's deadline is its host timestamp plus this offset, on moonlight-common-c's clock.
+    // The callback is installed once and never removed (it's a plain function pointer there),
+    // so a renderer only turns it on and off.
+    std::atomic<bool> reassemblyDeadlineEnabled {false};
+    std::atomic<int64_t> reassemblyDeadlineOffsetUs {0};
+
+    uint64_t reassemblyDeadlineUs(uint32_t rtpTimestamp) {
+        // A host that sends no timestamps leaves them 0; moonlight-common-c then makes up the
+        // decode units' from the receive time, which doesn't line up with this
+        if (!reassemblyDeadlineEnabled.load(std::memory_order_relaxed) || rtpTimestamp == 0) {
+            return 0;
+        }
+        // The frame's host timestamp as moonlight-common-c gives it to the decoder
+        // (DECODE_UNIT.presentationTimeUs, from the 90 kHz RTP timestamp)
+        const int64_t hostPtsUs = static_cast<int64_t>(static_cast<uint64_t>(rtpTimestamp) * 1000 / 90);
+        const int64_t deadlineUs = hostPtsUs + reassemblyDeadlineOffsetUs.load(std::memory_order_relaxed);
+        // 0 means unknown, so a deadline long past is the earliest time instead
+        return deadlineUs > 0 ? static_cast<uint64_t>(deadlineUs) : 1;
+    }
+
     // Keep in sync with the push constant block in the shaders
     struct PushConstants {
         float uvRect[4];
@@ -121,6 +149,10 @@ namespace {
         VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME,
     };
 
+    // The newest Vulkan a PyroWave instance and device use, where they have it. PyroWave runs on
+    // 1.1 with extensions (PyrowaveDeviceFeatures::query()).
+    constexpr uint32_t kPyrowaveApiVersion = VK_API_VERSION_1_3;
+
     // Checks the parts of a physical device we can't run without
     bool deviceIsSuitable(VkApi& vk, VkPhysicalDevice device) {
         VkPhysicalDeviceProperties props;
@@ -166,13 +198,14 @@ bool VulkanRenderer::ConversionKey::operator==(const ConversionKey& other) const
 }
 
 VkInstance VulkanRenderer::createVkInstance(VkApi& vk, bool pyrowave, bool* hasColorspaceExt, InstanceSetup& setup) {
-    // PyroWave's Vulkan backend needs 1.3
-    const uint32_t apiVersion = pyrowave ? VK_API_VERSION_1_3 : VK_API_VERSION_1_1;
     uint32_t version = 0;
-    if (vk.vkEnumerateInstanceVersion(&version) != VK_SUCCESS || version < apiVersion) {
+    if (vk.vkEnumerateInstanceVersion(&version) != VK_SUCCESS || version < VK_API_VERSION_1_1) {
         ALOGI("Vulkan instance version too old");
         return VK_NULL_HANDLE;
     }
+    // PyroWave's Vulkan backend runs on 1.1 with extensions, and uses what's core up to 1.3
+    // where there is
+    const uint32_t apiVersion = pyrowave ? std::min(version, kPyrowaveApiVersion) : VK_API_VERSION_1_1;
 
     uint32_t count = 0;
     vk.vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
@@ -241,9 +274,19 @@ bool VulkanRenderer::prepareDevice(VkApi& vk, VkPhysicalDevice device, uint32_t 
         // PyroWave sees what the device has enabled, so give it all the device supports
         VkPhysicalDeviceProperties props;
         vk.vkGetPhysicalDeviceProperties(device, &props);
-        if (props.apiVersion < VK_API_VERSION_1_3 || !setup.pyrowave.query(vk, device)) {
+        // As the instance asked for (createVkInstance())
+        uint32_t instanceVersion = VK_API_VERSION_1_1;
+        vk.vkEnumerateInstanceVersion(&instanceVersion);
+        const uint32_t apiVersion = std::min({props.apiVersion, instanceVersion, kPyrowaveApiVersion});
+        if (!setup.pyrowave.query(vk, device, apiVersion)) {
             ALOGI("%s can't run PyroWave", props.deviceName);
             return false;
+        }
+        for (const char* name : setup.pyrowave.extensions) {
+            if (std::find_if(setup.extensions.begin(), setup.extensions.end(),
+                             [&](const char* enabled) { return strcmp(enabled, name) == 0; }) == setup.extensions.end()) {
+                setup.extensions.push_back(name);
+            }
         }
         setup.info.pNext = &setup.pyrowave.features2;
     }
@@ -388,6 +431,45 @@ VulkanRenderer::VulkanRenderer(const NdkApi* ndk, const RendererConfig& config)
       pacer_(static_cast<PacingMode>(config.framePacing), config.streamFps,
              config.displayRefreshHz > 1.0f ? static_cast<int64_t>(1e9 / config.displayRefreshHz) : 16'666'667,
              static_cast<JitterBuffer>(config.jitterBuffer)) {
+    // The presets, from 144 fps lowest latency runs on a link the stream nearly filled. The
+    // margin covers frames that arrive late taking longer than most to decode: the frames
+    // around them are late too, so they wait behind them. Without one, four in ten frames cut
+    // were still late; 1 ms left one in eight, 2 ms with a 30% minimum one in a hundred, and
+    // each extra millisecond cut about a tenth more of the frames.
+    switch (config.pyrowaveLateFrames) {
+    case 0:  // Off
+        partialEnabled_ = false;
+        break;
+    case 1:  // Sharper
+        partialMarginNs_ = 1'000'000;
+        break;
+    case 3:  // Smoother
+        partialMarginNs_ = 3'000'000;
+        break;
+    default:  // Balanced
+        partialMarginNs_ = 2'000'000;
+        break;
+    }
+
+    char value[PROP_VALUE_MAX] = {};
+    if (__system_property_get("debug.moonlight.partial", value) > 0) {
+        partialEnabled_ = atoi(value) != 0;
+    }
+    if (__system_property_get("debug.moonlight.partial_margin_us", value) > 0) {
+        partialMarginNs_ = static_cast<int64_t>(std::clamp(atoi(value), -20000, 20000)) * 1000;
+    }
+    ALOGI("Late PyroWave frames cut short: %s", partialEnabled_ ? "on" : "off");
+    if (partialEnabled_) {
+        ALOGI("Cut %lld us before they must be ready", static_cast<long long>(partialMarginNs_ / 1000));
+    }
+
+    // Off until this renderer has worked a deadline out. A renderer before this one may have
+    // left one set.
+    reassemblyDeadlineEnabled.store(false);
+    if (config.pyrowave && partialEnabled_) {
+        static std::once_flag installed;
+        std::call_once(installed, []() { LiSetVideoReassemblyDeadlineCallback(reassemblyDeadlineUs); });
+    }
 }
 
 bool VulkanRenderer::init(ANativeWindow* output) {
@@ -450,12 +532,6 @@ bool VulkanRenderer::pickDevice() {
         if (!deviceIsSuitable(vk_, device)) {
             continue;
         }
-        VkPhysicalDeviceProperties deviceProps;
-        vk_.vkGetPhysicalDeviceProperties(device, &deviceProps);
-        if (config_.pyrowave && deviceProps.apiVersion < VK_API_VERSION_1_3) {
-            continue;
-        }
-
         uint32_t familyCount = 0;
         vk_.vkGetPhysicalDeviceQueueFamilyProperties(device, &familyCount, nullptr);
         std::vector<VkQueueFamilyProperties> families(familyCount);
@@ -594,10 +670,6 @@ bool VulkanRenderer::createPyrowaveDecoder() {
     if (!pyrowave_) {
         return false;
     }
-    pyrowave_->setRecordFraming(config_.pyrowaveRecordFraming);
-    if (config_.pyrowaveRecordFraming) {
-        ALOGI("PyroWave host uses record framing");
-    }
 
     if (!vk_.vkWaitSemaphores) {
         ALOGE("vkWaitSemaphores not available");
@@ -702,6 +774,8 @@ VulkanRenderer::~VulkanRenderer() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         closing_ = true;
+        // Frames still arriving can't make a deadline this renderer worked out
+        reassemblyDeadlineEnabled.store(false);
         pending.swap(pending_);
         trace_.close();
     }
@@ -927,7 +1001,8 @@ void VulkanRenderer::onImageAvailable() {
 }
 
 bool VulkanRenderer::submitPyrowaveFrame(const uint8_t* data, size_t size, const PyrowaveDecoder::Gap* gaps,
-                                         size_t gapCount, int64_t hostPtsNs) {
+                                         size_t gapCount, const std::vector<size_t>* recordStarts,
+                                         PyrowaveDecoder::Partial partial, int64_t hostPtsNs, int64_t lastPacketUs) {
     // Frames queue up behind this thread, so it gets the render thread's priority
     static thread_local bool prioritized = false;
     if (!prioritized) {
@@ -943,10 +1018,21 @@ bool VulkanRenderer::submitPyrowaveFrame(const uint8_t* data, size_t size, const
         if (closing_) {
             return false;
         }
+        // moonlight-common-c doesn't say whether it delivered a frame with gaps at its deadline
+        // or because the next frame began. One whose last packet came after its deadline was
+        // cut short there (or would have been).
+        if (partial == PyrowaveDecoder::Partial::Lost && partialDeadlineEnabled_ &&
+                lastPacketUs >= hostPtsNs / 1000 + partialDeadlineOffsetUs_) {
+            partial = PyrowaveDecoder::Partial::Cut;
+        }
+        if (partial != PyrowaveDecoder::Partial::None) {
+            trace_.partial(hostPtsNs, static_cast<int>(partial));
+        }
     }
 
     uint64_t readyValue = 0;
-    PyrowavePlanes* planes = pyrowave_->decode(data, size, gaps, gapCount, &readyValue);
+    PyrowavePlanes* planes = pyrowave_->decode(data, size, gaps, gapCount, recordStarts, partial,
+                                               &readyValue);
     if (!planes) {
         return false;
     }
@@ -956,6 +1042,7 @@ bool VulkanRenderer::submitPyrowaveFrame(const uint8_t* data, size_t size, const
     frame->timing.hostPtsNs = hostPtsNs;
     frame->decodeStartNs = startNs;
     frame->decodeQueuedNs = nowNs();
+    frame->lastPacketUs = lastPacketUs;
     {
         std::lock_guard<std::mutex> lock(decodingMutex_);
         if (decodingQuit_) {
@@ -975,6 +1062,10 @@ void VulkanRenderer::enqueueFrame(FramePtr frame) {
             return;
         }
         pacer_.onFrameArrived(frame->timing);
+        if (frame->lastPacketUs != 0) {
+            updatePartialDeadline(*frame);
+        }
+        lastDecodedNs_ = frame->timing.arrivalNs;
         trace_.frame(frame->timing, pending_.size() + 1, queueOverflowDrops_);
         pending_.push_back(std::move(frame));
         while (pending_.size() > pacer_.maxQueued()) {
@@ -997,6 +1088,39 @@ void VulkanRenderer::enqueueFrame(FramePtr frame) {
         wake(kWakeFrame);
     }
     // Frames in `dropped` are released here, outside the lock
+}
+
+// A frame still arriving when it should be ready to show is cut short then, rather than shown a
+// vsync late: PyroWave sends the coarsest detail first, so it's missing only its finest. On a
+// link the stream nearly fills, the last packets of some frames come late even though their
+// first come on time. The deadline is the frame's due time less how long frames take from their
+// last packet to being decoded (FramePacer::partialDeadlineOffsetNs()). Under mutex_.
+//
+// That's each frame's own decode, from when the decoder was free for it: its last packet, or the
+// frame before it being decoded, whichever was later. Counted from the last packet alone, it
+// took in the wait behind frames that arrived together, and the percentile set every frame's
+// deadline for that wait: on a Pixel 10 Pro at 120 fps, 35 ms before frames were due where a cut
+// frame took 11 ms to decode, so frames were cut that would have arrived whole in time.
+void VulkanRenderer::updatePartialDeadline(const VideoFrame& frame) {
+    // moonlight-common-c's clock is CLOCK_MONOTONIC_RAW, which runs a little apart from ours
+    const int64_t commonToLocalNs = nowNs() - static_cast<int64_t>(LiGetMicroseconds()) * 1000;
+    const int64_t lastPacketNs = frame.lastPacketUs * 1000 + commonToLocalNs;
+    const int64_t decodeFromNs = std::max(lastPacketNs, lastDecodedNs_);
+    if (frame.timing.arrivalNs >= decodeFromNs) {
+        pacer_.addReadyCost(frame.timing.arrivalNs - decodeFromNs);
+    }
+
+    int64_t offsetNs, readyByNs, readyCostNs;
+    partialDeadlineEnabled_ = partialEnabled_ &&
+            pacer_.partialDeadlineOffsetNs(frame.timing, &offsetNs, &readyByNs, &readyCostNs);
+    if (partialDeadlineEnabled_) {
+        // Host timestamps are the same on both sides; the deadline is on moonlight-common-c's clock
+        partialDeadlineOffsetUs_ = (offsetNs - partialMarginNs_ - commonToLocalNs) / 1000;
+        trace_.partialDeadline(frame.timing.hostPtsNs, readyByNs, readyCostNs, commonToLocalNs,
+                               partialDeadlineOffsetUs_);
+        reassemblyDeadlineOffsetUs.store(partialDeadlineOffsetUs_, std::memory_order_relaxed);
+    }
+    reassemblyDeadlineEnabled.store(partialDeadlineEnabled_, std::memory_order_relaxed);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1329,7 +1453,7 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
         pc.ycbcr[2] = pyrowave_->tenBit() ? 0.5f : 128.0f / 255.0f;
         // This fork's Sunshine sites chroma with the left luma sample of each pair (MPEG-2
         // style); the nonary host sites it at the center of each 2x2 quad
-        pc.ycbcr[3] = pyrowave_->recordFraming() ? 0.0f : 0.5f / bufferWidth;
+        pc.ycbcr[3] = config_.pyrowaveCenterChroma ? 0.0f : 0.5f / bufferWidth;
     }
 
     VkCommandBuffer cmd = commandBuffers_[slot];

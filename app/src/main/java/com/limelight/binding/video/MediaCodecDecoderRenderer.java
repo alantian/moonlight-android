@@ -112,7 +112,12 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     private long lastTimestampUs;
     private int lastFrameNumber;
+    // Local clock timestamps (enqueue time plus this), once the host's are found unusable
     private long baseTimestampUs;
+    // The host's last presentation timestamp, and whether its timestamps were given up on
+    private long lastHostPtsUs = -1;
+    private long lastHostEnqueueTimeUs;
+    private boolean localTimestamps;
     private int refreshRate;
     private PreferenceConfiguration prefs;
 
@@ -139,7 +144,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private boolean pyrowave;
     // The PyroWave host advertised its bitstream revision, which the nonary host does: it sends
     // record framing and sites chroma at the center
-    private boolean pyrowaveRecordFraming;
+    private boolean pyrowaveCenterChroma;
     private long pyrowaveDecodeNs;
 
     // Direct renderer in the host frame timing pacing mode
@@ -563,7 +568,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 getPreferredColorSpace(),
                 getPreferredColorRange() == MoonBridge.COLOR_RANGE_FULL,
                 (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0,
-                pyrowave, pyrowaveRecordFraming, getDisplayRefreshRate(), getPacerTraceDirectory());
+                pyrowave, pyrowaveCenterChroma, prefs.pyrowaveLateFrames, getDisplayRefreshRate(),
+                getPacerTraceDirectory());
         if (renderer != null) {
             LimeLog.info("Using Vulkan renderer");
             if (currentHdrMetadata != null) {
@@ -793,9 +799,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private int setupPyrowave() {
         pyrowave = true;
 
+        // Only the nonary host says which PyroWave it encodes with, and it sites 4:2:0 chroma at
+        // the center
         String bitstreamId = MoonBridge.getHostPyroWaveBitstreamId();
-        pyrowaveRecordFraming = bitstreamId != null && !bitstreamId.isEmpty();
-        if (pyrowaveRecordFraming) {
+        pyrowaveCenterChroma = bitstreamId != null && !bitstreamId.isEmpty();
+        if (pyrowaveCenterChroma) {
             LimeLog.info("PyroWave host bitstream revision: " + bitstreamId);
         }
 
@@ -1516,7 +1524,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public int submitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                 int frameNumber, int frameType, char frameHostProcessingLatency,
                                 long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs,
-                                int[] missingRanges) {
+                                int[] missingRanges, int[] recordStarts, int partialKind) {
         if (stopping) {
             // Don't bother if we're stopping
             return MoonBridge.DR_OK;
@@ -1622,7 +1630,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         if (pyrowave) {
             return submitPyrowaveFrame(decodeUnitData, decodeUnitLength, frameHostProcessingLatency,
-                    receiveTimeUs, enqueueTimeUs, presentationTimeUs, missingRanges);
+                    receiveTimeUs, enqueueTimeUs, presentationTimeUs, missingRanges, recordStarts, partialKind);
         }
 
         boolean csdSubmittedForThisFrame = false;
@@ -1860,7 +1868,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             }
         }
 
-        long timestampUs = presentationTimeUs;
+        long timestampUs = frameTimestampUs(presentationTimeUs, enqueueTimeUs);
         if (timestampUs <= lastTimestampUs) {
             // We can't submit multiple buffers with the same timestamp
             // so bump it up by one before queuing
@@ -1918,9 +1926,45 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
     }
 
+    // MediaCodec's timestamp for a frame. The host's presentation timestamp, which host frame
+    // timing pacing schedules frames by, as long as the host's timestamps behave: upstream
+    // moonlight-android uses the local enqueue time instead, which is always usable.
+    // moonlight-common-c already makes up timestamps from the receive time for a host that sends
+    // none (some Sunshine versions), but not for one whose timestamps go backwards, stall at 0 or
+    // leap ahead (a host that resets its clock mid-stream, or the 32-bit 90 kHz RTP timestamp
+    // wrapping). Bumping such timestamps past the last one, as below, would leave every later
+    // frame a microsecond apart, so from the first such frame on this falls back to the local
+    // clock for the rest of the stream.
+    //
+    // The local timestamps carry on from the last one, a microsecond on, and then advance by
+    // the enqueue time: no jump, which the host timelines (HostFrameTimeline, the Vulkan
+    // renderer's) would take as a restart only past 5 s, and below that as frames arriving early,
+    // holding them back by the jump until their buffer decayed. A long pause in the stream (a
+    // static host desktop) isn't a leap: it's only one where the host's timestamps run ahead of
+    // the local clock by more than HOST_PTS_MAX_STEP_US.
+    private long frameTimestampUs(long presentationTimeUs, long enqueueTimeUs) {
+        if (!localTimestamps && lastHostPtsUs >= 0) {
+            long deltaUs = presentationTimeUs - lastHostPtsUs;
+            long elapsedUs = Math.max(0, enqueueTimeUs - lastHostEnqueueTimeUs);
+            if (presentationTimeUs == 0 || deltaUs < 0 || deltaUs - elapsedUs > HOST_PTS_MAX_STEP_US) {
+                LimeLog.warning("Host presentation timestamps unusable (" + lastHostPtsUs + " us then " +
+                        presentationTimeUs + " us); using the local clock for MediaCodec timestamps");
+                localTimestamps = true;
+                baseTimestampUs = lastTimestampUs + 1 - enqueueTimeUs;
+            }
+        }
+        lastHostPtsUs = presentationTimeUs;
+        lastHostEnqueueTimeUs = enqueueTimeUs;
+        return localTimestamps ? baseTimestampUs + enqueueTimeUs : presentationTimeUs;
+    }
+
+    // A host timestamp further ahead of the last frame's than this, beyond the local time
+    // between them, is taken as a reset
+    private static final long HOST_PTS_MAX_STEP_US = 10_000_000;
+
     private int submitPyrowaveFrame(byte[] decodeUnitData, int decodeUnitLength, char frameHostProcessingLatency,
                                     long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs,
-                                    int[] missingRanges) {
+                                    int[] missingRanges, int[] recordStarts, int partialKind) {
         recordFrameReceived(frameHostProcessingLatency, receiveTimeUs, enqueueTimeUs);
         numFramesIn++;
 
@@ -1933,7 +1977,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // Decoding is queued on the GPU, so this is the CPU's share of it: parsing the frame
         // and recording the decode. Kept in nanoseconds, since frames take well under 1 ms.
         long startNs = System.nanoTime();
-        vulkan.submitPyrowaveFrame(decodeUnitData, decodeUnitLength, presentationTimeUs, missingRanges);
+        vulkan.submitPyrowaveFrame(decodeUnitData, decodeUnitLength, presentationTimeUs, enqueueTimeUs,
+                missingRanges, recordStarts, partialKind);
         pyrowaveDecodeNs += System.nanoTime() - startNs;
         long decodeMs = pyrowaveDecodeNs / 1_000_000L;
         pyrowaveDecodeNs -= decodeMs * 1_000_000L;

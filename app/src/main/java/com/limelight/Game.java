@@ -438,7 +438,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         if (prefConfig.videoFormat == PreferenceConfiguration.FormatOption.FORCE_PYROWAVE) {
             usePyrowave = decoderRenderer.isPyrowaveSupported();
             if (!usePyrowave) {
-                Toast.makeText(this, "This device can't decode PyroWave. It needs Vulkan 1.3 on a 64-bit ARM device.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "This device can't decode PyroWave. It needs Vulkan 1.1 with subgroup size control, synchronization2 and timeline semaphores on a 64-bit device.", Toast.LENGTH_LONG).show();
             }
         }
 

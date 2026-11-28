@@ -68,11 +68,77 @@ namespace {
     }
 }
 
-bool PyrowaveDeviceFeatures::query(const VkApi& vk, VkPhysicalDevice device) {
-    features2.pNext = &vk11;
-    vk11.pNext = &vk12;
-    vk12.pNext = &vk13;
-    vk13.pNext = nullptr;
+bool PyrowaveDeviceFeatures::query(const VkApi& vk, VkPhysicalDevice device, uint32_t apiVersion) {
+    uint32_t count = 0;
+    vk.vkEnumerateDeviceExtensionProperties(device, nullptr, &count, nullptr);
+    std::vector<VkExtensionProperties> available(count);
+    vk.vkEnumerateDeviceExtensionProperties(device, nullptr, &count, available.data());
+    const auto has = [&](const char* name) {
+        for (const auto& ext : available) {
+            if (strcmp(ext.extensionName, name) == 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // The chain, and the extensions for what isn't core: each struct goes in only where its
+    // extension is enabled
+    extensions.clear();
+    void** next = &features2.pNext;
+    const auto chain = [&](auto& features) {
+        *next = &features;
+        next = &features.pNext;
+    };
+    const auto chainExtension = [&](auto& features, const char* name) {
+        if (has(name)) {
+            chain(features);
+            extensions.push_back(name);
+        }
+    };
+    if (apiVersion >= VK_API_VERSION_1_2) {
+        chain(vk11);
+        chain(vk12);
+    }
+    else {
+        // Sampler YCbCr conversion and 16-bit storage are core in 1.1, with structs of their own,
+        // but Granite only reads those when their extensions are enabled too
+        chain(ycbcr);
+        if (has(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME)) {
+            extensions.push_back(VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME);
+        }
+        chain(storage16);
+        if (has(VK_KHR_16BIT_STORAGE_EXTENSION_NAME)) {
+            extensions.push_back(VK_KHR_16BIT_STORAGE_EXTENSION_NAME);
+        }
+        chainExtension(storage8, VK_KHR_8BIT_STORAGE_EXTENSION_NAME);
+        chainExtension(float16Int8, VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
+        chainExtension(timeline, VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
+        chainExtension(hostQueryReset, VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME);
+        chainExtension(descriptorIndexing, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+        chainExtension(scalarBlockLayout, VK_EXT_SCALAR_BLOCK_LAYOUT_EXTENSION_NAME);
+        // Granite needs it before 1.2, without a features struct
+        if (has(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME)) {
+            extensions.push_back(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
+        }
+        if (has(VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME)) {
+            extensions.push_back(VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME);
+        }
+        // Granite only reads the driver ID with it enabled, and PyroWave picks the fragment
+        // path by it
+        if (has(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME)) {
+            extensions.push_back(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME);
+        }
+    }
+    if (apiVersion >= VK_API_VERSION_1_3) {
+        chain(vk13);
+    }
+    else {
+        chainExtension(subgroupSizeControl, VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME);
+        chainExtension(demote, VK_EXT_SHADER_DEMOTE_TO_HELPER_INVOCATION_EXTENSION_NAME);
+        chainExtension(sync2, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
+    }
+    *next = nullptr;
     vk.vkGetPhysicalDeviceFeatures2(device, &features2);
 
     // Robustness costs performance and nothing here needs it, and protected memory needs
@@ -81,9 +147,42 @@ bool PyrowaveDeviceFeatures::query(const VkApi& vk, VkPhysicalDevice device) {
     vk13.robustImageAccess = VK_FALSE;
     vk11.protectedMemory = VK_FALSE;
 
-    // What PyroWave's Vulkan backend and decoder can't do without
-    return vk13.synchronization2 && vk13.subgroupSizeControl && vk13.computeFullSubgroups &&
-           vk12.timelineSemaphore && vk11.samplerYcbcrConversion;
+    const unsigned major = VK_API_VERSION_MAJOR(apiVersion);
+    const unsigned minor = VK_API_VERSION_MINOR(apiVersion);
+    // What our side needs: rendering samples through a YCbCr conversion, and decodes are
+    // ordered and waited for on a timeline semaphore. (Moonlight X falls back to fences without
+    // timeline semaphores; that rides on its decode slots, which this tree doesn't have, so such
+    // devices aren't offered PyroWave.)
+    const bool hasYcbcr = apiVersion >= VK_API_VERSION_1_2 ? vk11.samplerYcbcrConversion : ycbcr.samplerYcbcrConversion;
+    const bool hasTimeline = apiVersion >= VK_API_VERSION_1_2 ? vk12.timelineSemaphore : timeline.timelineSemaphore;
+    // PyroWave's decoder can't do without subgroup size control
+    const bool hasSubgroupSizeControl = apiVersion >= VK_API_VERSION_1_3
+            ? vk13.subgroupSizeControl && vk13.computeFullSubgroups
+            : subgroupSizeControl.subgroupSizeControl && subgroupSizeControl.computeFullSubgroups;
+    if (!hasYcbcr) {
+        ALOGI("No PyroWave on Vulkan %u.%u without sampler YCbCr conversion", major, minor);
+        return false;
+    }
+    if (!hasTimeline) {
+        ALOGI("No PyroWave on a Vulkan %u.%u device without timeline semaphores", major, minor);
+        return false;
+    }
+    if (!hasSubgroupSizeControl) {
+        ALOGI("No PyroWave on a Vulkan %u.%u device without subgroup size control", major, minor);
+        return false;
+    }
+    // The vendored Granite (b6cffd5, with PyroWave 186f0393) still needs it below 1.3; later
+    // Granite emulates it
+    const bool hasSync2 = apiVersion >= VK_API_VERSION_1_3 ? vk13.synchronization2 : sync2.synchronization2;
+    if (!hasSync2) {
+        ALOGI("No PyroWave on a Vulkan %u.%u device without synchronization2", major, minor);
+        return false;
+    }
+    if (apiVersion < VK_API_VERSION_1_2 && !has(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME)) {
+        ALOGI("No PyroWave on a Vulkan 1.1 device without %s", VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
+        return false;
+    }
+    return true;
 }
 
 bool PyrowaveDecoder::loadLibrary() {
@@ -199,12 +298,13 @@ bool PyrowaveDecoder::init(int width, int height, bool tenBit) {
     // PyroWave picks the fragment path for Qualcomm and Mali. PowerVR is the same: on a Pixel 10
     // Pro at 2276x1280 10-bit, a frame took 6 ms that way and 15 ms on the compute path. To
     // compare the two: adb shell setprop debug.moonlight.pyrowave_path fragment (or compute)
-    VkPhysicalDeviceVulkan12Properties vk12Props {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES};
+    // (Core in Vulkan 1.2, and from VK_KHR_driver_properties before)
+    VkPhysicalDeviceDriverProperties driverProps {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
     VkPhysicalDeviceProperties2 props2 {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
-    props2.pNext = &vk12Props;
+    props2.pNext = &driverProps;
     vk_.vkGetPhysicalDeviceProperties2(info_.physicalDevice, &props2);
     bool prefersFragment = api.prefersFragmentPath(device_) ||
-                           vk12Props.driverID == VK_DRIVER_ID_IMAGINATION_PROPRIETARY;
+                           driverProps.driverID == VK_DRIVER_ID_IMAGINATION_PROPRIETARY;
     char forced[PROP_VALUE_MAX] = {};
     __system_property_get("debug.moonlight.pyrowave_path", forced);
     if (strcmp(forced, "fragment") == 0 || strcmp(forced, "compute") == 0) {
@@ -322,33 +422,32 @@ PyrowaveDecoder::~PyrowaveDecoder() {
 }
 
 PyrowavePlanes* PyrowaveDecoder::decode(const uint8_t* data, size_t size, const Gap* gaps, size_t gapCount,
+                                        const std::vector<size_t>* recordStarts, Partial partial,
                                         uint64_t* readyValue) {
     // Each frame arrives on its own, so anything left from an earlier one is stale
     api.decoderClear(decoder_);
 
-    if (gapCount != 0 && recordFraming_) {
-        partialDropped_++;
-        return nullptr;
-    }
-    else if (gapCount != 0) {
-        if (!pushPartialFrame(data, size, gaps, gapCount)) {
+    if (partial != Partial::None) {
+        const bool pushed = recordStarts
+                ? pushArrivedRecords(data, size, gaps, gapCount, recordStarts->data(), recordStarts->size(),
+                                     [&](size_t offset, size_t length) {
+                                         return api.decoderPushPacket(decoder_, data + offset, length) == PYROWAVE_SUCCESS;
+                                     })
+                : pushPartialFrame(data, size, gaps, gapCount);
+        if (!pushed) {
             partialDropped_++;
             return nullptr;
         }
     }
     else {
+        // Without padding records, that's the whole frame in one go
         pyrowave_result result = PYROWAVE_SUCCESS;
-        if (recordFraming_) {
-            const bool pushed = pushRecords(data, size, [&](size_t offset, size_t length) {
-                result = api.decoderPushPacket(decoder_, data + offset, length);
-                return result == PYROWAVE_SUCCESS;
-            });
-            if (!pushed && result == PYROWAVE_SUCCESS) {
-                result = PYROWAVE_ERROR_INVALID_ARGUMENT;
-            }
-        }
-        else {
-            result = api.decoderPushPacket(decoder_, data, size);
+        const bool pushed = pushRecords(data, size, [&](size_t offset, size_t length) {
+            result = api.decoderPushPacket(decoder_, data + offset, length);
+            return result == PYROWAVE_SUCCESS;
+        });
+        if (!pushed && result == PYROWAVE_SUCCESS) {
+            result = PYROWAVE_ERROR_INVALID_ARGUMENT;
         }
         if (result != PYROWAVE_SUCCESS) {
             if (!loggedFailure_) {
@@ -362,17 +461,30 @@ PyrowavePlanes* PyrowaveDecoder::decode(const uint8_t* data, size_t size, const 
     if (!api.decoderDecodeIsReady(decoder_, false)) {
         // Missing blocks decode as zero (a little blur), which beats dropping the frame. PyroWave
         // wants the two coarsest levels complete and nine tenths of the blocks, as it does by
-        // default, told which blocks were lost rather than never sent.
-        const bool ready = gapCount != 0
-                ? api.decoderDecodeIsReadyWithSideband(decoder_, true, 2, 0.9f, lostBlocks_.data(), lostBlocks_.size())
-                : api.decoderDecodeIsReady(decoder_, true);
+        // default, told which blocks were lost rather than never sent. A frame cut short at its
+        // deadline needs only the coarsest levels: it's missing the finest blocks at its end,
+        // and was only cut with most of its packets in. Dropping it would leave the frame before
+        // on screen for another frame, worse than the late frame it was cut short to avoid. In
+        // record framing, callbacks.c already checked that the coarsest level arrived, and
+        // which blocks were sent can't be told, so it needs nothing more.
+        bool ready;
+        if (partial == Partial::None) {
+            ready = api.decoderDecodeIsReady(decoder_, true);
+        }
+        else if (recordStarts) {
+            ready = api.decoderDecodeIsReadyWithSideband(decoder_, true, 0, 0.0f, nullptr, 0);
+        }
+        else {
+            ready = api.decoderDecodeIsReadyWithSideband(decoder_, true, 2, partial == Partial::Cut ? 0.0f : 0.9f,
+                                                         lostBlocks_.data(), lostBlocks_.size());
+        }
         if (!ready) {
-            if (gapCount != 0) {
+            if (partial != Partial::None) {
                 partialDropped_++;
             }
             return nullptr;
         }
-        if (gapCount != 0) {
+        if (partial != Partial::None) {
             partialDecoded_++;
         }
         else if (!loggedFailure_) {
@@ -425,7 +537,7 @@ PyrowavePlanes* PyrowaveDecoder::decode(const uint8_t* data, size_t size, const 
         lastStatsNs_ = now;
         api.reportPerformanceStats(device_, &logStat, nullptr, true);
         if (partialDecoded_ != 0 || partialDropped_ != 0) {
-            ALOGI("Frames that lost packets: %u decoded from what arrived, %u too incomplete to decode",
+            ALOGI("Partial frames (lost packets or cut short): %u decoded from what arrived, %u too incomplete to decode",
                   partialDecoded_, partialDropped_);
             partialDecoded_ = 0;
             partialDropped_ = 0;
