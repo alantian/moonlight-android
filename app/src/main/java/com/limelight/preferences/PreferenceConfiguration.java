@@ -642,7 +642,7 @@ public class PreferenceConfiguration {
         config.smallIconMode = prefs.getBoolean(SMALL_ICONS_PREF_STRING, getDefaultSmallMode(context));
         config.multiController = prefs.getBoolean(MULTI_CONTROLLER_PREF_STRING, DEFAULT_MULTI_CONTROLLER);
         config.usbDriver = prefs.getBoolean(USB_DRIVER_PREF_SRING, DEFAULT_USB_DRIVER);
-        config.steamControllerBle = prefs.getBoolean(STEAM_CONTROLLER_BLE_PREF_STRING, true);
+        config.steamControllerBle = prefs.getBoolean(STEAM_CONTROLLER_BLE_PREF_STRING, false);
         config.steamControllerMotion = prefs.getBoolean(STEAM_CONTROLLER_MOTION_PREF_STRING, true);
         config.steamControllerSplitPads = prefs.getBoolean(STEAM_CONTROLLER_SPLIT_PADS_PREF_STRING, true);
         config.steamControllerGrips = prefs.getString(STEAM_CONTROLLER_GRIPS_PREF_STRING, "paddles");
