@@ -2583,6 +2583,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                     String dialogText = getResources().getString(R.string.conn_error_msg) + " " + stage +" (error "+errorCode+")";
 
+                    // Vibeshine canary (7f767e0fe) rejects ANNOUNCE with RTSP 400 when the
+                    // bitrate plus FEC/packet overhead exceeds the host's pacing limit.
+                    // common-c only reports the status code, so this is a hint. Not on GFE.
+                    if (errorCode == 400 && "RTSP handshake".equals(stage) &&
+                            conn != null && !conn.isNvidiaServerSoftware()) {
+                        dialogText += "\n\n" + getResources().getString(R.string.conn_error_pacing_hint);
+                    }
+
                     if (portFlags != 0) {
                         dialogText += "\n\n" + getResources().getString(R.string.check_ports_msg) + "\n" +
                                 MoonBridge.stringifyPortFlags(portFlags, "\n");
@@ -3148,14 +3156,18 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private static final int[] BITRATE_PRESETS_MBPS = {5, 10, 15, 20, 30, 40, 50, 60, 80, 100, 120, 150, 200, 300};
+    // Offered only once the host accepts runtime bitrates above 500 Mbps (Vibeshine canary)
+    private static final int[] BITRATE_PRESETS_EXTENDED_MBPS = {5, 10, 15, 20, 30, 40, 50, 60, 80, 100, 120, 150, 200, 300, 500, 750, 1000};
 
     private void showBitratePicker() {
         final int current = hostRuntimeControl.getCurrentBitrateKbps();
-        String[] labels = new String[BITRATE_PRESETS_MBPS.length];
+        final int[] presets = hostRuntimeControl.isAboveLegacyCapAllowed() ?
+                BITRATE_PRESETS_EXTENDED_MBPS : BITRATE_PRESETS_MBPS;
+        String[] labels = new String[presets.length];
         int checked = -1;
-        for (int i = 0; i < BITRATE_PRESETS_MBPS.length; i++) {
-            labels[i] = formatBitrate(this, BITRATE_PRESETS_MBPS[i] * 1000);
-            if (BITRATE_PRESETS_MBPS[i] * 1000 == current) {
+        for (int i = 0; i < presets.length; i++) {
+            labels[i] = formatBitrate(this, presets[i] * 1000);
+            if (presets[i] * 1000 == current) {
                 checked = i;
             }
         }
@@ -3167,7 +3179,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         dialog.dismiss();
-                        hostRuntimeControl.setBitrate(BITRATE_PRESETS_MBPS[which] * 1000);
+                        hostRuntimeControl.setBitrate(presets[which] * 1000);
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)

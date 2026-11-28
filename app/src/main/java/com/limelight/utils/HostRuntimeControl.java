@@ -40,7 +40,10 @@ public class HostRuntimeControl {
     }
 
     public static final int MIN_BITRATE_KBPS = 500;
-    public static final int MAX_BITRATE_KBPS = 500000;
+    // Vibeshine master (and older) clamp GET /bitrate at 500 Mbps. Canary (019f6add4) lifts
+    // that clamp; we only go above it once the host has shown it applies more.
+    public static final int LEGACY_MAX_BITRATE_KBPS = 500000;
+    public static final int EXTENDED_MAX_BITRATE_KBPS = 2000000;
 
     // Hardware metrics: low poll rate, never faster than the host's interval_ms
     private static final long METRICS_MIN_POLL_INTERVAL_MS = 2000;
@@ -67,6 +70,12 @@ public class HostRuntimeControl {
     // Bitrate requested by the user (coalesces rapid changes) and the last one the host applied
     private final AtomicInteger desiredBitrateKbps;
     private volatile int currentBitrateKbps;
+
+    // Highest bitrate the user may select. Raised above 500 Mbps only if /api/abr/capabilities
+    // advertises "max_bitrate_kbps" or the host applied a request above 500 Mbps unclamped.
+    private volatile int maxBitrateKbps = LEGACY_MAX_BITRATE_KBPS;
+    // null = unknown, TRUE = host lifts the legacy clamp, FALSE = it doesn't
+    private volatile Boolean uncapped;
 
     // Metrics thread only
     private NvHTTP metricsHttp;
@@ -129,18 +138,37 @@ public class HostRuntimeControl {
         return currentBitrateKbps;
     }
 
+    /** True once the host is known to accept runtime bitrates above 500 Mbps. */
+    public boolean isAboveLegacyCapAllowed() {
+        return maxBitrateKbps > LEGACY_MAX_BITRATE_KBPS;
+    }
+
     /** Step the bitrate by ~10% (at least 1 Mbps) up or down. */
     public void stepBitrate(boolean up) {
         int base = desiredBitrateKbps.get();
         int step = Math.max(1000, base / 10);
-        setBitrate(up ? base + step : base - step);
+        int next = up ? base + step : base - step;
+        int ceiling = maxBitrateKbps;
+        if (up && uncapped == null && base >= LEGACY_MAX_BITRATE_KBPS) {
+            // At the legacy cap without knowing whether the host lifts it: send one step
+            // above 500 Mbps and learn from the applied value (master answers 500 Mbps).
+            ceiling = EXTENDED_MAX_BITRATE_KBPS;
+        }
+        if (up) {
+            next = Math.min(next, Math.max(ceiling, base));
+        }
+        setBitrateInternal(next, Math.max(ceiling, base));
     }
 
     public void setBitrate(int kbps) {
+        setBitrateInternal(kbps, maxBitrateKbps);
+    }
+
+    private void setBitrateInternal(int kbps, int ceiling) {
         if (!isRuntimeBitrateSupported()) {
             return;
         }
-        desiredBitrateKbps.set(Math.max(MIN_BITRATE_KBPS, Math.min(MAX_BITRATE_KBPS, kbps)));
+        desiredBitrateKbps.set(Math.max(MIN_BITRATE_KBPS, Math.min(ceiling, kbps)));
         synchronized (this) {
             if (controlHandler != null && !stopped) {
                 controlHandler.post(this::applyBitrate);
@@ -189,6 +217,15 @@ public class HostRuntimeControl {
                     }
                 }
             }
+            if (supported) {
+                // Not sent by Vibeshine master or canary (as of 55001b69a); honoured if added
+                JSONObject caps = new JSONObject(resp.body);
+                long advertisedMax = caps.optLong("max_bitrate_kbps", 0);
+                if (advertisedMax > LEGACY_MAX_BITRATE_KBPS) {
+                    maxBitrateKbps = (int) Math.min(advertisedMax, EXTENDED_MAX_BITRATE_KBPS);
+                    uncapped = Boolean.TRUE;
+                }
+            }
             if (supported && !stopped) {
                 LimeLog.info("HostRuntimeControl: host supports runtime bitrate changes");
                 runtimeBitrateSupported = true;
@@ -210,6 +247,17 @@ public class HostRuntimeControl {
         try {
             int applied = newHttp().setRuntimeBitrate(target);
             currentBitrateKbps = applied;
+            if (target > LEGACY_MAX_BITRATE_KBPS && uncapped == null) {
+                // A host that applies more than 500 Mbps has lifted the legacy clamp (canary);
+                // anything else (master clamps to 500 Mbps, or the host's own maximum is
+                // lower) keeps the legacy cap for this session.
+                uncapped = applied > LEGACY_MAX_BITRATE_KBPS;
+                if (uncapped) {
+                    maxBitrateKbps = EXTENDED_MAX_BITRATE_KBPS;
+                }
+                LimeLog.info("HostRuntimeControl: runtime bitrate above " + LEGACY_MAX_BITRATE_KBPS +
+                        " kbps " + (uncapped ? "allowed" : "clamped by host"));
+            }
             // Keep stepping from what the host actually applied (it clamps to its maximum)
             desiredBitrateKbps.compareAndSet(target, applied);
             if (!stopped) {

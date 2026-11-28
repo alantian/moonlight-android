@@ -90,6 +90,7 @@
     <string name="conn_starting">Starting</string>
     <string name="conn_error_title">Connection Error</string>
     <string name="conn_error_msg">Failed to start</string>
+    <string name="conn_error_pacing_hint">The host refused the stream settings. This may be because the requested bitrate or frame rate (plus FEC overhead) exceeds the host\'s video pacing limit. If so, lowering the bitrate or frame rate may help.</string>
     <string name="conn_terminated_title">Connection Terminated</string>
     <string name="conn_terminated_msg">The connection was terminated.</string>
     <string name="error_code_prefix">Error code:</string>

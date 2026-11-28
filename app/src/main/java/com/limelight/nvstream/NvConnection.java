@@ -350,6 +350,13 @@ public class NvConnection {
                     context.connListener.displayMessage(e.getErrorMessage());
                     return false;
                 }
+                if ((e.getErrorCode() == 409 || e.getErrorCode() == 403) &&
+                        e.getErrorMessage() != null && !e.getErrorMessage().isEmpty()) {
+                    // Remote Monitor admission refusals (Vibeshine canary, e.g. "No Remote
+                    // Monitor screen is available to start or resume"): show the host's text
+                    context.connListener.displayMessage(e.getErrorMessage());
+                    return false;
+                }
                 throw e;
             }
         }
@@ -420,6 +427,11 @@ public class NvConnection {
                     (context.clientWarningMessage != null ? " (" + context.clientWarningMessage + ")" : ""));
             context.connListener.displayClientWarning(context.clientWarning.trim(), context.clientWarningMessage);
         }
+    }
+
+    /** True once the host was identified as GFE (NVIDIA server software). */
+    public boolean isNvidiaServerSoftware() {
+        return context.isNvidiaServerSoftware;
     }
 
     private boolean launchNotRunningApp(NvHTTP h, ConnectionContext context)
