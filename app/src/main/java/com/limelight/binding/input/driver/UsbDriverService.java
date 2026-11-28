@@ -179,6 +179,16 @@ public class UsbDriverService extends Service implements UsbDriverListener {
             }
         }
 
+        /**
+         * Whether a 2026 Steam Controller (wired or puck) is currently claimed by the in-app
+         * driver. Its keyboard/mouse HID interfaces stay with Android, so only then is their
+         * input a duplicate; without a claim (permission denied, driver failed) they are the
+         * controller's only working input.
+         */
+        public boolean ownsSteamController() {
+            return !steamUsbDevices.isEmpty();
+        }
+
         public void setStateListener(UsbDriverStateListener stateListener) {
             UsbDriverService.this.stateListener = stateListener;
         }

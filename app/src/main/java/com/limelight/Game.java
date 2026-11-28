@@ -167,6 +167,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private WifiManager.WifiLock lowLatencyWifiLock;
 
     private boolean connectedToUsbDriverService = false;
+    private volatile UsbDriverService.UsbDriverBinder usbDriverBinder;
     private SteamControllerBleManager steamControllerBle;
     private static final int REQUEST_STEAM_CONTROLLER_BLUETOOTH = 0x5C;
     // The 2026 Steam Controller's own HID half. In the firmware's "lizard mode" the controller is a
@@ -197,11 +198,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             binder.setStateListener(Game.this);
             binder.start();
             connectedToUsbDriverService = true;
+            usbDriverBinder = binder;
         }
 
         @Override
         public void onServiceDisconnected(ComponentName componentName) {
             connectedToUsbDriverService = false;
+            usbDriverBinder = null;
         }
     };
 
@@ -1128,7 +1131,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // Only while a link is actually set up: without one the controller is the device's
         // keyboard/mouse by design (the driver restores lizard mode when it lets go).
         boolean bleDriver = steamControllerBle != null && steamControllerBle.hasLiveLink();
-        boolean usbDriver = connectedToUsbDriverService;
+        // Only while the USB driver has actually claimed a Steam Controller: with the service
+        // bound but no claim (USB permission denied, claim failed) the controller's own
+        // keyboard/mouse is its only working input and must not be swallowed.
+        UsbDriverService.UsbDriverBinder usbBinder = usbDriverBinder;
+        boolean usbDriver = connectedToUsbDriverService && usbBinder != null && usbBinder.ownsSteamController();
         if (!bleDriver && !usbDriver) {
             return false;
         }
