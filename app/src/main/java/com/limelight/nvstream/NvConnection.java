@@ -247,8 +247,23 @@ public class NvConnection {
 
         context.serverCodecModeSupport = (int)h.getServerCodecModeSupport(serverInfo);
 
+        // Only offer PyroWave to a host that advertises it. SCM_PYROWAVE alone is SCM_MPEG2 on
+        // stock Sunshine, so go by the bits upstream hasn't assigned (Vibeshine always sets all
+        // four). moonlight-common-c additionally requires the PyroWave DESCRIBE markers and
+        // falls back to H.264/HEVC/AV1 without them.
+        boolean pyrowaveOffered = (context.streamConfig.getSupportedVideoFormats() & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0;
+        if (pyrowaveOffered && (context.serverCodecModeSupport & MoonBridge.SCM_MASK_PYROWAVE_UNAMBIGUOUS) == 0) {
+            context.streamConfig.removeSupportedVideoFormats(MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE);
+            pyrowaveOffered = false;
+            context.connListener.displayTransientMessage("Your host PC doesn't support PyroWave (it needs Vibeshine). The stream will use another codec.");
+        }
+
         context.negotiatedHdr = (context.streamConfig.getSupportedVideoFormats() & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0;
-        if ((context.serverCodecModeSupport & 0x20200) == 0 && context.negotiatedHdr) {
+        int hdrCodecModes = MoonBridge.SCM_HEVC_MAIN10 | MoonBridge.SCM_AV1_MAIN10;
+        if (pyrowaveOffered) {
+            hdrCodecModes |= MoonBridge.SCM_PYROWAVE_10BIT | MoonBridge.SCM_PYROWAVE_10BIT_444;
+        }
+        if ((context.serverCodecModeSupport & hdrCodecModes) == 0 && context.negotiatedHdr) {
             context.connListener.displayTransientMessage("Your PC GPU does not support streaming HDR. The stream will be SDR.");
             context.negotiatedHdr = false;
         }

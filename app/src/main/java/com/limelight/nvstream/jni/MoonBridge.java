@@ -16,16 +16,39 @@ public class MoonBridge {
     public static final int VIDEO_FORMAT_H265_MAIN10 = 0x0200;
     public static final int VIDEO_FORMAT_AV1_MAIN8 = 0x1000;
     public static final int VIDEO_FORMAT_AV1_MAIN10 = 0x2000;
+    // Client-local PyroWave bits, as alantian/moonlight-common-c numbers them (they never go on
+    // the wire; upstream uses 0x10000/0x40000 for MPEG-2/H.263+)
+    public static final int VIDEO_FORMAT_PYROWAVE = 0x01000000;
+    public static final int VIDEO_FORMAT_PYROWAVE_444 = 0x02000000;
+    public static final int VIDEO_FORMAT_PYROWAVE_10BIT = 0x04000000;       // VIDEO_FORMAT_PYROWAVE_HDR10
+    public static final int VIDEO_FORMAT_PYROWAVE_10BIT_444 = 0x08000000;   // VIDEO_FORMAT_PYROWAVE_HDR10_444
 
     public static final int VIDEO_FORMAT_MASK_H264 = 0x000F;
     public static final int VIDEO_FORMAT_MASK_H265 = 0x0F00;
     public static final int VIDEO_FORMAT_MASK_AV1 = 0xF000;
-    public static final int VIDEO_FORMAT_MASK_10BIT = 0x2200;
+    public static final int VIDEO_FORMAT_MASK_PYROWAVE = 0x0F000000;
+    public static final int VIDEO_FORMAT_MASK_10BIT = 0x2200 | VIDEO_FORMAT_PYROWAVE_10BIT | VIDEO_FORMAT_PYROWAVE_10BIT_444;
+
+    // Host codec support (serverCodecModeSupport)
+    public static final int SCM_HEVC_MAIN10 = 0x00200;
+    public static final int SCM_AV1_MAIN10 = 0x20000;
+    // As the Aurora, Solarflare and nonary (Vibeshine) hosts define them. SCM_PYROWAVE and
+    // SCM_PYROWAVE_10BIT are SCM_MPEG2 and SCM_H263P on upstream Sunshine, so only the bits
+    // upstream hasn't assigned (SCM_MASK_PYROWAVE_UNAMBIGUOUS) hint at PyroWave before the
+    // RTSP handshake; moonlight-common-c then requires the DESCRIBE markers.
+    public static final int SCM_PYROWAVE = 0x00800000;
+    public static final int SCM_PYROWAVE_444 = 0x01000000;
+    public static final int SCM_PYROWAVE_10BIT = 0x02000000;
+    public static final int SCM_PYROWAVE_10BIT_444 = 0x04000000;
+    public static final int SCM_MASK_PYROWAVE = SCM_PYROWAVE | SCM_PYROWAVE_444 | SCM_PYROWAVE_10BIT | SCM_PYROWAVE_10BIT_444;
+    public static final int SCM_MASK_PYROWAVE_UNAMBIGUOUS = SCM_PYROWAVE_444 | SCM_PYROWAVE_10BIT_444;
 
     public static final int BUFFER_TYPE_PICDATA = 0;
     public static final int BUFFER_TYPE_SPS = 1;
     public static final int BUFFER_TYPE_PPS = 2;
     public static final int BUFFER_TYPE_VPS = 3;
+    public static final int BUFFER_TYPE_LOST = 4;
+    public static final int BUFFER_TYPE_RECORD_START = 5;
 
     public static final int FRAME_TYPE_PFRAME = 0;
     public static final int FRAME_TYPE_IDR = 1;
@@ -219,10 +242,12 @@ public class MoonBridge {
 
     public static int bridgeDrSubmitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                                int frameNumber, int frameType, char frameHostProcessingLatency,
-                                               long receiveTimeUs, long enqueueTimeUs) {
+                                               long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs,
+                                               int[] missingRanges) {
         if (videoRenderer != null) {
             return videoRenderer.submitDecodeUnit(decodeUnitData, decodeUnitLength,
-                    decodeUnitType, frameNumber, frameType, frameHostProcessingLatency, receiveTimeUs, enqueueTimeUs);
+                    decodeUnitType, frameNumber, frameType, frameHostProcessingLatency,
+                    receiveTimeUs, enqueueTimeUs, presentationTimeUs, missingRanges);
         }
         else {
             return DR_OK;
@@ -411,6 +436,9 @@ public class MoonBridge {
     public static native long getEstimatedRttInfo();
 
     public static native String getLaunchUrlQueryParameters();
+
+    // The PyroWave bitstream revision the host advertised, or "" (valid once the stream starts)
+    public static native String getHostPyroWaveBitstreamId();
 
     public static native byte guessControllerType(int vendorId, int productId);
 

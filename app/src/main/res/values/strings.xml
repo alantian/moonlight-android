@@ -114,6 +114,8 @@
     <string name="perf_overlay_netdrops">Frames dropped by your network connection: %1$.2f%%</string>
     <string name="perf_overlay_netlatency">Average network latency: %1$d ms (variance: %2$d ms)</string>
     <string name="perf_overlay_dectime">Average decoding time: %1$.2f ms</string>
+    <string name="perf_overlay_pacing">Frame pacing: %1$s</string>
+    <string name="perf_overlay_pacing_details">└ %1$s</string>
 
     <!-- AppList activity -->
     <string name="applist_connect_msg">Connecting to PC…</string>
@@ -297,6 +299,21 @@
     <string name="videoformat_av1always">Prefer AV1 (Experimental)</string>
     <string name="videoformat_hevcalways">Prefer HEVC</string>
     <string name="videoformat_h264always">Prefer H.264</string>
+    <string name="videoformat_pyrowave">PyroWave (Experimental, 200+ Mbps LAN)</string>
+
+    <string name="videorenderer_auto">Automatic (Recommended)</string>
+    <string name="videorenderer_direct">Direct Surface (Legacy)</string>
+    <string name="videorenderer_vulkan">Vulkan (Experimental)</string>
+
+    <string name="title_video_renderer">Video renderer</string>
+    <string name="summary_video_renderer">Vulkan adds dithering and native frame pacing. Automatic uses the direct renderer.</string>
+
+    <string name="dithering_off">Off</string>
+    <string name="dithering_low">Low</string>
+    <string name="dithering_high">High</string>
+
+    <string name="title_spatial_dithering">Spatial Dithering</string>
+    <string name="summary_spatial_dithering">Adds fine moving noise that hides color banding, most visible in HDR gradients (Vulkan renderer only)</string>
 
     <string name="title_frame_pacing">Video frame pacing</string>
     <string name="summary_frame_pacing">Specify how to balance video latency and smoothness</string>
@@ -304,6 +321,12 @@
     <string name="pacing_balanced">Balanced</string>
     <string name="pacing_balanced_alt">Balanced with FPS limit</string>
     <string name="pacing_smoothness">Prefer smoothest video (may significantly increase latency)</string>
+    <string name="title_jitter_buffer">Jitter buffer</string>
+    <string name="summary_jitter_buffer">With host frame timing pacing: how much delay to add so frames delayed by the network still arrive in time for their vsync. Low latency also skips evening out the host\'s frame timing when the stream rate matches the display.</string>
+    <string name="jitter_buffer_low_latency">Low latency</string>
+    <string name="jitter_buffer_balanced">Balanced (Recommended)</string>
+    <string name="jitter_buffer_smooth">Smooth (adds about 10 ms)</string>
+    <string name="pacing_host_timed">Sync to host frame timing (best with the Vulkan renderer)</string>
 
     <string name="title_analog_scrolling">Use an analog stick to scroll</string>
     <string name="summary_analog_scrolling">Select an analog stick to scroll when in mouse emulation mode</string>

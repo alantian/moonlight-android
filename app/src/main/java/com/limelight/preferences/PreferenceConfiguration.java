@@ -16,7 +16,20 @@ public class PreferenceConfiguration {
         FORCE_AV1,
         FORCE_HEVC,
         FORCE_H264,
+        FORCE_PYROWAVE,
     };
+
+    public enum VideoRendererOption {
+        AUTO,
+        DIRECT,
+        VULKAN,
+    }
+
+    public enum SpatialDitheringOption {
+        OFF,
+        LOW,
+        HIGH,
+    }
 
     public enum AnalogStickForScrolling {
         NONE,
@@ -74,6 +87,9 @@ public class PreferenceConfiguration {
     private static final String GAMEPAD_TOUCHPAD_AS_MOUSE_PREF_STRING = "checkbox_gamepad_touchpad_as_mouse";
     private static final String GAMEPAD_MOTION_SENSORS_PREF_STRING = "checkbox_gamepad_motion_sensors";
     private static final String GAMEPAD_MOTION_FALLBACK_PREF_STRING = "checkbox_gamepad_motion_fallback";
+    private static final String VIDEO_RENDERER_PREF_STRING = "video_renderer";
+    private static final String SPATIAL_DITHERING_PREF_STRING = "spatial_dithering";
+    private static final String JITTER_BUFFER_PREF_STRING = "jitter_buffer";
 
     static final String DEFAULT_RESOLUTION = "1280x720";
     static final String DEFAULT_FPS = "60";
@@ -89,6 +105,9 @@ public class PreferenceConfiguration {
     private static final boolean DEFAULT_MULTI_CONTROLLER = true;
     private static final boolean DEFAULT_USB_DRIVER = true;
     private static final String DEFAULT_VIDEO_FORMAT = "auto";
+    private static final String DEFAULT_VIDEO_RENDERER = "auto";
+    private static final String DEFAULT_SPATIAL_DITHERING = "off";
+    private static final String DEFAULT_JITTER_BUFFER = "balanced";
 
     private static final boolean ONSCREEN_CONTROLLER_DEFAULT = false;
     private static final boolean ONLY_L3_R3_DEFAULT = false;
@@ -122,6 +141,12 @@ public class PreferenceConfiguration {
     public static final int FRAME_PACING_BALANCED = 1;
     public static final int FRAME_PACING_CAP_FPS = 2;
     public static final int FRAME_PACING_MAX_SMOOTHNESS = 3;
+    public static final int FRAME_PACING_HOST_TIMED = 4;
+
+    // Delay added to ride out network jitter in the host frame timing pacing mode
+    public static final int JITTER_BUFFER_LOW_LATENCY = 0;
+    public static final int JITTER_BUFFER_BALANCED = 1;
+    public static final int JITTER_BUFFER_SMOOTH = 2;
 
     public static final String RES_360P = "640x360";
     public static final String RES_480P = "854x480";
@@ -134,6 +159,8 @@ public class PreferenceConfiguration {
     public int width, height, fps;
     public int bitrate;
     public FormatOption videoFormat;
+    public VideoRendererOption videoRenderer;
+    public SpatialDitheringOption spatialDithering;
     public int deadzonePercentage;
     public int oscOpacity;
     public boolean stretchVideo, useVirtualDisplay, enableSops, playHostAudio, disableWarnings;
@@ -161,6 +188,7 @@ public class PreferenceConfiguration {
     public boolean touchscreenTrackpad;
     public MoonBridge.AudioConfiguration audioConfiguration;
     public int framePacing;
+    public int jitterBuffer;
     public boolean absoluteMouseMode;
     public boolean enableAudioFx;
     public boolean reduceRefreshRate;
@@ -375,9 +403,57 @@ public class PreferenceConfiguration {
         else if (str.equals("neverh265")) {
             return FormatOption.FORCE_H264;
         }
+        else if (str.equals("forcepyrowave")) {
+            return FormatOption.FORCE_PYROWAVE;
+        }
         else {
             // Should never get here
             return FormatOption.AUTO;
+        }
+    }
+
+    private static VideoRendererOption getVideoRendererValue(Context context) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+
+        String str = prefs.getString(VIDEO_RENDERER_PREF_STRING, DEFAULT_VIDEO_RENDERER);
+        if (str.equals("direct")) {
+            return VideoRendererOption.DIRECT;
+        }
+        else if (str.equals("vulkan")) {
+            return VideoRendererOption.VULKAN;
+        }
+        else {
+            return VideoRendererOption.AUTO;
+        }
+    }
+
+    private static SpatialDitheringOption getSpatialDitheringValue(Context context) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+
+        String str = prefs.getString(SPATIAL_DITHERING_PREF_STRING, DEFAULT_SPATIAL_DITHERING);
+        if (str.equals("low")) {
+            return SpatialDitheringOption.LOW;
+        }
+        else if (str.equals("high")) {
+            return SpatialDitheringOption.HIGH;
+        }
+        else {
+            return SpatialDitheringOption.OFF;
+        }
+    }
+
+    private static int getJitterBufferValue(Context context) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+
+        String str = prefs.getString(JITTER_BUFFER_PREF_STRING, DEFAULT_JITTER_BUFFER);
+        if (str.equals("low-latency")) {
+            return JITTER_BUFFER_LOW_LATENCY;
+        }
+        else if (str.equals("smooth")) {
+            return JITTER_BUFFER_SMOOTH;
+        }
+        else {
+            return JITTER_BUFFER_BALANCED;
         }
     }
 
@@ -405,6 +481,9 @@ public class PreferenceConfiguration {
         }
         else if (str.equals("smoothness")) {
             return FRAME_PACING_MAX_SMOOTHNESS;
+        }
+        else if (str.equals("host-timed")) {
+            return FRAME_PACING_HOST_TIMED;
         }
         else {
             // Should never get here
@@ -598,7 +677,10 @@ public class PreferenceConfiguration {
         }
 
         config.videoFormat = getVideoFormatValue(context);
+        config.videoRenderer = getVideoRendererValue(context);
+        config.spatialDithering = getSpatialDitheringValue(context);
         config.framePacing = getFramePacingValue(context);
+        config.jitterBuffer = getJitterBufferValue(context);
 
         config.analogStickForScrolling = getAnalogStickForScrollingValue(context);
 

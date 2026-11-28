@@ -33,8 +33,10 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
 import android.os.SystemClock;
+import android.util.LongSparseArray;
 import android.util.Range;
 import android.view.Choreographer;
+import android.view.Surface;
 import android.view.SurfaceHolder;
 
 public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements Choreographer.FrameCallback {
@@ -125,6 +127,23 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private int numVpsIn;
     private int numFramesIn;
     private int numFramesOut;
+
+    // Decode latency tracking: map PTS(us) -> enqueue time (ns)
+    private final LongSparseArray<Long> enqueueNsByPtsUs = new LongSparseArray<>();
+
+    // Vulkan renderer, when selected and it started on this device
+    private boolean wantVulkan;
+    private volatile VulkanRendererBridge vulkanRenderer;
+
+    // A PyroWave stream: no MediaCodec, the Vulkan renderer decodes it
+    private boolean pyrowave;
+    // The PyroWave host advertised its bitstream revision, which the nonary host does: it sends
+    // record framing and sites chroma at the center
+    private boolean pyrowaveRecordFraming;
+    private long pyrowaveDecodeNs;
+
+    // Direct renderer in the host frame timing pacing mode
+    private HostFrameTimeline hostFrameTimeline;
 
     private MediaCodecInfo findAvcDecoder() {
         MediaCodecInfo decoder = MediaCodecHelper.findProbableSafeDecoder("video/avc", MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
@@ -287,6 +306,20 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.glRenderer = glRenderer;
         this.perfListener = perfListener;
 
+        // The Vulkan renderer is experimental, so Automatic keeps the direct renderer for now.
+        // It needs Android 10 for the NDK image reader and Choreographer APIs it uses.
+        wantVulkan = prefs.videoRenderer == PreferenceConfiguration.VideoRendererOption.VULKAN &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                VulkanRendererBridge.isSupported();
+        if (prefs.videoRenderer == PreferenceConfiguration.VideoRendererOption.VULKAN && !wantVulkan) {
+            LimeLog.warning("Vulkan renderer unsupported on this device; using the direct renderer");
+        }
+
+        // Only used if the direct renderer ends up in use
+        if (prefs.framePacing == PreferenceConfiguration.FRAME_PACING_HOST_TIMED) {
+            hostFrameTimeline = new HostFrameTimeline(getDisplayRefreshRate(), prefs.jitterBuffer);
+        }
+
         this.activeWindowVideoStats = new VideoStats();
         this.lastWindowVideoStats = new VideoStats();
         this.globalVideoStats = new VideoStats();
@@ -353,6 +386,17 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             }
         }
 
+        // Direct submit hands frames over on the receive thread, which for MediaCodec is just
+        // queuing a buffer. PyroWave decodes, and may even present, as frames are handed over,
+        // and that would keep the receive thread from draining the socket: packets overflow and
+        // whole frames are lost. getCapabilities() comes before the codec is known, so this
+        // goes by whether PyroWave was asked for.
+        if (directSubmit && prefs.videoFormat == PreferenceConfiguration.FormatOption.FORCE_PYROWAVE &&
+                isPyrowaveSupported()) {
+            directSubmit = false;
+            LimeLog.info("Not using direct submit, since the stream may be PyroWave");
+        }
+
         // Use the larger of the two slices per frame preferences
         optimalSlicesPerFrame = (byte)Math.max(avcOptimalSlicesPerFrame, hevcOptimalSlicesPerFrame);
         LimeLog.info("Requesting "+optimalSlicesPerFrame+" slices per frame");
@@ -388,6 +432,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     public boolean isAv1Supported() {
         return av1Decoder != null;
+    }
+
+    // PyroWave decodes in the Vulkan renderer, whichever renderer is selected for other codecs
+    public boolean isPyrowaveSupported() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && VulkanRendererBridge.isPyrowaveSupported();
     }
 
     public boolean isAv1Main10Supported() {
@@ -484,6 +533,46 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         return videoFormat;
     }
 
+    private float getDisplayRefreshRate() {
+        return activity.getWindowManager().getDefaultDisplay().getRefreshRate();
+    }
+
+    // App-specific external storage, which adb can pull from without root:
+    // /sdcard/Android/data/<package>/files/pacer-traces
+    private String getPacerTraceDirectory() {
+        java.io.File directory = activity.getExternalFilesDir("pacer-traces");
+        return directory != null ? directory.getAbsolutePath() : null;
+    }
+
+    private VulkanRendererBridge createVulkanRenderer(Surface outputSurface) {
+        int ditherMode;
+        switch (prefs.spatialDithering) {
+            case LOW:
+                ditherMode = 1;
+                break;
+            case HIGH:
+                ditherMode = 2;
+                break;
+            default:
+                ditherMode = 0;
+                break;
+        }
+
+        VulkanRendererBridge renderer = VulkanRendererBridge.create(outputSurface,
+                initialWidth, initialHeight, refreshRate, prefs.framePacing, prefs.jitterBuffer, ditherMode,
+                getPreferredColorSpace(),
+                getPreferredColorRange() == MoonBridge.COLOR_RANGE_FULL,
+                (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0,
+                pyrowave, pyrowaveRecordFraming, getDisplayRefreshRate(), getPacerTraceDirectory());
+        if (renderer != null) {
+            LimeLog.info("Using Vulkan renderer");
+            if (currentHdrMetadata != null) {
+                renderer.setHdrMode(true, currentHdrMetadata);
+            }
+        }
+        return renderer;
+    }
+
     private void configureAndStartDecoder(MediaFormat format) {
         // Set HDR metadata if present
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -516,7 +605,20 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         LimeLog.info("Configuring with format: "+format);
 
-        videoDecoder.configure(format, renderTarget.getSurface(), null, 0);
+        Surface outputSurface = renderTarget.getSurface();
+
+        // The Vulkan renderer lives as long as this object, so a decoder restart (for codec
+        // recovery or an HDR change) renders into the same surface
+        if (wantVulkan && vulkanRenderer == null) {
+            vulkanRenderer = createVulkanRenderer(outputSurface);
+            if (vulkanRenderer == null) {
+                LimeLog.warning("Vulkan renderer failed to start; using the direct renderer");
+                wantVulkan = false;
+            }
+        }
+
+        Surface decoderSurface = vulkanRenderer != null ? vulkanRenderer.getDecoderSurface() : outputSurface;
+        videoDecoder.configure(format, decoderSurface, null, 0);
 
         configuredFormat = format;
 
@@ -681,7 +783,31 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.videoFormat = format;
         this.refreshRate = redrawRate;
 
+        if ((format & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0) {
+            return setupPyrowave();
+        }
+
         return initializeDecoder(false);
+    }
+
+    private int setupPyrowave() {
+        pyrowave = true;
+
+        String bitstreamId = MoonBridge.getHostPyroWaveBitstreamId();
+        pyrowaveRecordFraming = bitstreamId != null && !bitstreamId.isEmpty();
+        if (pyrowaveRecordFraming) {
+            LimeLog.info("PyroWave host bitstream revision: " + bitstreamId);
+        }
+
+        Surface outputSurface = renderTarget.getSurface();
+        vulkanRenderer = createVulkanRenderer(outputSurface);
+        if (vulkanRenderer == null) {
+            LimeLog.severe("PyroWave decoding failed to start");
+            return -4;
+        }
+        LimeLog.info("Decoding PyroWave in the Vulkan renderer");
+
+        return 0;
     }
 
     // All threads that interact with the MediaCodec instance must call this function regularly!
@@ -992,8 +1118,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     }
 
     private void startChoreographerThread() {
-        if (prefs.framePacing != PreferenceConfiguration.FRAME_PACING_BALANCED) {
-            // Not using Choreographer in this pacing mode
+        if (prefs.framePacing != PreferenceConfiguration.FRAME_PACING_BALANCED || vulkanRenderer != null) {
+            // Not using Choreographer in this pacing mode, or the Vulkan renderer paces frames
             return;
         }
 
@@ -1027,8 +1153,21 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
                             numFramesOut++;
 
+                            if (vulkanRenderer != null) {
+                                // The Vulkan renderer paces frames itself, so hand each one over
+                                // as soon as it's decoded
+                                videoDecoder.releaseOutputBuffer(lastIndex, true);
+                            }
+                            else if (hostFrameTimeline != null) {
+                                // Show each frame at its host timestamp plus a constant delay.
+                                // SurfaceFlinger holds a frame until then and skips any that a
+                                // newer frame has replaced by the time it's due.
+                                long renderTimeNs = hostFrameTimeline.onFrameDecoded(presentationTimeUs * 1000, System.nanoTime());
+                                videoDecoder.releaseOutputBuffer(lastIndex, renderTimeNs);
+                                activeWindowVideoStats.totalFramesRendered++;
+                            }
                             // Render the latest frame now if frame pacing isn't in balanced mode
-                            if (prefs.framePacing != PreferenceConfiguration.FRAME_PACING_BALANCED) {
+                            else if (prefs.framePacing != PreferenceConfiguration.FRAME_PACING_BALANCED) {
                                 // Get the last output buffer in the queue
                                 while ((outIndex = videoDecoder.dequeueOutputBuffer(info, 0)) >= 0) {
                                     videoDecoder.releaseOutputBuffer(lastIndex, false);
@@ -1076,14 +1215,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 outputBufferQueue.add(lastIndex);
                             }
 
-                            // Add delta time to the totals (excluding probable outliers)
-                            long delta = SystemClock.uptimeMillis() - (presentationTimeUs / 1000);
-                            if (delta >= 0 && delta < 1000) {
-                                activeWindowVideoStats.decoderTimeMs += delta;
-                                if (!USE_FRAME_RENDER_TIME) {
-                                    activeWindowVideoStats.totalTimeMs += delta;
-                                }
-                            }
+                            // Update decode latency stats using real enqueue->dequeue time
+                            updateDecodeLatencyStats(presentationTimeUs);
                         } else {
                             switch (outIndex) {
                                 case MediaCodec.INFO_TRY_AGAIN_LATER:
@@ -1178,6 +1311,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     @Override
     public void start() {
+        // PyroWave frames are decoded as they're submitted, and the renderer paces them
+        if (pyrowave) {
+            return;
+        }
+
         startRendererThread();
         startChoreographerThread();
     }
@@ -1196,6 +1334,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         synchronized (codecRecoveryMonitor) {
             codecRecoveryType.set(CR_RECOVERY_TYPE_NONE);
             codecRecoveryMonitor.notifyAll();
+        }
+
+        // The output surface may be about to go away, so stop presenting to it now
+        if (vulkanRenderer != null) {
+            vulkanRenderer.stop();
         }
 
         // Post a quit message to the Choreographer looper (if we have one)
@@ -1234,7 +1377,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         // Wait for the renderer thread to shut down
         try {
-            rendererThread.join();
+            if (rendererThread != null) {
+                rendererThread.join();
+            }
         } catch (InterruptedException e) {
             e.printStackTrace();
 
@@ -1247,11 +1392,29 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     @Override
     public void cleanup() {
-        videoDecoder.release();
+        if (videoDecoder != null) {
+            videoDecoder.release();
+        }
+
+        // Only once the decoder has let go of the renderer's surface
+        if (vulkanRenderer != null) {
+            vulkanRenderer.destroy();
+            vulkanRenderer = null;
+        }
     }
 
     @Override
     public void setHdrMode(boolean enabled, byte[] hdrMetadata) {
+        // The Vulkan renderer switches its output between SDR and HDR10 itself
+        if (vulkanRenderer != null) {
+            vulkanRenderer.setHdrMode(enabled, hdrMetadata);
+        }
+
+        // There's no MediaCodec to restart for PyroWave
+        if (pyrowave) {
+            return;
+        }
+
         // HDR metadata is only supported in Android 7.0 and later, so don't bother
         // restarting the codec on anything earlier than that.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -1287,6 +1450,13 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             videoDecoder.queueInputBuffer(nextInputBufferIndex,
                     0, nextInputBuffer.position(),
                     timestampUs, codecFlags);
+
+            // Track enqueue time for this PTS (codec config buffers produce no output)
+            if ((codecFlags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                synchronized (enqueueNsByPtsUs) {
+                    enqueueNsByPtsUs.put(timestampUs, System.nanoTime());
+                }
+            }
 
             // We need a new buffer now
             nextInputBufferIndex = -1;
@@ -1345,7 +1515,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     @Override
     public int submitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                 int frameNumber, int frameType, char frameHostProcessingLatency,
-                                long receiveTimeUs, long enqueueTimeUs) {
+                                long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs,
+                                int[] missingRanges) {
         if (stopping) {
             // Don't bother if we're stopping
             return MoonBridge.DR_OK;
@@ -1372,6 +1543,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         // Flip stats windows roughly every second
         if (SystemClock.uptimeMillis() >= activeWindowVideoStats.measurementStartTimestamp + 1000) {
+            if (vulkanRenderer != null) {
+                activeWindowVideoStats.totalFramesRendered += vulkanRenderer.takePresentedFrames();
+            }
+
             if (prefs.enablePerfOverlay) {
                 VideoStats lastTwo = new VideoStats();
                 lastTwo.add(lastWindowVideoStats);
@@ -1385,15 +1560,28 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     decoder = hevcDecoder.getName();
                 } else if ((videoFormat & MoonBridge.VIDEO_FORMAT_MASK_AV1) != 0) {
                     decoder = av1Decoder.getName();
+                } else if (pyrowave) {
+                    decoder = "PyroWave";
                 } else {
                     decoder = "(unknown)";
                 }
 
                 float decodeTimeMs = (float)lastTwo.decoderTimeMs / lastTwo.totalFramesReceived;
                 long rttInfo = MoonBridge.getEstimatedRttInfo();
+
+                // The renderer's fixed details go with the decoder's line, and its
+                // pacing numbers on the last
+                VulkanRendererBridge vulkan = vulkanRenderer;
+                String rendererText = vulkan != null ? vulkan.getRendererText() : null;
+                String pacingText = vulkan != null ? vulkan.getPacingText() : null;
+
                 StringBuilder sb = new StringBuilder();
                 sb.append(context.getString(R.string.perf_overlay_streamdetails, initialWidth + "x" + initialHeight, fps.totalFps)).append('\n');
-                sb.append(context.getString(R.string.perf_overlay_decoder, decoder)).append('\n');
+                sb.append(context.getString(R.string.perf_overlay_decoder, decoder));
+                if (rendererText != null && !rendererText.isEmpty()) {
+                    sb.append(" \u00b7 ").append(rendererText);
+                }
+                sb.append('\n');
                 sb.append(context.getString(R.string.perf_overlay_incomingfps, fps.receivedFps)).append('\n');
                 sb.append(context.getString(R.string.perf_overlay_renderingfps, fps.renderedFps)).append('\n');
                 sb.append(context.getString(R.string.perf_overlay_netdrops,
@@ -1407,6 +1595,22 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                             (float)lastTwo.totalHostProcessingLatency / 10 / lastTwo.framesWithHostProcessingLatency)).append('\n');
                 }
                 sb.append(context.getString(R.string.perf_overlay_dectime, decodeTimeMs));
+                if (pacingText != null) {
+                    // The buffer on the pacing line, and the lock state and skipped frames below
+                    // it, like the stream details below the decoder
+                    int split = pacingText.indexOf('\n');
+                    String headline = split >= 0 ? pacingText.substring(0, split) : pacingText;
+                    String details = split >= 0 ? pacingText.substring(split + 1) : "";
+                    if (!headline.isEmpty()) {
+                        sb.append('\n').append(context.getString(R.string.perf_overlay_pacing, headline));
+                        if (!details.isEmpty()) {
+                            sb.append('\n').append(context.getString(R.string.perf_overlay_pacing_details, details));
+                        }
+                    }
+                    else if (!details.isEmpty()) {
+                        sb.append('\n').append(context.getString(R.string.perf_overlay_pacing, details));
+                    }
+                }
                 perfListener.onPerfUpdate(sb.toString());
             }
 
@@ -1414,6 +1618,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             lastWindowVideoStats.copy(activeWindowVideoStats);
             activeWindowVideoStats.clear();
             activeWindowVideoStats.measurementStartTimestamp = SystemClock.uptimeMillis();
+        }
+
+        if (pyrowave) {
+            return submitPyrowaveFrame(decodeUnitData, decodeUnitLength, frameHostProcessingLatency,
+                    receiveTimeUs, enqueueTimeUs, presentationTimeUs, missingRanges);
         }
 
         boolean csdSubmittedForThisFrame = false;
@@ -1626,26 +1835,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             }
         }
 
-        if (frameHostProcessingLatency != 0) {
-            if (activeWindowVideoStats.minHostProcessingLatency != 0) {
-                activeWindowVideoStats.minHostProcessingLatency = (char) Math.min(activeWindowVideoStats.minHostProcessingLatency, frameHostProcessingLatency);
-            } else {
-                activeWindowVideoStats.minHostProcessingLatency = frameHostProcessingLatency;
-            }
-            activeWindowVideoStats.framesWithHostProcessingLatency += 1;
-        }
-        activeWindowVideoStats.maxHostProcessingLatency = (char) Math.max(activeWindowVideoStats.maxHostProcessingLatency, frameHostProcessingLatency);
-        activeWindowVideoStats.totalHostProcessingLatency += frameHostProcessingLatency;
-
-        activeWindowVideoStats.totalFramesReceived++;
-        activeWindowVideoStats.totalFrames++;
-
-        if (!FRAME_RENDER_TIME_ONLY) {
-            // Count time from first packet received to enqueue time as receive time
-            // We will count DU queue time as part of decoding, because it is directly
-            // caused by a slow decoder.
-            activeWindowVideoStats.totalTimeMs += (enqueueTimeUs - receiveTimeUs) / 1000;
-        }
+        recordFrameReceived(frameHostProcessingLatency, receiveTimeUs, enqueueTimeUs);
 
         if (!fetchNextInputBuffer()) {
             return MoonBridge.DR_NEED_IDR;
@@ -1670,12 +1860,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             }
         }
 
-        // The frame timestamps use an undefined epoch, so normalize them to uptime microseconds.
-        if (baseTimestampUs == 0) {
-            baseTimestampUs = (SystemClock.uptimeMillis() * 1000) - enqueueTimeUs;
-        }
-
-        long timestampUs = baseTimestampUs + enqueueTimeUs;
+        long timestampUs = presentationTimeUs;
         if (timestampUs <= lastTimestampUs) {
             // We can't submit multiple buffers with the same timestamp
             // so bump it up by one before queuing
@@ -1698,10 +1883,67 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // Copy data from our buffer list into the input buffer
         nextInputBuffer.put(decodeUnitData, 0, decodeUnitLength);
 
+        VulkanRendererBridge vulkan = vulkanRenderer;
+        if (vulkan != null) {
+            vulkan.noteFrameReceived(timestampUs, receiveTimeUs, enqueueTimeUs);
+        }
+
         if (!queueNextInputBuffer(timestampUs, codecFlags)) {
             return MoonBridge.DR_NEED_IDR;
         }
 
+        return MoonBridge.DR_OK;
+    }
+
+    private void recordFrameReceived(char frameHostProcessingLatency, long receiveTimeUs, long enqueueTimeUs) {
+        if (frameHostProcessingLatency != 0) {
+            if (activeWindowVideoStats.minHostProcessingLatency != 0) {
+                activeWindowVideoStats.minHostProcessingLatency = (char) Math.min(activeWindowVideoStats.minHostProcessingLatency, frameHostProcessingLatency);
+            } else {
+                activeWindowVideoStats.minHostProcessingLatency = frameHostProcessingLatency;
+            }
+            activeWindowVideoStats.framesWithHostProcessingLatency += 1;
+        }
+        activeWindowVideoStats.maxHostProcessingLatency = (char) Math.max(activeWindowVideoStats.maxHostProcessingLatency, frameHostProcessingLatency);
+        activeWindowVideoStats.totalHostProcessingLatency += frameHostProcessingLatency;
+
+        activeWindowVideoStats.totalFramesReceived++;
+        activeWindowVideoStats.totalFrames++;
+
+        if (!FRAME_RENDER_TIME_ONLY) {
+            // Count time from first packet received to enqueue time as receive time
+            // We will count DU queue time as part of decoding, because it is directly
+            // caused by a slow decoder.
+            activeWindowVideoStats.totalTimeMs += (enqueueTimeUs - receiveTimeUs) / 1000;
+        }
+    }
+
+    private int submitPyrowaveFrame(byte[] decodeUnitData, int decodeUnitLength, char frameHostProcessingLatency,
+                                    long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs,
+                                    int[] missingRanges) {
+        recordFrameReceived(frameHostProcessingLatency, receiveTimeUs, enqueueTimeUs);
+        numFramesIn++;
+
+        VulkanRendererBridge vulkan = vulkanRenderer;
+        if (vulkan == null) {
+            return MoonBridge.DR_OK;
+        }
+        vulkan.noteFrameReceived(presentationTimeUs, receiveTimeUs, enqueueTimeUs);
+
+        // Decoding is queued on the GPU, so this is the CPU's share of it: parsing the frame
+        // and recording the decode. Kept in nanoseconds, since frames take well under 1 ms.
+        long startNs = System.nanoTime();
+        vulkan.submitPyrowaveFrame(decodeUnitData, decodeUnitLength, presentationTimeUs, missingRanges);
+        pyrowaveDecodeNs += System.nanoTime() - startNs;
+        long decodeMs = pyrowaveDecodeNs / 1_000_000L;
+        pyrowaveDecodeNs -= decodeMs * 1_000_000L;
+        activeWindowVideoStats.decoderTimeMs += decodeMs;
+        if (!USE_FRAME_RENDER_TIME) {
+            activeWindowVideoStats.totalTimeMs += decodeMs;
+        }
+
+        // Every frame decodes on its own, so a frame that couldn't be decoded needs no IDR
+        // frame to recover from
         return MoonBridge.DR_OK;
     }
 
@@ -1754,6 +1996,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             capabilities |= MoonBridge.CAPABILITY_DIRECT_SUBMIT;
         }
 
+        // PyroWave frames that lost packets need no capability bit: moonlight-common-c always
+        // delivers them, with BUFFER_TYPE_LOST entries where packets are missing
+
         return capabilities;
     }
 
@@ -1769,6 +2014,29 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             return 0;
         }
         return (int)(globalVideoStats.decoderTimeMs / globalVideoStats.totalFramesReceived);
+    }
+
+    // Update stats using real decode time: enqueue->dequeue, instead of uptime - PTS
+    private void updateDecodeLatencyStats(long presentationTimeUs) {
+        // Submitted on another thread, so the map is locked. PTS only increase, so entries at or
+        // before this one belong to frames the decoder already output (or dropped), and are
+        // pruned along with it so the map can't grow without bound.
+        Long enqNs;
+        synchronized (enqueueNsByPtsUs) {
+            enqNs = enqueueNsByPtsUs.get(presentationTimeUs);
+            while (enqueueNsByPtsUs.size() > 0 && enqueueNsByPtsUs.keyAt(0) <= presentationTimeUs) {
+                enqueueNsByPtsUs.removeAt(0);
+            }
+        }
+        if (enqNs != null) {
+            long decMs = (System.nanoTime() - enqNs) / 1_000_000L;
+            if (decMs >= 0 && decMs < 1000) {
+                activeWindowVideoStats.decoderTimeMs += decMs;
+                if (!USE_FRAME_RENDER_TIME) {
+                    activeWindowVideoStats.totalTimeMs += decMs;
+                }
+            }
+        }
     }
 
     static class DecoderHungException extends RuntimeException {
@@ -1903,6 +2171,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             str += "Average end-to-end client latency: "+renderer.getAverageEndToEndLatency()+"ms"+DELIMITER;
             str += "Average hardware decoder latency: "+renderer.getAverageDecoderLatency()+"ms"+DELIMITER;
             str += "Frame pacing mode: "+renderer.prefs.framePacing+DELIMITER;
+            str += "Video renderer: "+(renderer.vulkanRenderer != null ? "Vulkan" : "Direct")+DELIMITER;
 
             if (originalException instanceof CodecException) {
                 CodecException ce = (CodecException) originalException;
