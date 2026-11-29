@@ -155,6 +155,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean isHidingOverlays;
     private TextView notificationOverlayView;
     private int requestedNotificationOverlayVisibility = View.GONE;
+    // The notification overlay's two sources: the stock connection status, and the PyroWave
+    // packet-loss warning (null when hidden). The stock warning wins while both apply. UI thread.
+    private boolean poorConnectionWarning;
+    private String pyroWaveLossWarning;
     private TextView performanceOverlayView;
 
     // Vibeshine runtime bitrate + hardware metrics (feature-detected)
@@ -2731,24 +2735,53 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 }
 
                 if (connectionStatus == MoonBridge.CONN_STATUS_POOR) {
-                    if (prefConfig.bitrate > 5000) {
-                        notificationOverlayView.setText(getResources().getString(R.string.slow_connection_msg));
-                    }
-                    else {
-                        notificationOverlayView.setText(getResources().getString(R.string.poor_connection_msg));
-                    }
-
-                    requestedNotificationOverlayVisibility = View.VISIBLE;
+                    poorConnectionWarning = true;
                 }
                 else if (connectionStatus == MoonBridge.CONN_STATUS_OKAY) {
-                    requestedNotificationOverlayVisibility = View.GONE;
+                    poorConnectionWarning = false;
                 }
-
-                if (!isHidingOverlays) {
-                    notificationOverlayView.setVisibility(requestedNotificationOverlayVisibility);
-                }
+                updateNotificationOverlay();
             }
         });
+    }
+
+    @Override
+    public void pyroWavePacketLossWarning(final boolean visible, final String message) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                // Same gate as the stock connection warnings
+                if (prefConfig.disableWarnings) {
+                    return;
+                }
+                pyroWaveLossWarning = visible ? message : null;
+                updateNotificationOverlay();
+            }
+        });
+    }
+
+    // UI thread
+    private void updateNotificationOverlay() {
+        if (poorConnectionWarning) {
+            if (prefConfig.bitrate > 5000) {
+                notificationOverlayView.setText(getResources().getString(R.string.slow_connection_msg));
+            }
+            else {
+                notificationOverlayView.setText(getResources().getString(R.string.poor_connection_msg));
+            }
+            requestedNotificationOverlayVisibility = View.VISIBLE;
+        }
+        else if (pyroWaveLossWarning != null) {
+            notificationOverlayView.setText(pyroWaveLossWarning);
+            requestedNotificationOverlayVisibility = View.VISIBLE;
+        }
+        else {
+            requestedNotificationOverlayVisibility = View.GONE;
+        }
+
+        if (!isHidingOverlays) {
+            notificationOverlayView.setVisibility(requestedNotificationOverlayVisibility);
+        }
     }
 
     @Override
