@@ -436,6 +436,9 @@
     <string name="reconnect_title">Reconnecting</string>
     <string name="reconnect_attempt">Connection lost. Reconnecting (attempt %1$d of %2$d)…</string>
     <string name="reconnect_countdown">Connection lost. Retrying in %1$d s (attempt %2$d of %3$d)…</string>
+    <string name="reconnect_settings_attempt">Applying new stream settings. Reconnecting (attempt %1$d of %2$d)…</string>
+    <string name="reconnect_settings_countdown">Applying new stream settings. Retrying in %1$d s (attempt %2$d of %3$d)…</string>
+    <string name="stream_settings_reconnect_failed">Moonlight couldn\'t reconnect to your host PC with the new stream settings (%1$dx%2$d, %3$d FPS).</string>
     <string name="reconnect_cancel_hint">Press Back or controller B to cancel</string>
     <string name="summary_checkbox_client_vrr">Ask the host to capture its virtual display with variable-refresh timing for lower latency (Vibeshine). Best with a display that supports adaptive refresh. Ignored by other hosts.</string>
     <!-- Vibeshine remote-session host controls -->
@@ -479,12 +482,20 @@
     <string name="game_menu_bitrate_up">Increase Bitrate</string>
     <string name="game_menu_bitrate_down">Decrease Bitrate</string>
     <string name="game_menu_set_bitrate">Set Bitrate…</string>
+    <string name="game_menu_resolution">Resolution…</string>
+    <string name="game_menu_frame_rate">Frame Rate…</string>
     <string name="game_menu_toggle_keyboard">Toggle keyboard</string>
     <string name="game_menu_cancel">Cancel</string>
     <string name="bitrate_mbps">%1$.1f Mbps</string>
     <string name="bitrate_preset_title">Set Bitrate (current: %1$s)</string>
     <string name="bitrate_preset_mbps">%1$d Mbps</string>
     <string name="bitrate_preset_mbps_current">%1$d Mbps (current)</string>
+    <string name="resolution_preset_title">Resolution (current: %1$dx%2$d)</string>
+    <string name="resolution_preset_native">Native: %1$s</string>
+    <string name="frame_rate_preset_title">Frame Rate (current: %1$d FPS)</string>
+    <string name="frame_rate_preset_fps">%1$d FPS</string>
+    <string name="frame_rate_preset_fps_current">%1$d FPS (current)</string>
+    <string name="stream_preset_current">%1$s (current)</string>
     <string name="bitrate_changed">Bitrate: %1$s</string>
     <string name="bitrate_change_clamped">Bitrate: %1$s (host limit)</string>
     <string name="bitrate_change_failed">Bitrate change failed: %1$s</string>

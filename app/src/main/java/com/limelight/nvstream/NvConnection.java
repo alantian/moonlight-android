@@ -111,6 +111,16 @@ public class NvConnection {
     }
 
     /**
+     * In-stream resolution / frame rate change: the next start() (after prepareReconnect())
+     * requests the new values. Call with the previous connection fully stopped.
+     */
+    public void setStreamSettings(int width, int height, int launchRefreshRate, int refreshRate,
+                                  int clientRefreshRateX100) {
+        context.streamConfig.setStreamSettings(width, height, launchRefreshRate, refreshRate,
+                clientRefreshRateX100);
+    }
+
+    /**
      * Cancels a reconnect attempt started with start(). Returns false if the connection was
      * already established, in which case the caller stops it with stop() as usual. Otherwise
      * the attempt cleans up after itself and reports nothing more that matters.
