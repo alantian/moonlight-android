@@ -122,6 +122,7 @@
         <!-- moonlight://stream?host=&app= links: paired hosts only, always confirmed by the user -->
         <activity
             android:name=".DeepLinkActivity"
+            android:theme="@style/DeepLinkTheme"
             android:noHistory="true"
             android:exported="true"
             android:excludeFromRecents="true"

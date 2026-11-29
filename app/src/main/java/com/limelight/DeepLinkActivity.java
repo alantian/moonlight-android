@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.widget.Button;
 
 import com.limelight.computers.ComputerDatabaseManager;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -12,12 +13,14 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.utils.CacheHelper;
 import com.limelight.utils.DeepLinkParser;
-import com.limelight.utils.Dialog;
 import com.limelight.utils.UiHelper;
 
 import java.io.StringReader;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Handles moonlight://stream?host=&lt;name|uuid|address&gt;&amp;app=&lt;app name&gt; links
@@ -35,7 +38,12 @@ import java.util.Locale;
  * that it reports PAIRED and asks before quitting another running app.
  */
 public class DeepLinkActivity extends Activity {
-    private AlertDialog confirmDialog;
+    // Delay before the Yes button can be used, so a tap meant for the previous
+    // screen (or a tapjacking overlay timed to the dialog) can't confirm the stream
+    private static final int CONFIRM_ENABLE_DELAY_MS = 500;
+
+    // The one dialog this activity shows (confirmation or error)
+    private AlertDialog dialog;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -65,11 +73,16 @@ public class DeepLinkActivity extends Activity {
         }
 
         // Resolve the host locally, without any network activity
-        ComputerDetails computer = findPairedComputer(request.host);
-        if (computer == null) {
+        List<ComputerDetails> candidates = findPairedComputers(request.host);
+        if (candidates.isEmpty()) {
             showError(getString(R.string.deeplink_not_paired, request.host));
             return;
         }
+        if (candidates.size() > 1) {
+            showError(getString(R.string.deeplink_host_ambiguous, request.host));
+            return;
+        }
+        ComputerDetails computer = candidates.get(0);
 
         NvApp app = findCachedApp(computer.uuid, request.app);
         if (app == null) {
@@ -80,29 +93,45 @@ public class DeepLinkActivity extends Activity {
         confirmStream(computer, app);
     }
 
-    // Known computer matching the name, UUID or one of its addresses (case-insensitive,
-    // like Qt's ComputerSeeker) that has a pinned server certificate from pairing.
-    private ComputerDetails findPairedComputer(String host) {
+    // Paired computers (pinned server certificate from pairing) matching the link's host,
+    // case-insensitively as Qt's ComputerSeeker, without any network activity. Unpaired
+    // computers are never candidates. A UUID match wins over a name match, which wins over
+    // an address match; more than one result (distinct UUIDs) means the link is ambiguous.
+    private List<ComputerDetails> findPairedComputers(String host) {
         ComputerDatabaseManager dbManager = new ComputerDatabaseManager(this);
         try {
             String value = host.toLowerCase(Locale.ROOT);
+            List<ComputerDetails> paired = new ArrayList<>();
             for (ComputerDetails details : dbManager.getAllComputers()) {
-                if (matches(details, value)) {
-                    boolean paired = details.serverCert != null && details.uuid != null && !details.uuid.isEmpty();
-                    return paired ? details : null;
+                if (details.serverCert != null && details.uuid != null && !details.uuid.isEmpty()) {
+                    paired.add(details);
                 }
             }
-            return null;
+
+            for (int tier = 0; tier < 3; tier++) {
+                Map<String, ComputerDetails> byUuid = new LinkedHashMap<>();
+                for (ComputerDetails details : paired) {
+                    boolean match;
+                    switch (tier) {
+                        case 0: match = details.uuid.toLowerCase(Locale.ROOT).equals(value); break;
+                        case 1: match = details.name != null && details.name.toLowerCase(Locale.ROOT).equals(value); break;
+                        default: match = matchesAddress(details, value); break;
+                    }
+                    if (match && !byUuid.containsKey(details.uuid.toLowerCase(Locale.ROOT))) {
+                        byUuid.put(details.uuid.toLowerCase(Locale.ROOT), details);
+                    }
+                }
+                if (!byUuid.isEmpty()) {
+                    return new ArrayList<>(byUuid.values());
+                }
+            }
+            return paired.subList(0, 0);
         } finally {
             dbManager.close();
         }
     }
 
-    private static boolean matches(ComputerDetails details, String value) {
-        if ((details.name != null && details.name.toLowerCase(Locale.ROOT).equals(value)) ||
-                (details.uuid != null && details.uuid.toLowerCase(Locale.ROOT).equals(value))) {
-            return true;
-        }
+    private static boolean matchesAddress(ComputerDetails details, String value) {
         ComputerDetails.AddressTuple[] addresses = {
                 details.localAddress, details.remoteAddress, details.manualAddress, details.ipv6Address
         };
@@ -146,19 +175,26 @@ public class DeepLinkActivity extends Activity {
     private void confirmStream(final ComputerDetails computer, final NvApp app) {
         // Plain text on purpose (never Html.fromHtml): the names come from the host
         // and the link, so markup in them must not be interpreted.
-        confirmDialog = new AlertDialog.Builder(this)
+        dialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.deeplink_confirm_title)
                 .setMessage(getString(R.string.deeplink_confirm_msg, app.getAppName(), computer.name))
-                .setPositiveButton(R.string.yes, (dialog, which) -> startStream(computer, app))
-                .setNegativeButton(R.string.no, (dialog, which) -> finish())
-                .setOnCancelListener(dialog -> finish())
+                .setPositiveButton(R.string.yes, (d, which) -> startStream(computer, app))
+                .setNegativeButton(R.string.no, (d, which) -> finish())
+                .setOnCancelListener(d -> finish())
                 .create();
-        confirmDialog.setCanceledOnTouchOutside(false);
-        confirmDialog.show();
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.show();
+
+        // Ignore touches while another window covers the dialog (tapjacking)
+        dialog.getWindow().getDecorView().setFilterTouchesWhenObscured(true);
+        final Button yes = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        yes.setFilterTouchesWhenObscured(true);
+        yes.setEnabled(false);
+        yes.postDelayed(() -> yes.setEnabled(true), CONFIRM_ENABLE_DELAY_MS);
     }
 
     private void startStream(ComputerDetails computer, NvApp app) {
-        confirmDialog = null;
+        dialog = null;
 
         // A stream may have started while the dialog was open
         if (Game.isStreamActive()) {
@@ -178,7 +214,19 @@ public class DeepLinkActivity extends Activity {
     }
 
     private void showError(String message) {
-        Dialog.displayDialog(this, getString(R.string.deeplink_error_title), message, true);
+        if (isFinishing()) {
+            return;
+        }
+        // Our own dialog rather than utils.Dialog: Dialog.closeDialogs() is global and
+        // would also dismiss other activities' dialogs (e.g. a pairing PIN dialog).
+        dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.deeplink_error_title)
+                .setMessage(message)
+                .setPositiveButton(android.R.string.ok, (d, which) -> finish())
+                .setOnCancelListener(d -> finish())
+                .create();
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.show();
     }
 
     @Override
@@ -186,11 +234,10 @@ public class DeepLinkActivity extends Activity {
         super.onStop();
 
         // Never leave a pending confirmation behind (e.g. app switched away)
-        if (confirmDialog != null) {
-            confirmDialog.dismiss();
-            confirmDialog = null;
+        if (dialog != null) {
+            dialog.dismiss();
+            dialog = null;
         }
-        Dialog.closeDialogs();
         finish();
     }
 }

@@ -22,6 +22,14 @@
         <item name="android:windowNoTitle">true</item>
     </style>
 
+    <!-- moonlight:// link activity: only its dialog is visible, so a stream in
+         split-screen/freeform stays visible (and running) behind it -->
+    <style name="DeepLinkTheme" parent="AppTheme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
     <style name="StreamBaseTheme" parent="AppBaseTheme">
         <!-- Transparent streaming background to avoid extra overdraw -->
         <item name="android:windowBackground">@android:color/transparent</item>
