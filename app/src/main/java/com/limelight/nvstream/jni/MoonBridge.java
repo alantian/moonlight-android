@@ -476,7 +476,8 @@ public class MoonBridge {
                                               int colorSpace, int colorRange,
                                               int supportedAudioCodecs,
                                               boolean controllerHapticsPcm,
-                                              int pyrowaveLinkMbps, int pyrowavePaceMbps);
+                                              int pyrowaveLinkMbps, int pyrowavePaceMbps,
+                                              int pyrowaveFallbackBitrate);
 
     public static native void stopConnection();
 
@@ -574,6 +575,10 @@ public class MoonBridge {
 
     // The PyroWave bitstream revision the host advertised, or "" (valid once the stream starts)
     public static native String getHostPyroWaveBitstreamId();
+
+    // The VIDEO_FORMAT_* value negotiated for the current connection, or 0 before the RTSP
+    // handshake (valid once the stream starts, until the next startConnection())
+    public static native int getNegotiatedVideoFormat();
 
     public static native byte guessControllerType(int vendorId, int productId);
 

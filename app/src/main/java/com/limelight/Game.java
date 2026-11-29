@@ -2689,14 +2689,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         dialogText += "\n\n" + getResources().getString(R.string.conn_error_pacing_hint);
                     }
 
-                    // PyroWave is requested alone (NvConnection), as in Qt and iOS: a host that
-                    // didn't offer it for this launch fails the handshake instead of falling back
-                    if ("RTSP handshake".equals(stage) && conn != null &&
-                            (conn.getOfferedVideoFormats() & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0 &&
-                            (conn.getOfferedVideoFormats() & ~MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) == 0) {
-                        dialogText += "\n\n" + getResources().getString(R.string.conn_error_pyrowave_only_hint);
-                    }
-
                     if (portFlags != 0) {
                         dialogText += "\n\n" + getResources().getString(R.string.check_ports_msg) + "\n" +
                                 MoonBridge.stringifyPortFlags(portFlags, "\n");
@@ -3052,7 +3044,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     // UI thread
     private void updateNotificationOverlay() {
         if (poorConnectionWarning) {
-            String text = getResources().getString(prefConfig.bitrate > 5000 ?
+            String text = getResources().getString((conn != null ? conn.getLaunchBitrateKbps() : prefConfig.bitrate) > 5000 ?
                     R.string.slow_connection_msg : R.string.poor_connection_msg);
             // Both apply: show both, like Qt and iOS (the loss warning never replaces the stock text)
             if (pyroWaveLossWarning != null) {
@@ -3116,7 +3108,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 UiHelper.notifyStreamConnected(Game.this);
 
                 // Detect Vibeshine runtime bitrate / hardware metrics in the background,
-                // stepping from the bitrate the stream launched with (PyroWave bitrate included)
+                // stepping from the bitrate the negotiated codec runs at (PyroWave or stock)
                 if (hostRuntimeControl != null) {
                     hostRuntimeControl = hostRuntimeControl.withLaunchBitrate(conn.getLaunchBitrateKbps());
                     hostRuntimeControl.start();

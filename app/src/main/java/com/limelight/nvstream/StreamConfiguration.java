@@ -44,6 +44,7 @@ public class StreamConfiguration {
     private boolean controllerHapticsPcm;
     private int pyrowavePaceMbps;
     private int pyrowaveBitrate;
+    private int pyrowaveFallbackBitrate;
 
     public static class Builder {
         private StreamConfiguration config = new StreamConfiguration();
@@ -283,11 +284,39 @@ public class StreamConfiguration {
         return pyrowaveBitrate;
     }
 
-    /** PyroWave only: switches the stream to the PyroWave bitrate. */
+    /**
+     * PyroWave only: switches the stream to the PyroWave bitrate and keeps the stock bitrate
+     * as the standard-codec fallback (see getPyrowaveFallbackBitrate()). Safe to call again on
+     * a reconnect attempt.
+     */
     void usePyrowaveBitrate() {
-        if (pyrowaveBitrate > 0) {
+        if (pyrowaveBitrate > 0 && pyrowaveFallbackBitrate == 0) {
+            pyrowaveFallbackBitrate = bitrate;
             bitrate = pyrowaveBitrate;
         }
+    }
+
+    /**
+     * PyroWave was dropped before the launch (the host stopped advertising it): go back to the
+     * stock bitrate that usePyrowaveBitrate() set aside.
+     */
+    void useStockBitrate() {
+        if (pyrowaveFallbackBitrate > 0) {
+            bitrate = pyrowaveFallbackBitrate;
+            pyrowaveFallbackBitrate = 0;
+        }
+    }
+
+    /**
+     * moonlight-common-c pyrowaveFallbackBitrate: the stock bitrate, used if PyroWave is offered
+     * together with standard formats and the host negotiates one of those; 0 otherwise.
+     */
+    public int getPyrowaveFallbackBitrate() {
+        if ((supportedVideoFormats & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) == 0 ||
+                (supportedVideoFormats & ~MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) == 0) {
+            return 0;
+        }
+        return pyrowaveFallbackBitrate;
     }
 
     public int getPyrowavePaceMbps() {

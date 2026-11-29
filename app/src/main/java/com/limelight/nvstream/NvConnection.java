@@ -300,17 +300,29 @@ public class NvConnection {
         boolean pyrowaveOffered = (context.streamConfig.getSupportedVideoFormats() & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0;
         if (pyrowaveOffered && (context.serverCodecModeSupport & MoonBridge.SCM_MASK_PYROWAVE_UNAMBIGUOUS) == 0) {
             context.streamConfig.removeSupportedVideoFormats(MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE);
+            context.streamConfig.useStockBitrate();
             pyrowaveOffered = false;
             context.connListener.displayTransientMessage("Your host PC doesn't support PyroWave (it needs Vibeshine). The stream will use another codec.");
         }
         if (pyrowaveOffered && context.streamConfig.getPyrowaveBitrate() > 0) {
-            // As iOS and Moonlight Qt: request PyroWave alone at the PyroWave bitrate. A host whose
-            // RTSP DESCRIBE lacks the PyroWave markers then fails the handshake instead of
-            // negotiating a stock codec at a PyroWave-sized bitrate. Stock hosts never get here.
-            context.streamConfig.removeSupportedVideoFormats(~MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE);
+            // As iOS and Moonlight Qt: offer PyroWave at the PyroWave bitrate plus the standard
+            // formats this launch would use without it. A host can advertise PyroWave in
+            // serverinfo yet leave it out of its RTSP DESCRIBE response; moonlight-common-c then
+            // negotiates a standard codec at the stock bitrate (pyrowaveFallbackBitrate).
+            // The launch HDR mode follows the offered formats, so an 8-bit PyroWave offer only
+            // keeps 8-bit standard formats. Stock hosts never get here.
+            final int formats = context.streamConfig.getSupportedVideoFormats();
+            if ((formats & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE & MoonBridge.VIDEO_FORMAT_MASK_10BIT) == 0) {
+                context.streamConfig.removeSupportedVideoFormats(
+                        MoonBridge.VIDEO_FORMAT_MASK_10BIT & ~MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE);
+            }
             context.streamConfig.usePyrowaveBitrate();
-            LimeLog.info("PyroWave offered alone at the PyroWave bitrate: " +
-                    context.streamConfig.getBitrate() + " Kbps");
+            final int stockFormats = context.streamConfig.getSupportedVideoFormats() & ~MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE;
+            if (stockFormats != 0) {
+                LimeLog.info(String.format(java.util.Locale.ROOT,
+                        "PyroWave requested with standard codec fallback 0x%x at %d Kbps",
+                        stockFormats, context.streamConfig.getPyrowaveFallbackBitrate()));
+            }
         }
 
         context.negotiatedHdr = (context.streamConfig.getSupportedVideoFormats() & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0;
@@ -508,13 +520,17 @@ public class NvConnection {
         }
     }
 
-    /** The video formats offered to the host (PyroWave alone once it is requested alone). */
-    public int getOfferedVideoFormats() {
-        return context.streamConfig.getSupportedVideoFormats();
-    }
-
-    /** The bitrate this stream launches with: the PyroWave bitrate once PyroWave is offered. */
+    /**
+     * The bitrate this stream runs at (valid once it started): the PyroWave bitrate when PyroWave
+     * was negotiated, the stock bitrate when PyroWave was offered but the host chose a standard
+     * codec (same rule as moonlight-common-c), otherwise the stock bitrate.
+     */
     public int getLaunchBitrateKbps() {
+        final int format = MoonBridge.getNegotiatedVideoFormat();
+        final int fallback = context.streamConfig.getPyrowaveFallbackBitrate();
+        if (format != 0 && (format & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) == 0 && fallback > 0) {
+            return fallback;
+        }
         return context.streamConfig.getBitrate();
     }
 
@@ -605,7 +621,8 @@ public class NvConnection {
                             context.streamConfig.getSupportedAudioCodecs(),
                             context.streamConfig.getControllerHapticsPcm(),
                             context.pyrowaveLinkMbps,
-                            context.streamConfig.getPyrowavePaceMbps());
+                            context.streamConfig.getPyrowavePaceMbps(),
+                            context.streamConfig.getPyrowaveFallbackBitrate());
                     if (ret != 0) {
                         // LiStartConnection() failed, so the caller is not expected
                         // to stop the connection themselves. We need to release their
