@@ -19,10 +19,12 @@ public abstract class VideoDecoderRenderer {
     // length and MoonBridge.PYROWAVE_PACKET_* flags (lost packets are zero-filled; the host may
     // flag packets that start with a record). It is null otherwise. pyrowaveCriticalPackets is
     // how many leading packets the host said hold the PyroWave frame's coarsest level, or 0.
+    // captureStartHostUs is the host's capture timestamp (Vibeshine capture timing, see
+    // MoonBridge.isCaptureTimingEnabled()) on the picture data, or 0.
     public abstract int submitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                          int frameNumber, int frameType, char frameHostProcessingLatency,
                                          long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs,
-                                         int[] pyrowavePackets, int pyrowaveCriticalPackets, int partialKind);
+                                         long captureStartHostUs, int[] pyrowavePackets, int pyrowaveCriticalPackets, int partialKind);
     
     public abstract void cleanup();
 

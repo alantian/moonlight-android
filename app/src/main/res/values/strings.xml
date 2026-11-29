@@ -118,6 +118,8 @@
     <string name="perf_overlay_dectime">Average decoding time: %1$.2f ms</string>
     <string name="perf_overlay_pacing">Frame pacing: %1$s</string>
     <string name="perf_overlay_pacing_details">└ %1$s</string>
+    <string name="perf_overlay_capture_latency">Glass to Glass Latency (estimate): %1$.1f / %2$.1f / ±%3$.1f ms (to display submit)</string>
+    <string name="perf_overlay_capture_latency_unavailable">Glass to Glass Latency (estimate): unavailable</string>
 
     <!-- AppList activity -->
     <string name="applist_connect_msg">Connecting to PC…</string>

@@ -43,6 +43,7 @@ LOCAL_SRC_FILES := moonlight-common-c/src/AudioStream.c \
                    moonlight-common-c/enet/win32.c \
                    simplejni.c \
                    callbacks.c \
+                   capture_latency.c \
                    aaudio_renderer.c \
                    minisdl.c \
 
