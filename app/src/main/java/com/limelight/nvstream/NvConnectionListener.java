@@ -8,6 +8,13 @@ public interface NvConnectionListener {
     void connectionStarted();
     void connectionTerminated(int errorCode);
     void connectionStatusUpdate(int connectionStatus);
+
+    /**
+     * Moonlight Qt's PyroWave packet-loss warning (moonlight-pyrowave
+     * core/pyrowavepacketlosswarning.h) shows or hides. Called on the decoder thread, only when
+     * it changes; {@code message} is the shared wording.
+     */
+    void pyroWavePacketLossWarning(boolean visible, String message);
     
     void displayMessage(String message);
     void displayTransientMessage(String message);

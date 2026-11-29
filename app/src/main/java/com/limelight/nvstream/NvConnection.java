@@ -50,6 +50,12 @@ public class NvConnection {
     private final boolean isMonkey;
     private final Context appContext;
 
+    // Auto-reconnect: always /resume, and a pending start can be cancelled (see Game)
+    private volatile boolean reconnect;
+    private final Object startLock = new Object();
+    private boolean startCancelled;
+    private boolean startCompleted;
+
     public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert)
     {
         this.appContext = appContext;
@@ -85,6 +91,45 @@ public class NvConnection {
     
     private static int generateRiKeyId() {
         return new SecureRandom().nextInt();
+    }
+
+    /**
+     * Prepares the next start() as an automatic reconnect of the running stream. It always
+     * resumes the running game (never launches or quits one), and gets a fresh remote input
+     * AES key/IV: the host restarts its nonce sequence for the new session, so reusing the
+     * dead session's key would mean AES-GCM nonce reuse. Call before each attempt, with the
+     * previous connection fully stopped.
+     */
+    public void prepareReconnect() {
+        context.riKey = generateRiAesKey();
+        context.riKeyId = generateRiKeyId();
+        reconnect = true;
+        synchronized (startLock) {
+            startCancelled = false;
+            startCompleted = false;
+        }
+    }
+
+    /**
+     * Cancels a reconnect attempt started with start(). Returns false if the connection was
+     * already established, in which case the caller stops it with stop() as usual. Otherwise
+     * the attempt cleans up after itself and reports nothing more that matters.
+     */
+    public boolean cancelPendingStart() {
+        synchronized (startLock) {
+            if (startCompleted) {
+                return false;
+            }
+            startCancelled = true;
+        }
+        MoonBridge.interruptConnection();
+        return true;
+    }
+
+    private boolean isStartCancelled() {
+        synchronized (startLock) {
+            return startCancelled;
+        }
     }
 
     public void stop() {
@@ -373,6 +418,19 @@ public class NvConnection {
             }
         }
 
+        // An automatic reconnect always resumes: launching (or quitting and launching) could
+        // start a new instance if the host already ended the game. Same as our Qt and iOS
+        // clients; the host refuses the resume then, and the attempt fails.
+        if (reconnect) {
+            if (!h.launchApp(context, "resume", app.getAppId(), context.negotiatedHdr)) {
+                context.connListener.displayMessage("Failed to resume existing session");
+                return false;
+            }
+            LimeLog.info("Resumed existing game session (reconnect)");
+            notifyClientWarning();
+            return true;
+        }
+
         // If there's a game running, resume it
         if (h.getCurrentGame(serverInfo) != 0) {
             try {
@@ -505,6 +563,12 @@ public class NvConnection {
                 // Moonlight-core is not thread-safe with respect to connection start and stop, so
                 // we must not invoke that functionality in parallel.
                 synchronized (MoonBridge.class) {
+                    if (isStartCancelled()) {
+                        // A cancelled reconnect attempt: nothing was started
+                        connectionAllowed.release();
+                        return;
+                    }
+
                     MoonBridge.setupBridge(videoDecoderRenderer, audioRenderer, connectionListener);
                     int ret = MoonBridge.startConnection(context.serverAddress.address,
                             context.serverAppVersion, context.serverGfeVersion, context.rtspSessionUrl,
@@ -530,6 +594,19 @@ public class NvConnection {
                         connectionAllowed.release();
                         return;
                     }
+
+                    synchronized (startLock) {
+                        if (!startCancelled) {
+                            startCompleted = true;
+                            return;
+                        }
+                    }
+
+                    // The reconnect attempt was cancelled while it connected: undo it here,
+                    // since the caller won't stop it
+                    MoonBridge.stopConnection();
+                    MoonBridge.cleanupBridge();
+                    connectionAllowed.release();
                 }
             }
         }).start();

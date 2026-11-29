@@ -356,6 +356,11 @@
             android:title="@string/title_checkbox_client_vrr"
             android:summary="@string/summary_checkbox_client_vrr"
             android:defaultValue="false" />
+        <CheckBoxPreference
+            android:key="checkbox_auto_reconnect"
+            android:title="@string/title_checkbox_auto_reconnect"
+            android:summary="@string/summary_checkbox_auto_reconnect"
+            android:defaultValue="true" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_ui_settings"
         android:key="category_ui_settings">
@@ -407,6 +412,11 @@
             android:entryValues="@array/pyrowave_late_frames_values"
             android:summary="@string/summary_pyrowave_late_frames"
             android:defaultValue="balanced" />
+        <CheckBoxPreference
+            android:key="pyroWaveHoldLastFrame"
+            android:title="@string/title_pyrowave_hold_last_frame"
+            android:summary="@string/summary_pyrowave_hold_last_frame"
+            android:defaultValue="false" />
         <ListPreference
             android:key="video_renderer"
             android:title="@string/title_video_renderer"

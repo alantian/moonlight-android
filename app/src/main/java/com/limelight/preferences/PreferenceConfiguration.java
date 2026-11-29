@@ -85,6 +85,8 @@ public class PreferenceConfiguration {
     private static final String ANALOG_SCROLLING_PREF_STRING = "analog_scrolling";
     private static final String MOUSE_NAV_BUTTONS_STRING = "checkbox_mouse_nav_buttons";
     private static final String BACK_STREAM_MENU_STRING = "checkbox_back_stream_menu";
+    // Same name and default (on) as our Qt (autoreconnect) and iOS (autoReconnect) clients
+    private static final String AUTO_RECONNECT_STRING = "checkbox_auto_reconnect";
     static final String UNLOCK_FPS_STRING = "checkbox_unlock_fps";
     private static final String VIBRATE_OSC_PREF_STRING = "checkbox_vibrate_osc";
     private static final String VIBRATE_FALLBACK_PREF_STRING = "checkbox_vibrate_fallback";
@@ -110,6 +112,10 @@ public class PreferenceConfiguration {
     private static final String SPATIAL_DITHERING_PREF_STRING = "spatial_dithering";
     private static final String JITTER_BUFFER_PREF_STRING = "jitter_buffer";
     private static final String PYROWAVE_LATE_FRAMES_PREF_STRING = "pyrowave_late_frames";
+    // Same key, label and default (off) as Moonlight Qt and iOS (moonlight-pyrowave
+    // core/pyrowaveholdlastframe.h, PyroWaveHoldLastFrame::SettingKey)
+    static final String PYROWAVE_HOLD_LAST_FRAME_PREF_STRING = "pyroWaveHoldLastFrame";
+    static final boolean DEFAULT_PYROWAVE_HOLD_LAST_FRAME = false;
 
     static final String DEFAULT_RESOLUTION = "1280x720";
     static final String DEFAULT_FPS = "60";
@@ -142,6 +148,7 @@ public class PreferenceConfiguration {
     private static final String DEFAULT_ANALOG_STICK_FOR_SCROLLING = "right";
     private static final boolean DEFAULT_MOUSE_NAV_BUTTONS = false;
     private static final boolean DEFAULT_BACK_STREAM_MENU = true;
+    private static final boolean DEFAULT_AUTO_RECONNECT = true;
     private static final boolean DEFAULT_UNLOCK_FPS = false;
     private static final boolean DEFAULT_VIBRATE_OSC = true;
     private static final boolean DEFAULT_VIBRATE_FALLBACK = false;
@@ -223,6 +230,7 @@ public class PreferenceConfiguration {
     public AnalogStickForScrolling analogStickForScrolling;
     public boolean mouseNavButtons;
     public boolean backOpensStreamMenu;
+    public boolean autoReconnect;
     public boolean unlockFps;
     public boolean vibrateOsc;
     public boolean vibrateFallbackToDevice;
@@ -235,6 +243,7 @@ public class PreferenceConfiguration {
     public int framePacing;
     public int jitterBuffer;
     public int pyrowaveLateFrames;
+    public boolean pyrowaveHoldLastFrame;
     public boolean absoluteMouseMode;
     public boolean enableAudioFx;
     public boolean dolbyPassthrough;
@@ -756,6 +765,8 @@ public class PreferenceConfiguration {
         config.framePacing = getFramePacingValue(context);
         config.jitterBuffer = getJitterBufferValue(context);
         config.pyrowaveLateFrames = getPyrowaveLateFramesValue(context);
+        config.pyrowaveHoldLastFrame = prefs.getBoolean(PYROWAVE_HOLD_LAST_FRAME_PREF_STRING,
+                DEFAULT_PYROWAVE_HOLD_LAST_FRAME);
 
         config.analogStickForScrolling = getAnalogStickForScrollingValue(context);
 
@@ -799,6 +810,7 @@ public class PreferenceConfiguration {
         config.mouseEmulation = prefs.getBoolean(MOUSE_EMULATION_STRING, DEFAULT_MOUSE_EMULATION);
         config.mouseNavButtons = prefs.getBoolean(MOUSE_NAV_BUTTONS_STRING, DEFAULT_MOUSE_NAV_BUTTONS);
         config.backOpensStreamMenu = prefs.getBoolean(BACK_STREAM_MENU_STRING, DEFAULT_BACK_STREAM_MENU);
+        config.autoReconnect = prefs.getBoolean(AUTO_RECONNECT_STRING, DEFAULT_AUTO_RECONNECT);
         config.unlockFps = prefs.getBoolean(UNLOCK_FPS_STRING, DEFAULT_UNLOCK_FPS);
         config.vibrateOsc = prefs.getBoolean(VIBRATE_OSC_PREF_STRING, DEFAULT_VIBRATE_OSC);
         config.vibrateFallbackToDevice = prefs.getBoolean(VIBRATE_FALLBACK_PREF_STRING, DEFAULT_VIBRATE_FALLBACK);

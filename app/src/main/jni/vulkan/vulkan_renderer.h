@@ -19,6 +19,7 @@
 #include "pacer_trace.h"
 #include "present_scheduler.h"
 #include "pyrowave_decoder.h"
+#include "pyrowaveholdlastframe.h"
 #include "vk_api.h"
 
 namespace vkr {
@@ -37,6 +38,7 @@ struct RendererConfig {
     bool pyrowave = false;     // The stream is PyroWave, decoded by the renderer rather than MediaCodec
     bool pyrowaveCenterChroma = false;  // From the nonary host: 4:2:0 chroma sited at the center
     int pyrowaveLateFrames = 2;  // PreferenceConfiguration.PYROWAVE_LATE_FRAMES_*
+    bool pyrowaveHoldLastFrame = false;  // "Hold Last Good PyroWave Frame" (shared PyroWaveHoldLastFrame)
     std::string traceDirectory;  // Where pacer traces go when enabled (see PacerTrace)
 };
 
@@ -378,6 +380,15 @@ private:
     // in, so there's no minimum share of packets as in MoreOrLessSoftware's.
     bool partialEnabled_ = true;
     int64_t partialMarginNs_ = 2'000'000;
+
+    // "Hold Last Good PyroWave Frame" (config.pyrowaveHoldLastFrame, shared policy in
+    // moonlight-pyrowave core/): frames that lost packets are dropped for up to 100 ms after the
+    // last complete one, which stays on screen. Only frames that lost packets (Partial::Lost);
+    // a frame cut short at its deadline is the late frames setting's choice and decodes as cut.
+    // Decode thread only.
+    PyroWaveHoldLastFrame holdLastFrame_;
+    int64_t lastHoldLogNs_ = 0;
+    uint32_t loggedHeldFrames_ = 0;
 
     // Running totals of skipped frames as the overlay last sampled them, for a count over the
     // last kRecentSkipsNs
