@@ -16,7 +16,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Virtual display and scale factor — from [Artemis](https://github.com/ClassicOldSong/moonlight-android) (sent only to hosts that support them)
 - Request VRR from host, host warnings, PlayStation controller hint — ported from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)
 - Client name; box-art cache keyed on the host's art version
-- Sleep host from the PC menu
+- Sleep Host from the PC menu
 - Runtime bitrate via an in-stream menu (Back button, can be disabled) or Ctrl+Alt+Shift+Up/Down, above 500 Mbps on hosts that allow it
 - Host CPU/GPU/encoder metrics and the host frame-limiter setting in the performance overlay (frame limiter also in PC details)
 - Remote Monitor / Remote Input tiles with clear labels and no quit prompt

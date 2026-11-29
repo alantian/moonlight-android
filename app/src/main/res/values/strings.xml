@@ -29,7 +29,7 @@
     <string name="pcview_menu_pair_pc">Pair with PC</string>
     <string name="pcview_menu_unpair_pc">Unpair</string>
     <string name="pcview_menu_send_wol">Send Wake-On-LAN request</string>
-    <string name="pcview_menu_sleep_host">Sleep host</string>
+    <string name="pcview_menu_sleep_host">Sleep Host</string>
     <string name="pcview_menu_delete_pc">Delete PC</string>
     <string name="pcview_menu_test_network">Test Network Connection</string>
     <string name="pcview_menu_details">View Details</string>
@@ -129,7 +129,7 @@
     <string name="perf_overlay_pacing">Frame pacing: %1$s</string>
     <string name="perf_overlay_pacing_details">└ %1$s</string>
     <string name="perf_overlay_capture_latency">Glass to Glass Latency (estimate): %1$.1f / %2$.1f / ±%3$.1f ms (to display submit)</string>
-    <string name="perf_overlay_capture_latency_unavailable">Glass to Glass Latency (estimate): unavailable</string>
+    <string name="perf_overlay_capture_latency_unavailable">Glass to Glass Latency (estimate): N/A</string>
 
     <!-- AppList activity -->
     <string name="applist_connect_msg">Connecting to PC…</string>
@@ -175,7 +175,7 @@
     <string name="title_seekbar_bitrate">Video bitrate</string>
     <string name="summary_seekbar_bitrate">Increase for better image quality. Decrease to improve performance on slower connections.</string>
     <string name="suffix_seekbar_bitrate_mbps">Mbps</string>
-    <string name="title_resolution_scale_factor">Resolution Scale Factor</string>
+    <string name="title_resolution_scale_factor">Host display scale</string>
     <string name="summary_resolution_scale_factor">The host-side display resolution is multiplied by this factor. The streaming resolution is not affected.\ne.g. 120% will make 2000x1000 become 2400x1200.\nSetting a higher scale factor can improve image quality in some games.\nOnly sent to hosts with virtual display support (Vibeshine or Apollo).</string>
     <string name="title_checkbox_stretch_video">Stretch video to full-screen</string>
     <string name="resolution_prefix_native">Native</string>
@@ -388,7 +388,7 @@
     <string name="videoformat_av1always">Prefer AV1 (Experimental)</string>
     <string name="videoformat_hevcalways">Prefer HEVC</string>
     <string name="videoformat_h264always">Prefer H.264</string>
-    <string name="videoformat_pyrowave">PyroWave (Experimental, 200+ Mbps LAN)</string>
+    <string name="videoformat_pyrowave">PyroWave (wired LAN, experimental)</string>
 
     <string name="videorenderer_auto">Automatic (Recommended)</string>
     <string name="videorenderer_direct">Direct Surface (Legacy)</string>
@@ -422,15 +422,15 @@
     <string name="analogscroll_none">None (both sticks move the mouse)</string>
     <string name="analogscroll_right">Right analog stick</string>
     <string name="analogscroll_left">Left analog stick</string>
-    <string name="title_checkbox_use_virtual_display">Use Virtual Display</string>
-    <string name="summary_checkbox_use_virtual_display">Use Virtual Display by default.\nVirtual Display can automatically match your client side resolution and frame rate settings, giving you a seamless streaming experience.\nRequires a host with virtual display support (Vibeshine or Apollo); ignored by other hosts.</string>
+    <string name="title_checkbox_use_virtual_display">Use a virtual display on the host</string>
+    <string name="summary_checkbox_use_virtual_display">Always ask the host for a virtual display. When off, the host decides. The app menu can override this for one launch.\nVirtual Display can automatically match your client side resolution and frame rate settings, giving you a seamless streaming experience.\nRequires a host with virtual display support (Vibeshine or Apollo); ignored by other hosts.</string>
     <string name="vdisplay_not_ready">The virtual display driver isn\'t ready on the host. Make sure the host\'s virtual display driver (e.g. SudoVDA) is installed and enabled. The stream will use the host\'s default display.</string>
     <string name="vdisplay_not_supported"><![CDATA[This host doesn\'t report virtual display support. Use a host such as <a href=\"https://github.com/Nonary/vibeshine\">Vibeshine</a> or <a href=\"https://github.com/ClassicOldSong/Apollo\">Apollo</a>. The stream will use the host\'s default display.]]></string>
     <string name="proceed">Proceed</string>
     <string name="cancel">Cancel</string>
     <string name="title_edit_client_name">Client name</string>
     <string name="summary_edit_client_name">Name this device reports to the host (shown by Vibeshine/Apollo for sessions and virtual displays). Leave empty to use the device name.</string>
-    <string name="title_checkbox_client_vrr">Request VRR capture</string>
+    <string name="title_checkbox_client_vrr">Request VRR from host</string>
     <string name="title_checkbox_auto_reconnect">Reconnect automatically if the connection drops</string>
     <string name="summary_checkbox_auto_reconnect">If the network connection to the host is lost mid-stream, retry resuming the game a few times before giving up. Quitting the stream or the host ending it never triggers a reconnect.</string>
     <string name="reconnect_title">Reconnecting</string>
