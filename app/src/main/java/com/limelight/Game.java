@@ -3180,12 +3180,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             text = getResources().getString(R.string.client_warning_virtual_display_disabled);
         }
         else if (message != null) {
-            // Unknown code: show the host's own plain-text explanation, if any
-            // Strip control and format characters (e.g. bidi overrides) and collapse whitespace
-            text = message.replaceAll("[\\p{Cntrl}\\p{Cf}]", " ").replaceAll("\\s+", " ").trim();
-            if (text.length() > 300) {
-                text = text.substring(0, 300) + "…";
-            }
+            // Unknown code: show the host's own plain-text explanation, if any. NvHTTP already
+            // sanitized it and dropped text over 512 UTF-8 bytes (rule LW-1, as Qt and iOS).
+            text = message;
         }
         else {
             return;

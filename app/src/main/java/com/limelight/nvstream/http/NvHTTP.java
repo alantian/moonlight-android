@@ -432,8 +432,9 @@ public class NvHTTP {
         // Vibeshine host extensions. Absent (or 0) on stock Sunshine and GFE.
         // PowerActionVersion and friends are only sent to paired clients over HTTPS.
         details.powerActionVersion = parseXmlInt(getXmlString(serverInfo, "PowerActionVersion", false));
-        details.sleepSupported = parseXmlBoolean(getXmlString(serverInfo, "SleepSupported", false));
-        details.sleepAllowed = parseXmlBoolean(getXmlString(serverInfo, "SleepAllowed", false));
+        // Sleep* are integers on the wire (rule SL-1): only 1 counts, as in Qt and iOS
+        details.sleepSupported = parseXmlInt(getXmlString(serverInfo, "SleepSupported", false)) == 1;
+        details.sleepAllowed = parseXmlInt(getXmlString(serverInfo, "SleepAllowed", false)) == 1;
         details.hardwareMetricsVersion = parseXmlInt(getXmlString(serverInfo, "HardwareMetricsVersion", false));
         // Frame limiter configuration (informational only)
         details.frameLimiterSupported = parseXmlBoolean(getXmlString(serverInfo, "FrameLimiterSupported", false));
@@ -443,16 +444,15 @@ public class NvHTTP {
                     parseXmlBoolean(getXmlString(serverInfo, "VirtualDisplayFrameLimiterEnabled", false));
             details.frameLimiterFpsLimitMilliHz = parseXmlUnsignedInt(getXmlString(serverInfo, "FrameLimiterFpsLimitMilliHz", false));
         }
-        // PyroWave link calibration (Moonlight Qt/iOS rules): SCM_PYROWAVE alone is SCM_MPEG2 on stock
-        // Sunshine, so require the unambiguous advertisement (as NvConnection) plus the probe versions
-        // PyroWaveLinkCalibrator needs; it checks PyroWaveUdpProbeBurstVersion itself, with an explanation.
+        // PyroWave pre-launch hint and link calibration (rules PW-1 / PW-3, as Moonlight Qt and iOS).
+        // PyroWaveLinkCalibrator checks PyroWaveUdpProbeBurstVersion itself, with an explanation.
         long codecModes;
         try {
             codecModes = getServerCodecModeSupport(serverInfo);
         } catch (NumberFormatException e) {
             codecModes = 0;
         }
-        details.pyroWaveAdvertised = (codecModes & MoonBridge.SCM_MASK_PYROWAVE_UNAMBIGUOUS) != 0;
+        details.pyroWaveAdvertised = isPyroWaveAdvertised(serverInfo, codecModes);
         details.pyroWaveCalibrationSupported = details.pyroWaveAdvertised &&
                 parseXmlInt(getXmlString(serverInfo, "PyroWaveUdpProbeVersion", false)) == 1 &&
                 parseXmlInt(getXmlString(serverInfo, "PyroWaveWireBudgetVersion", false)) == 1;
@@ -576,6 +576,34 @@ public class NvHTTP {
     }
 
     // Boost property trees emit "true"/"false"; tolerate "1"/"0" too.
+    // serverinfo keys only Vibeshine sends with PyroWave enabled (paired HTTPS)
+    private static final String[] PYROWAVE_SERVERINFO_KEYS = {
+            "PyroWaveWireBudgetVersion", "PyroWaveHostLinkMbps",
+            "PyroWaveUdpProbeVersion", "PyroWaveBandwidthProbeBytes",
+    };
+
+    /**
+     * PyroWave pre-launch hint (rule PW-1, same as Moonlight Qt and iOS). SCM_PYROWAVE alone is
+     * SCM_MPEG2 on stock Sunshine, so it only counts with a PyroWave* serverinfo key or with an
+     * SCM bit upstream hasn't assigned (SCM_MASK_PYROWAVE_UNAMBIGUOUS). moonlight-common-c gives
+     * the definitive answer after RTSP DESCRIBE.
+     */
+    public static boolean isPyroWaveAdvertised(String serverInfo, long codecModes) throws XmlPullParserException, IOException {
+        if ((codecModes & MoonBridge.SCM_PYROWAVE) == 0) {
+            return false;
+        }
+        if ((codecModes & MoonBridge.SCM_MASK_PYROWAVE_UNAMBIGUOUS) != 0) {
+            return true;
+        }
+        for (String key : PYROWAVE_SERVERINFO_KEYS) {
+            String value = getXmlString(serverInfo, key, false);
+            if (value != null && !value.isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static int parseXmlInt(String value) {
         if (value == null) {
             return 0;
@@ -897,6 +925,8 @@ public class NvHTTP {
     // virtualDisplay and scaleFactor are Apollo/Vibeshine extensions. Only send them when the host
     // advertised VirtualDisplayCapable, and only send virtualDisplay when the user made an explicit
     // choice (an explicit virtualDisplay=0 makes Vibeshine override its own per-client policy).
+    // As Moonlight Qt and iOS (rule VD-1), virtualDisplay=1 is only sent while the host's driver is
+    // ready; forcing it would fail, so the host policy (its default display) applies instead.
     private static String getVirtualDisplayQueryParameters(ConnectionContext context) {
         if (!context.hostVirtualDisplayCapable) {
             return "";
@@ -904,7 +934,8 @@ public class NvHTTP {
 
         StringBuilder sb = new StringBuilder();
         int mode = context.streamConfig.getVirtualDisplayMode();
-        if (mode == StreamConfiguration.VIRTUAL_DISPLAY_ON || mode == StreamConfiguration.VIRTUAL_DISPLAY_OFF) {
+        if ((mode == StreamConfiguration.VIRTUAL_DISPLAY_ON && context.hostVirtualDisplayDriverReady) ||
+                mode == StreamConfiguration.VIRTUAL_DISPLAY_OFF) {
             sb.append("&virtualDisplay=").append(mode);
         }
         int scaleFactor = context.streamConfig.getResolutionScaleFactor();
@@ -981,9 +1012,9 @@ public class NvHTTP {
             context.rtspSessionUrl = getXmlString(xmlStr, "sessionUrl0", false);
 
             // Vibeshine may attach a non-fatal warning to a successful launch/resume
-            context.clientWarning = getXmlString(xmlStr, "clientWarning", false);
-            context.clientWarningMessage = context.clientWarning != null ?
-                    getXmlString(xmlStr, "clientWarningMessage", false) : null;
+            String[] warning = parseLaunchWarning(xmlStr);
+            context.clientWarning = warning != null ? warning[0] : null;
+            context.clientWarningMessage = warning != null ? warning[1] : null;
             return true;
         }
         else {
@@ -1105,6 +1136,108 @@ public class NvHTTP {
         return applied;
     }
 
+    // Rule LW-1, as Moonlight Qt's LaunchWarning: longer host text is treated as missing
+    static final int LAUNCH_WARNING_MAX_MESSAGE_BYTES = 512;
+    private static final int LAUNCH_WARNING_MAX_RESPONSE_CHARS = 16384;
+    private static final int LAUNCH_WARNING_MAX_CODE_CHARS = 64;
+
+    /**
+     * Host text is shown as plain text in a toast: control and format characters (which could
+     * reorder or hide text) are dropped, except the joiners emoji and many scripts need, and
+     * whitespace is collapsed. Returns null when nothing is left or the text is over
+     * LAUNCH_WARNING_MAX_MESSAGE_BYTES UTF-8 bytes.
+     */
+    static String sanitizeLaunchWarningMessage(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        StringBuilder text = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); ) {
+            int codePoint = raw.codePointAt(i);
+            i += Character.charCount(codePoint);
+            int type = Character.getType(codePoint);
+            if (Character.isWhitespace(codePoint) || codePoint == 0x2028 || codePoint == 0x2029) {
+                text.append(' ');
+            }
+            else if (type == Character.CONTROL ||
+                    (type == Character.FORMAT && codePoint != 0x200C && codePoint != 0x200D)) {
+                continue;
+            }
+            else {
+                text.appendCodePoint(codePoint);
+            }
+        }
+        String result = text.toString().replaceAll(" {2,}", " ").trim();
+        if (result.isEmpty() ||
+                result.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > LAUNCH_WARNING_MAX_MESSAGE_BYTES) {
+            return null;
+        }
+        return result;
+    }
+
+    /**
+     * The optional clientWarning (+ clientWarningMessage) of a launch/resume response that started
+     * a stream, as {code, message or null}, or null (rule LW-1, as Moonlight Qt). A warning never
+     * changes launch success; oversized responses, DTDs and duplicate fields are ignored.
+     */
+    static String[] parseLaunchWarning(String xml) {
+        if (xml == null || xml.length() > LAUNCH_WARNING_MAX_RESPONSE_CHARS || xml.contains("<!DOCTYPE")) {
+            return null;
+        }
+        try {
+            XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
+            factory.setNamespaceAware(true);
+            XmlPullParser xpp = factory.newPullParser();
+            xpp.setInput(new StringReader(xml));
+
+            boolean root = false, success = false, started = false;
+            String code = null, message = null;
+            boolean messageSeen = false;
+            int eventType = xpp.getEventType();
+            while (eventType != XmlPullParser.END_DOCUMENT) {
+                if (eventType == XmlPullParser.START_TAG) {
+                    int depth = xpp.getDepth();
+                    String name = xpp.getName();
+                    boolean noNamespace = xpp.getNamespace() == null || xpp.getNamespace().isEmpty();
+                    if (depth == 1) {
+                        if (root || !"root".equals(name) || !noNamespace) {
+                            return null;
+                        }
+                        root = true;
+                        success = "200".equals(xpp.getAttributeValue(XmlPullParser.NO_NAMESPACE, "status_code"));
+                    }
+                    else if (depth == 2 && noNamespace) {
+                        if ("clientWarning".equals(name)) {
+                            if (code != null) {
+                                return null;
+                            }
+                            code = xpp.nextText().trim();
+                        }
+                        else if ("clientWarningMessage".equals(name)) {
+                            if (messageSeen) {
+                                return null;
+                            }
+                            messageSeen = true;
+                            message = sanitizeLaunchWarningMessage(xpp.nextText());
+                        }
+                        else if ("gamesession".equals(name) || "resume".equals(name)) {
+                            started = "1".equals(xpp.nextText().trim()) || started;
+                        }
+                    }
+                }
+                eventType = xpp.next();
+            }
+            // A message travels with a warning code; on its own it is not a warning
+            if (!root || !success || !started || code == null || code.isEmpty() ||
+                    code.length() > LAUNCH_WARNING_MAX_CODE_CHARS) {
+                return null;
+            }
+            return new String[] {code, message};
+        } catch (XmlPullParserException | IOException e) {
+            return null;
+        }
+    }
+
     /** An optional serverinfo field, or null. */
     public static String getServerInfoTag(String serverInfo, String tag) throws XmlPullParserException, IOException {
         return getXmlString(serverInfo, tag, false);
@@ -1194,11 +1327,11 @@ public class NvHTTP {
         }
 
         if (parseXmlInt(getXmlString(new StringReader(caps.body), "PowerActionVersion", false, false)) != 1 ||
-                !parseXmlBoolean(getXmlString(new StringReader(caps.body), "SleepSupported", false, false)) ||
-                !parseXmlBoolean(getXmlString(new StringReader(caps.body), "SleepAllowed", false, false))) {
+                parseXmlInt(getXmlString(new StringReader(caps.body), "SleepSupported", false, false)) != 1 ||
+                parseXmlInt(getXmlString(new StringReader(caps.body), "SleepAllowed", false, false)) != 1) {
             return new SleepResult(false, 403, null);
         }
-        if (!parseXmlBoolean(getXmlString(new StringReader(caps.body), "SleepAvailable", false, false))) {
+        if (parseXmlInt(getXmlString(new StringReader(caps.body), "SleepAvailable", false, false)) != 1) {
             return new SleepResult(false, 409, null);
         }
         String token = getXmlString(new StringReader(caps.body), "SleepToken", false, false);

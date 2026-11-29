@@ -424,7 +424,7 @@
     <string name="analogscroll_left">Left analog stick</string>
     <string name="title_checkbox_use_virtual_display">Use Virtual Display</string>
     <string name="summary_checkbox_use_virtual_display">Use Virtual Display by default.\nVirtual Display can automatically match your client side resolution and frame rate settings, giving you a seamless streaming experience.\nRequires a host with virtual display support (Vibeshine or Apollo); ignored by other hosts.</string>
-    <string name="vdisplay_not_ready">The virtual display driver isn\'t ready on the host. Make sure the host\'s virtual display driver (e.g. SudoVDA) is installed and enabled.</string>
+    <string name="vdisplay_not_ready">The virtual display driver isn\'t ready on the host. Make sure the host\'s virtual display driver (e.g. SudoVDA) is installed and enabled. The stream will use the host\'s default display.</string>
     <string name="vdisplay_not_supported"><![CDATA[This host doesn\'t report virtual display support. Use a host such as <a href=\"https://github.com/Nonary/vibeshine\">Vibeshine</a> or <a href=\"https://github.com/ClassicOldSong/Apollo\">Apollo</a>. The stream will use the host\'s default display.]]></string>
     <string name="proceed">Proceed</string>
     <string name="cancel">Cancel</string>

@@ -321,6 +321,11 @@ Java_com_limelight_nvstream_jni_MoonBridge_getHostPyroWaveBitstreamId(JNIEnv *en
     return (*env)->NewStringUTF(env, LiGetHostPyroWaveBitstreamId());
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_isHostPyroWaveBitstreamCompatible(JNIEnv *env, jclass clazz) {
+    return LiIsPyroWaveBitstreamCompatible(LiGetHostPyroWaveBitstreamId()) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jint JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_getNegotiatedVideoFormat(JNIEnv *env, jclass clazz) {
     return LiGetNegotiatedVideoFormat();
