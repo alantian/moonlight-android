@@ -1917,7 +1917,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
 
         if (captureStartHostUs != 0 && prefs.enablePerfOverlay) {
-            // Measured when the decoded frame is released for display (updateDecodeLatencyStats)
+            // Measured when the decoder outputs the frame (updateDecodeLatencyStats): released for display, or queued for the Choreographer in Balanced pacing
             synchronized (enqueueNsByPtsUs) {
                 captureHostUsByPtsUs.put(timestampUs, captureStartHostUs);
             }
