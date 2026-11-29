@@ -297,6 +297,17 @@ public class StreamConfiguration {
     }
 
     /**
+     * PyroWave was dropped before the launch (the host stopped advertising it): go back to the
+     * stock bitrate that usePyrowaveBitrate() set aside.
+     */
+    void useStockBitrate() {
+        if (pyrowaveFallbackBitrate > 0) {
+            bitrate = pyrowaveFallbackBitrate;
+            pyrowaveFallbackBitrate = 0;
+        }
+    }
+
+    /**
      * moonlight-common-c pyrowaveFallbackBitrate: the stock bitrate, used if PyroWave is offered
      * together with standard formats and the host negotiates one of those; 0 otherwise.
      */

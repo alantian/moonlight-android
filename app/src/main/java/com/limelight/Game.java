@@ -3044,7 +3044,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     // UI thread
     private void updateNotificationOverlay() {
         if (poorConnectionWarning) {
-            String text = getResources().getString(prefConfig.bitrate > 5000 ?
+            String text = getResources().getString((conn != null ? conn.getLaunchBitrateKbps() : prefConfig.bitrate) > 5000 ?
                     R.string.slow_connection_msg : R.string.poor_connection_msg);
             // Both apply: show both, like Qt and iOS (the loss warning never replaces the stock text)
             if (pyroWaveLossWarning != null) {

@@ -300,6 +300,7 @@ public class NvConnection {
         boolean pyrowaveOffered = (context.streamConfig.getSupportedVideoFormats() & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0;
         if (pyrowaveOffered && (context.serverCodecModeSupport & MoonBridge.SCM_MASK_PYROWAVE_UNAMBIGUOUS) == 0) {
             context.streamConfig.removeSupportedVideoFormats(MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE);
+            context.streamConfig.useStockBitrate();
             pyrowaveOffered = false;
             context.connListener.displayTransientMessage("Your host PC doesn't support PyroWave (it needs Vibeshine). The stream will use another codec.");
         }
