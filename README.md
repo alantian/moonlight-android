@@ -18,6 +18,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Client name; box-art cache keyed on the host's art version
 - Sleep Host from the PC menu
 - Runtime bitrate via an in-stream menu (Back button, can be disabled) or Ctrl+Alt+Shift+Up/Down, above 500 Mbps on hosts that allow it
+- In-stream Resolution… / Frame Rate… (same menu): reconnects with the new values for this stream only (from kiyor/moonlight-ios via our iOS client)
 - Host CPU/GPU/encoder metrics and the host frame-limiter setting in the performance overlay (frame limiter also in PC details)
 - Remote Monitor / Remote Input tiles with clear labels and no quit prompt
 - Clear message when the host refuses a stream for exceeding its pacing limit

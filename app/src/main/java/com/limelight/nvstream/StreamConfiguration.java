@@ -297,6 +297,18 @@ public class StreamConfiguration {
     }
 
     /**
+     * In-stream resolution / frame rate change: the next start() (a reconnect) requests these.
+     */
+    void setStreamSettings(int width, int height, int launchRefreshRate, int refreshRate,
+                           int clientRefreshRateX100) {
+        this.width = width;
+        this.height = height;
+        this.launchRefreshRate = launchRefreshRate;
+        this.refreshRate = refreshRate;
+        this.clientRefreshRateX100 = clientRefreshRateX100;
+    }
+
+    /**
      * PyroWave was dropped before the launch (the host stopped advertising it): go back to the
      * stock bitrate that usePyrowaveBitrate() set aside.
      */
