@@ -102,6 +102,8 @@ public class AndroidAudioRenderer implements AudioRenderer {
         return bufferSize;
     }
 
+    // Only reachable on Q+: passthrough is refused below Q in the probe and in setup.
+    @TargetApi(Build.VERSION_CODES.Q)
     private static AudioTrack createPassthroughTrack(int encoding, int channelMask) {
         return new AudioTrack.Builder()
                 .setAudioAttributes(getPassthroughAttributes())
@@ -348,6 +350,10 @@ public class AndroidAudioRenderer implements AudioRenderer {
     @Override
     public void playEncodedAudio(byte[] frame, int length) {
         // Frames are 32 ms each. Bound queued latency to ~3 frames beyond the AudioTrack buffer.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            // Unreachable: passthrough setup refuses pre-Q devices.
+            return;
+        }
         if (MoonBridge.getPendingAudioDuration() < 96) {
             track.write(frame, 0, length, AudioTrack.WRITE_BLOCKING);
         }

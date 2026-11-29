@@ -1,0 +1,58 @@
+# Mirrors upstream's CI (appveyor.yml): JDK 25, recursive submodules,
+# `gradlew build connectedCheck` (all variants + lint + unit tests), lint report artifact.
+# Additionally uploads the debug APKs so builds can be installed straight from Actions.
+name: Build
+permissions:
+  contents: read
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # AGP downloads the compileSdk platform and build-tools itself once licenses are
+      # accepted (as on upstream's AppVeyor); only the pinned NDK is installed explicitly.
+      - name: Accept SDK licenses and install the pinned NDK
+        shell: bash
+        run: |
+          NDK=$(grep -oP 'ndkVersion\s+"\K[^"]+' app/build.gradle)
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "ndk;$NDK" > /dev/null
+
+      - name: Build (same tasks as upstream AppVeyor)
+        run: ./gradlew --no-daemon build connectedCheck
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-results-${{ github.sha }}
+          path: app/build/reports/lint-results-nonRootDebug.html
+          if-no-files-found: warn
+
+      - name: Upload debug APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: moonlight-android-${{ github.sha }}
+          path: app/build/outputs/apk/*/debug/*.apk
+          if-no-files-found: error
