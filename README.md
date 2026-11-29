@@ -26,6 +26,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Vulkan renderer and PyroWave decoder — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
 - Partial decoding of damaged frames, late-frame deadline — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android); Adreno freeze fix — from [Delos](https://github.com/DELOS-STREAM/DELOS-android)
 - Vulkan 1.1 devices supported — ported from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android); offered only when the host clearly advertises PyroWave; follows host-side resolution caps
+- "Hold Last Good PyroWave Frame" (off by default): briefly keeps the last complete frame instead of a damaged one, ≤100 ms — idea from [aixile/moonlight-ios](https://github.com/aixile/moonlight-ios), same setting as the Qt and iOS forks
 
 **Audio**
 - Dolby AC-3 / E-AC-3 passthrough to receivers (off by default, Android 10+)

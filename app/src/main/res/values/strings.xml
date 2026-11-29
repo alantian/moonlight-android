@@ -312,6 +312,8 @@
     <string name="title_video_format">Change codec settings</string>
     <string name="title_pyrowave_late_frames">PyroWave late frames</string>
     <string name="summary_pyrowave_late_frames">Only used with PyroWave and host frame timing pacing: a frame still arriving when it should be ready is cut short and shown with what has arrived, a little blurred, rather than shown a refresh late. Cutting more frames means fewer stutters on a busy network, but more blur.</string>
+    <string name="title_pyrowave_hold_last_frame">Hold Last Good PyroWave Frame</string>
+    <string name="summary_pyrowave_hold_last_frame">Only used with PyroWave: briefly holds the most recent complete frame when packets are missing. If loss continues, partial frames decode again after about 100 ms. Frames cut short by \"PyroWave late frames\" are not held.</string>
     <string name="pyrowave_late_frames_off">Off (show late frames late)</string>
     <string name="pyrowave_late_frames_sharp">Sharper (cut fewer frames)</string>
     <string name="pyrowave_late_frames_balanced">Balanced (Recommended)</string>
