@@ -353,6 +353,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 waveformHaptics.close();
                 waveformHaptics = null;
             }
+            waveformHapticsEpoch++;
         }
     }
 
@@ -2408,13 +2409,15 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     // Wired DualSense voice-coil haptics (host 0x5601 PCM) and speaker audio (host 0x5602 PCM),
     // both on the controller's 4-channel USB audio output. Negotiated per session by Game
-    // (pref + a USB DualSense with 4-channel audio); the track opens on the first audible packet
-    // of either stream and closes in stop(). A failed open is not retried and leaves rumble
+    // (pref + a USB DualSense with 4-channel audio); the track opens (on the background handler)
+    // on the first audible packet of either stream and closes in stop(). A failed open is not retried and leaves rumble
     // untouched.
     private final Object waveformHapticsLock = new Object();
     private volatile boolean waveformHapticsEnabled;
     private DualSenseHaptics waveformHaptics;
     private boolean waveformHapticsTried;
+    // Bumped when the output is torn down, so a background open for an earlier claim is discarded
+    private int waveformHapticsEpoch;
     // Speaker owner tokens (LiSendControllerSpeakerArrivalEvent): nonzero, unique per arrival
     // that advertised LI_CCAP_PS_SPEAKER_PCM, so PCM for an earlier arrival or session is dropped.
     private static final AtomicLong nextSpeakerOwner = new AtomicLong();
@@ -2469,6 +2472,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 waveformHaptics = null;
             }
             waveformHapticsTried = false;
+            waveformHapticsEpoch++;
         }
     }
 
@@ -2502,6 +2506,31 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
     }
 
+    /**
+     * Opens the 4-channel output off the control receive thread (AudioManager lookup and
+     * AudioTrack start can take a while) and publishes it under the lock, unless the stream
+     * stopped or the claiming controller left meanwhile. Call with waveformHapticsLock held.
+     */
+    private void openWaveformHaptics(short controllerNumber) {
+        waveformHapticsTried = true;
+        final int epoch = waveformHapticsEpoch;
+        backgroundThreadHandler.post(() -> {
+            DualSenseHaptics output = DualSenseHaptics.open(activityContext);
+            LimeLog.info("DualSense haptics/speaker output for controller " + controllerNumber + ": " +
+                    (output != null ? "open" : "unavailable, rumble only"));
+            if (output == null) {
+                return;
+            }
+            synchronized (waveformHapticsLock) {
+                if (stopped || epoch != waveformHapticsEpoch || waveformHaptics != null) {
+                    output.close();
+                    return;
+                }
+                waveformHaptics = output;
+            }
+        });
+    }
+
     private boolean takesWaveformHaptics(short controllerNumber) {
         for (InputDeviceContext context : inputDeviceContextSnapshot) {
             if (context.advertisedHapticsPcm && context.assignedControllerNumber &&
@@ -2531,17 +2560,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 return;
             }
             if (waveformHaptics == null) {
-                // Idle silence doesn't open the endpoint
-                if (waveformHapticsTried || DualSenseHaptics.isSilent(pcm, frames)) {
-                    return;
+                // Idle silence doesn't open the endpoint; PCM is dropped until it is open
+                if (!waveformHapticsTried && !DualSenseHaptics.isSilent(pcm, frames)) {
+                    openWaveformHaptics(controllerNumber);
                 }
-                waveformHapticsTried = true;
-                waveformHaptics = DualSenseHaptics.open(activityContext);
-                LimeLog.info("DualSense haptic PCM for controller " + controllerNumber + ": " +
-                        (waveformHaptics != null ? "playing on the voice coils" : "unavailable, rumble only"));
-                if (waveformHaptics == null) {
-                    return;
-                }
+                return;
             }
             if (!waveformHaptics.play(pcm, frames)) {
                 waveformHaptics = null;
@@ -2581,17 +2604,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 return;
             }
             if (waveformHaptics == null) {
-                // Idle silence doesn't open the endpoint
-                if (waveformHapticsTried || DualSenseHaptics.isSilent(pcm, frames)) {
-                    return;
+                // Idle silence doesn't open the endpoint; PCM is dropped until it is open
+                if (!waveformHapticsTried && !DualSenseHaptics.isSilent(pcm, frames)) {
+                    openWaveformHaptics(controllerNumber);
                 }
-                waveformHapticsTried = true;
-                waveformHaptics = DualSenseHaptics.open(activityContext);
-                LimeLog.info("DualSense speaker PCM for controller " + controllerNumber + ": " +
-                        (waveformHaptics != null ? "playing on the controller speaker" : "unavailable"));
-                if (waveformHaptics == null) {
-                    return;
-                }
+                return;
             }
             if (!waveformHaptics.playSpeaker(owner, generation, sequence, samplePosition, flags, pcm, frames)) {
                 waveformHaptics = null;
