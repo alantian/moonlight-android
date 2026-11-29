@@ -163,6 +163,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private String appName;
     private NvApp app;
     private float desiredRefreshRate;
+    // prepareDisplayForRendering() pinned the window's display mode (preferredDisplayModeId, or
+    // preferredRefreshRate before M); a stream settings change must re-pin it for a new FPS
+    private boolean displayModePinned;
+    // HDR types the pinned mode had to support (null: any mode)
+    private int[] pinnedModeHdrTypes;
 
     private InputCaptureProvider inputCaptureProvider;
     private int modifierFlags = 0;
@@ -1130,6 +1135,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     // Apply the display mode change
                     windowLayoutParams.preferredDisplayModeId = bestMode.getModeId();
                     getWindow().setAttributes(windowLayoutParams);
+                    displayModePinned = true;
+                    pinnedModeHdrTypes = requiresExactHdrMode ? acceptableHdrTypes : null;
                 }
                 else {
                     LimeLog.info("Using setFrameRate() instead of preferredDisplayModeId due to matching resolution");
@@ -1162,6 +1169,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             LimeLog.info("Selected refresh rate: "+bestRefreshRate);
             windowLayoutParams.preferredRefreshRate = bestRefreshRate;
             displayRefreshRate = bestRefreshRate;
+            displayModePinned = true;
 
             // Apply the refresh rate change
             getWindow().setAttributes(windowLayoutParams);
@@ -2963,7 +2971,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         if (width == prefConfig.width && height == prefConfig.height && fps == prefConfig.fps) {
             return;
         }
-        if (!connected || reconnecting || isFinishing()) {
+        if (!connected || reconnecting || isFinishing() || (app != null && app.isHostControl())) {
             return;
         }
         LimeLog.info("Changing stream to " + width + "x" + height + " " + fps + " FPS (reconnecting)");
@@ -2982,7 +2990,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             streamView.getHolder().setSizeFromLayout();
         }
         sizeSurfaceForStream(false);
-        desiredRefreshRate = refreshRateForStreamFps();
+        desiredRefreshRate = applyDisplayRefreshRateForStreamFps();
         int chosenFrameRate = chooseStreamFrameRate(desiredRefreshRate);
         conn.setStreamSettings(prefConfig.width, prefConfig.height, prefConfig.fps, chosenFrameRate,
                 (int)(desiredRefreshRate * 100));
@@ -2992,30 +3000,73 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     // Best refresh rate of the current display resolution for prefConfig.fps (the rule of
-    // prepareDisplayForRendering(), without changing the display mode)
-    private float refreshRateForStreamFps() {
+    // prepareDisplayForRendering(), without changing the resolution). If the launch pinned the
+    // display mode (preferredDisplayModeId: before S, an exact HDR mode, or another resolution;
+    // preferredRefreshRate before M), the window is re-pinned to that refresh rate, otherwise
+    // applySurfaceFrameRate() asks for it. Returns the refresh rate reported to frame pacing
+    // and the host.
+    private float applyDisplayRefreshRateForStreamFps() {
         Display display = getWindowManager().getDefaultDisplay();
+        WindowManager.LayoutParams windowLayoutParams = getWindow().getAttributes();
+
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            return display.getRefreshRate();
+            float best = 0;
+            float highest = 0;
+            for (float refreshRate : display.getSupportedRefreshRates()) {
+                highest = Math.max(highest, refreshRate);
+                if (isRefreshRateGoodMatch(refreshRate) && (best == 0 || refreshRate > best)) {
+                    best = refreshRate;
+                }
+            }
+            float chosen = best != 0 ? best : (highest != 0 ? highest : display.getRefreshRate());
+            if (displayModePinned) {
+                windowLayoutParams.preferredRefreshRate = chosen;
+                getWindow().setAttributes(windowLayoutParams);
+            }
+            return chosen;
         }
-        Display.Mode currentMode = display.getMode();
-        float best = 0;
-        float highest = 0;
+
+        // The pinned mode's resolution (the current mode may still be switching to it)
+        Display.Mode baseMode = display.getMode();
+        if (displayModePinned) {
+            for (Display.Mode mode : display.getSupportedModes()) {
+                if (mode.getModeId() == windowLayoutParams.preferredDisplayModeId) {
+                    baseMode = mode;
+                }
+            }
+        }
+
+        Display.Mode best = null;
+        Display.Mode highest = null;
         for (Display.Mode mode : display.getSupportedModes()) {
-            if (mode.getPhysicalWidth() != currentMode.getPhysicalWidth() ||
-                    mode.getPhysicalHeight() != currentMode.getPhysicalHeight()) {
+            if (mode.getPhysicalWidth() != baseMode.getPhysicalWidth() ||
+                    mode.getPhysicalHeight() != baseMode.getPhysicalHeight()) {
+                continue;
+            }
+            if (displayModePinned && pinnedModeHdrTypes != null && !modeSupportsAnyHdrType(mode, pinnedModeHdrTypes)) {
                 continue;
             }
             float refreshRate = mode.getRefreshRate();
-            highest = Math.max(highest, refreshRate);
+            if (highest == null || refreshRate > highest.getRefreshRate()) {
+                highest = mode;
+            }
             if (!isRefreshRateGoodMatch(refreshRate)) {
                 continue;
             }
-            if (best == 0 || (mayReduceRefreshRate() ? refreshRate < best : refreshRate > best)) {
-                best = refreshRate;
+            if (best == null || (mayReduceRefreshRate() ? refreshRate < best.getRefreshRate() :
+                    refreshRate > best.getRefreshRate())) {
+                best = mode;
             }
         }
-        return best != 0 ? best : (highest != 0 ? highest : display.getRefreshRate());
+        Display.Mode chosen = best != null ? best : (highest != null ? highest : baseMode);
+
+        if (displayModePinned && chosen.getModeId() != windowLayoutParams.preferredDisplayModeId) {
+            LimeLog.info("Re-pinning display mode for the new frame rate: " + chosen.getPhysicalWidth() + "x" +
+                    chosen.getPhysicalHeight() + "x" + chosen.getRefreshRate());
+            windowLayoutParams.preferredDisplayModeId = chosen.getModeId();
+            getWindow().setAttributes(windowLayoutParams);
+        }
+        return chosen.getRefreshRate();
     }
 
     private void reconnectSucceeded() {
@@ -3623,51 +3674,76 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     }
 
-    // Same items/presets as Qt and iOS; "Toggle keyboard" is Android-only.
+    // Same items/presets as Qt and iOS; "Toggle keyboard" is Android-only. Resolution / Frame
+    // Rate are not offered in host-control sessions (Vibeshine remote joins): their reconnect
+    // would send /launch again, and Remote Input has no video anyway.
     private void showGameMenu() {
         dismissGameMenu();
         final int current = hostRuntimeControl.getCurrentBitrateKbps();
-        final String[] items = new String[] {
-                getString(R.string.game_menu_bitrate_up),
-                getString(R.string.game_menu_bitrate_down),
-                getString(R.string.game_menu_set_bitrate),
-                getString(R.string.game_menu_resolution),
-                getString(R.string.game_menu_frame_rate),
-                getString(R.string.game_menu_toggle_keyboard),
-                getString(R.string.game_menu_disconnect),
-                getString(R.string.game_menu_cancel),
-        };
+        final boolean streamSettings = app == null || !app.isHostControl();
+        final ArrayList<String> labels = new ArrayList<>();
+        final ArrayList<Runnable> actions = new ArrayList<>();
+        labels.add(getString(R.string.game_menu_bitrate_up));
+        actions.add(new Runnable() {
+            @Override
+            public void run() {
+                hostRuntimeControl.stepBitrate(true);
+            }
+        });
+        labels.add(getString(R.string.game_menu_bitrate_down));
+        actions.add(new Runnable() {
+            @Override
+            public void run() {
+                hostRuntimeControl.stepBitrate(false);
+            }
+        });
+        labels.add(getString(R.string.game_menu_set_bitrate));
+        actions.add(new Runnable() {
+            @Override
+            public void run() {
+                showBitratePicker();
+            }
+        });
+        if (streamSettings) {
+            labels.add(getString(R.string.game_menu_resolution));
+            actions.add(new Runnable() {
+                @Override
+                public void run() {
+                    showResolutionPicker();
+                }
+            });
+            labels.add(getString(R.string.game_menu_frame_rate));
+            actions.add(new Runnable() {
+                @Override
+                public void run() {
+                    showFrameRatePicker();
+                }
+            });
+        }
+        labels.add(getString(R.string.game_menu_toggle_keyboard));
+        actions.add(new Runnable() {
+            @Override
+            public void run() {
+                toggleKeyboard();
+            }
+        });
+        labels.add(getString(R.string.game_menu_disconnect));
+        actions.add(new Runnable() {
+            @Override
+            public void run() {
+                finish();
+            }
+        });
+        // Cancel: the dialog closes by itself
+        labels.add(getString(R.string.game_menu_cancel));
 
         gameMenuDialog = new AlertDialog.Builder(this)
                 .setTitle(getString(R.string.game_menu_title, formatBitrate(this, current)))
-                .setItems(items, new DialogInterface.OnClickListener() {
+                .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        switch (which) {
-                            case 0:
-                                hostRuntimeControl.stepBitrate(true);
-                                break;
-                            case 1:
-                                hostRuntimeControl.stepBitrate(false);
-                                break;
-                            case 2:
-                                showBitratePicker();
-                                break;
-                            case 3:
-                                showResolutionPicker();
-                                break;
-                            case 4:
-                                showFrameRatePicker();
-                                break;
-                            case 5:
-                                toggleKeyboard();
-                                break;
-                            case 6:
-                                finish();
-                                break;
-                            default:
-                                // Cancel: the dialog closes by itself
-                                break;
+                        if (which < actions.size()) {
+                            actions.get(which).run();
                         }
                     }
                 })
