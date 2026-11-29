@@ -260,6 +260,9 @@ private:
     bool hasColorspaceExt_ = false;
     bool hasHdrMetadataExt_ = false;
     bool hasDisplayTimingExt_ = false;
+    // VK_KHR_global_priority or VK_EXT_global_priority if the device has either (pickDevice()),
+    // for the GPU keep-busy's device to run at low priority; nullptr if neither
+    const char* globalPriorityExt_ = nullptr;
     // Work keeping the GPU busy between PyroWave decodes, if switched on (gpu_keep_busy.h)
     GpuKeepBusy keepBusy_;
     uint32_t keepBusyGroups_ = 0;  // Its workgroups, 0 when off

@@ -509,7 +509,7 @@ bool VulkanRenderer::init(ANativeWindow* output) {
             if (__system_property_get("debug.moonlight.gpu_keep_busy_groups", value) > 0 && atoi(value) > 0) {
                 groups = static_cast<uint32_t>(std::clamp(atoi(value), 1, 1024));
             }
-            keepBusyGroups_ = keepBusy_.start(vk_, instance_, physicalDevice_, queueFamily_, nullptr, chunkNs,
+            keepBusyGroups_ = keepBusy_.start(vk_, instance_, physicalDevice_, queueFamily_, globalPriorityExt_, chunkNs,
                                            groups) ? groups : 0;
         }
     }
@@ -581,6 +581,14 @@ bool VulkanRenderer::pickDevice() {
                 vk_.vkEnumerateDeviceExtensionProperties(device, nullptr, &extCount, extensions.data());
                 hasHdrMetadataExt_ = hasExtension(extensions, VK_EXT_HDR_METADATA_EXTENSION_NAME);
                 hasDisplayTimingExt_ = hasExtension(extensions, VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+                // Only for the GPU keep-busy's own device (low priority there); our own queues
+                // keep the default priority
+                if (hasExtension(extensions, "VK_KHR_global_priority")) {
+                    globalPriorityExt_ = "VK_KHR_global_priority";
+                }
+                else if (hasExtension(extensions, "VK_EXT_global_priority")) {
+                    globalPriorityExt_ = "VK_EXT_global_priority";
+                }
 
                 VkPhysicalDeviceProperties props;
                 vk_.vkGetPhysicalDeviceProperties(device, &props);
