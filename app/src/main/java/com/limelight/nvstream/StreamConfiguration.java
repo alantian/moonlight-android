@@ -185,7 +185,6 @@ public class StreamConfiguration {
             return this;
         }
 
-        // Calibrated PyroWave frame pace for this host (x-ss-video[0].pyrowavePaceMbps); 0 = not sent
         // PyroWave bitrate in Kbps (the "PyroWave bitrate" setting); 0 = use the stock bitrate.
         // NvConnection applies it only once the host advertises PyroWave.
         public StreamConfiguration.Builder setPyrowaveBitrate(int bitrateKbps) {
@@ -193,6 +192,7 @@ public class StreamConfiguration {
             return this;
         }
 
+        // Calibrated PyroWave frame pace for this host (x-ss-video[0].pyrowavePaceMbps); 0 = not sent
         public StreamConfiguration.Builder setPyrowavePaceMbps(int paceMbps) {
             config.pyrowavePaceMbps = Math.max(0, paceMbps);
             return this;

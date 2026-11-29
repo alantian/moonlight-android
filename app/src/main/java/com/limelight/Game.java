@@ -2689,6 +2689,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         dialogText += "\n\n" + getResources().getString(R.string.conn_error_pacing_hint);
                     }
 
+                    // PyroWave is requested alone (NvConnection), as in Qt and iOS: a host that
+                    // didn't offer it for this launch fails the handshake instead of falling back
+                    if ("RTSP handshake".equals(stage) && conn != null &&
+                            (conn.getOfferedVideoFormats() & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0 &&
+                            (conn.getOfferedVideoFormats() & ~MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) == 0) {
+                        dialogText += "\n\n" + getResources().getString(R.string.conn_error_pyrowave_only_hint);
+                    }
+
                     if (portFlags != 0) {
                         dialogText += "\n\n" + getResources().getString(R.string.check_ports_msg) + "\n" +
                                 MoonBridge.stringifyPortFlags(portFlags, "\n");

@@ -508,6 +508,11 @@ public class NvConnection {
         }
     }
 
+    /** The video formats offered to the host (PyroWave alone once it is requested alone). */
+    public int getOfferedVideoFormats() {
+        return context.streamConfig.getSupportedVideoFormats();
+    }
+
     /** The bitrate this stream launches with: the PyroWave bitrate once PyroWave is offered. */
     public int getLaunchBitrateKbps() {
         return context.streamConfig.getBitrate();
