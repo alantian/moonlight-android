@@ -4,5 +4,5 @@
     <string name="rumble_preset_original">Původní</string>
     <string name="rumble_feel_haptic">Haptický</string>
     <string name="title_controller_rumble_intensity">Intenzita vibrací ovladače</string>
-    <string name="help_controller_rumble_intensity">Upraví vibrace ovladače a spouští po použití stylu vibrací. 100 %% je původní síla, 0 %% je vypne. Nemění vibrace zařízení.</string>
+    <string name="help_controller_rumble_intensity" formatted="false">Upraví vibrace ovladače a spouští po použití stylu vibrací. 100 % je původní síla, 0 % je vypne. Nemění vibrace zařízení.</string>
 </resources>

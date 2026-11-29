@@ -4,5 +4,5 @@
     <string name="rumble_preset_original">Original</string>
     <string name="rumble_feel_haptic">Haptique</string>
     <string name="title_controller_rumble_intensity">Intensité des vibrations de la manette</string>
-    <string name="help_controller_rumble_intensity">Ajuste les vibrations de la manette et des gâchettes après le profil de vibration. 100 %% correspond à la force d’origine ; 0 %% les désactive. Ne modifie pas les vibrations de l’appareil.</string>
+    <string name="help_controller_rumble_intensity" formatted="false">Ajuste les vibrations de la manette et des gâchettes après le profil de vibration. 100 % correspond à la force d’origine ; 0 % les désactive. Ne modifie pas les vibrations de l’appareil.</string>
 </resources>

@@ -4,5 +4,5 @@
     <string name="rumble_preset_original">Original</string>
     <string name="rumble_feel_haptic">Háptico</string>
     <string name="title_controller_rumble_intensity">Intensidade da vibração do controle</string>
-    <string name="help_controller_rumble_intensity">Ajusta a vibração do controle e dos gatilhos após o estilo de vibração. 100%% é a força original; 0%% desativa. Não altera a vibração do dispositivo.</string>
+    <string name="help_controller_rumble_intensity" formatted="false">Ajusta a vibração do controle e dos gatilhos após o estilo de vibração. 100% é a força original; 0% desativa. Não altera a vibração do dispositivo.</string>
 </resources>

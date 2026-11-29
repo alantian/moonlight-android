@@ -4,5 +4,5 @@
     <string name="rumble_preset_original">オリジナル</string>
     <string name="rumble_feel_haptic">ハプティック</string>
     <string name="title_controller_rumble_intensity">コントローラーの振動強度</string>
-    <string name="help_controller_rumble_intensity">振動スタイルの適用後にコントローラーとトリガーの振動を調整します。100%%は元の強度、0%%はオフです。デバイスの振動には影響しません。</string>
+    <string name="help_controller_rumble_intensity" formatted="false">振動スタイルの適用後にコントローラーとトリガーの振動を調整します。100%は元の強度、0%はオフです。デバイスの振動には影響しません。</string>
 </resources>

@@ -6,5 +6,5 @@
     <string name="rumble_preset_original">Original</string>
     <string name="rumble_feel_haptic">Haptic</string>
     <string name="title_controller_rumble_intensity">Controller rumble intensity</string>
-    <string name="help_controller_rumble_intensity">Scales controller and trigger rumble after Rumble feel. 100%% is original strength; 0%% turns it off. Does not change device vibration.</string>
+    <string name="help_controller_rumble_intensity" formatted="false">Scales controller and trigger rumble after Rumble feel. 100% is original strength; 0% turns it off. Does not change device vibration.</string>
 </resources>
