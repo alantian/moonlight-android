@@ -116,6 +116,11 @@ public class PreferenceConfiguration {
     // core/pyrowaveholdlastframe.h, PyroWaveHoldLastFrame::SettingKey)
     static final String PYROWAVE_HOLD_LAST_FRAME_PREF_STRING = "pyroWaveHoldLastFrame";
     static final boolean DEFAULT_PYROWAVE_HOLD_LAST_FRAME = false;
+    // PyroWave has its own bitrate, as on iOS/tvOS (same key, values and default): an
+    // intra-only codec needs far more than H.264/HEVC/AV1, so the Video bitrate slider stays
+    // stock. Stored in Kbps as a string (ListPreference).
+    static final String PYROWAVE_BITRATE_PREF_STRING = "pyroWaveBitrate";
+    static final int DEFAULT_PYROWAVE_BITRATE_KBPS = 150000;
 
     static final String DEFAULT_RESOLUTION = "1280x720";
     static final String DEFAULT_FPS = "60";
@@ -244,6 +249,7 @@ public class PreferenceConfiguration {
     public int jitterBuffer;
     public int pyrowaveLateFrames;
     public boolean pyrowaveHoldLastFrame;
+    public int pyroWaveBitrate; // Kbps, used instead of bitrate only when PyroWave is offered to a PyroWave host
     public boolean absoluteMouseMode;
     public boolean enableAudioFx;
     public boolean dolbyPassthrough;
@@ -507,6 +513,18 @@ public class PreferenceConfiguration {
         }
     }
 
+    private static int getPyroWaveBitrateValue(SharedPreferences prefs) {
+        try {
+            int kbps = Integer.parseInt(prefs.getString(PYROWAVE_BITRATE_PREF_STRING,
+                    Integer.toString(DEFAULT_PYROWAVE_BITRATE_KBPS)));
+            if (kbps > 0) {
+                return kbps;
+            }
+        } catch (NumberFormatException | ClassCastException ignored) {
+        }
+        return DEFAULT_PYROWAVE_BITRATE_KBPS;
+    }
+
     private static int getPyrowaveLateFramesValue(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
 
@@ -767,6 +785,7 @@ public class PreferenceConfiguration {
         config.pyrowaveLateFrames = getPyrowaveLateFramesValue(context);
         config.pyrowaveHoldLastFrame = prefs.getBoolean(PYROWAVE_HOLD_LAST_FRAME_PREF_STRING,
                 DEFAULT_PYROWAVE_HOLD_LAST_FRAME);
+        config.pyroWaveBitrate = getPyroWaveBitrateValue(prefs);
 
         config.analogStickForScrolling = getAnalogStickForScrollingValue(context);
 

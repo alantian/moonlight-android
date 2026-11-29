@@ -119,6 +119,19 @@ public class HostRuntimeControl {
                 cryptoProvider, initialBitrateKbps, wantMetrics);
     }
 
+    /**
+     * This instance if it already starts at the given launch bitrate, otherwise a fresh, not yet
+     * started one that does (the PyroWave bitrate replaces the stock one once PyroWave is offered).
+     * Call before start().
+     */
+    public HostRuntimeControl withLaunchBitrate(int launchBitrateKbps) {
+        if (launchBitrateKbps <= 0 || launchBitrateKbps == initialBitrateKbps) {
+            return this;
+        }
+        return new HostRuntimeControl(listener, address, httpsPort, uniqueId, serverCert,
+                cryptoProvider, launchBitrateKbps, wantMetrics);
+    }
+
     /** Call once the stream has started. Detection happens in the background. */
     public synchronized void start() {
         if (controlThread != null || stopped) {

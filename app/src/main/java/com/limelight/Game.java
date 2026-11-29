@@ -584,6 +584,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setClientName(PreferenceConfiguration.getClientName(this, prefConfig))
                 .setClientVrrRequested(prefConfig.clientVrrRequested)
                 .setControllerHapticsPcm(dualSenseHapticsPcm)
+                // The "PyroWave bitrate" setting; NvConnection uses it only for a PyroWave host
+                .setPyrowaveBitrate(usePyrowave ? prefConfig.pyroWaveBitrate : 0)
                 // Only a pace calibrated against this host (Calibrate PyroWave Link); 0 is not sent
                 .setPyrowavePaceMbps(usePyrowave ? PyroWaveLinkCalibrator.calibratedPaceMbps(this,
                         getIntent().getStringExtra(EXTRA_PC_UUID)) : 0)
@@ -3105,8 +3107,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 // Update GameManager state to indicate we're in game
                 UiHelper.notifyStreamConnected(Game.this);
 
-                // Detect Vibeshine runtime bitrate / hardware metrics in the background
+                // Detect Vibeshine runtime bitrate / hardware metrics in the background,
+                // stepping from the bitrate the stream launched with (PyroWave bitrate included)
                 if (hostRuntimeControl != null) {
+                    hostRuntimeControl = hostRuntimeControl.withLaunchBitrate(conn.getLaunchBitrateKbps());
                     hostRuntimeControl.start();
                 }
 

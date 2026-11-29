@@ -11,7 +11,7 @@ import com.limelight.preferences.PreferenceConfiguration;
 /**
  * "Calibrate PyroWave Link" host action (PC context menu), as the iOS host menu and Moonlight Qt:
  * explains why a PyroWave host can't be calibrated, or explains the test, then runs
- * PyroWaveLinkCalibrator with the streaming frame rate and bitrate behind a progress dialog with
+ * PyroWaveLinkCalibrator with the streaming frame rate and PyroWave bitrate behind a progress dialog with
  * Stop, and shows the result. Nothing runs automatically.
  */
 public final class PyroWaveCalibrationDialog {
@@ -47,7 +47,8 @@ public final class PyroWaveCalibrationDialog {
 
         PreferenceConfiguration prefs = PreferenceConfiguration.readPreferences(activity);
         final int fps = prefs.fps;
-        final int bitrateKbps = prefs.bitrate;
+        // The PyroWave bitrate setting, as on iOS: it's what PyroWave streams use
+        final int bitrateKbps = prefs.pyroWaveBitrate;
         String saved = PyroWaveLinkCalibrator.calibrationSummary(activity, host.uuid);
         String message = activity.getString(R.string.pyrowave_calibration_intro, host.name, bitrateKbps / 1000, fps) +
                 (saved != null ? "\n\n" + saved : "");
