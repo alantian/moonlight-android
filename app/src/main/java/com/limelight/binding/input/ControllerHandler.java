@@ -30,6 +30,7 @@ import android.os.VibratorManager;
 import android.util.SparseArray;
 
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.KeyEvent;
@@ -352,6 +353,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 waveformHaptics.close();
                 waveformHaptics = null;
             }
+            waveformHapticsEpoch++;
         }
     }
 
@@ -2405,13 +2407,20 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
     }
 
-    // Wired DualSense voice-coil haptics (host 0x5601 PCM). Negotiated per session by Game
-    // (pref + a USB DualSense with 4-channel audio); the track opens on the first packet and
-    // closes in stop(). A failed open is not retried and leaves rumble untouched.
+    // Wired DualSense voice-coil haptics (host 0x5601 PCM) and speaker audio (host 0x5602 PCM),
+    // both on the controller's 4-channel USB audio output. Negotiated per session by Game
+    // (pref + a USB DualSense with 4-channel audio); the track opens (on the background handler)
+    // on the first audible packet of either stream and closes in stop(). A failed open is not retried and leaves rumble
+    // untouched.
     private final Object waveformHapticsLock = new Object();
     private volatile boolean waveformHapticsEnabled;
     private DualSenseHaptics waveformHaptics;
     private boolean waveformHapticsTried;
+    // Bumped when the output is torn down, so a background open for an earlier claim is discarded
+    private int waveformHapticsEpoch;
+    // Speaker owner tokens (LiSendControllerSpeakerArrivalEvent): nonzero, unique per arrival
+    // that advertised LI_CCAP_PS_SPEAKER_PCM, so PCM for an earlier arrival or session is dropped.
+    private static final AtomicLong nextSpeakerOwner = new AtomicLong();
 
     public void setWaveformHapticsEnabled(boolean enabled) {
         waveformHapticsEnabled = enabled;
@@ -2456,13 +2465,70 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             return;
         }
         context.advertisedHapticsPcm = false;
+        context.speakerOwner = 0;
         synchronized (waveformHapticsLock) {
             if (waveformHaptics != null) {
                 waveformHaptics.close();
                 waveformHaptics = null;
             }
             waveformHapticsTried = false;
+            waveformHapticsEpoch++;
         }
+    }
+
+    /**
+     * Speaker audio rides on the endpoint the haptics claim found: for a context that just
+     * claimed it and reports as LI_CTYPE_PS, returns a fresh nonzero speaker owner for its
+     * arrival (LI_CCAP_PS_SPEAKER_PCM; that bit means something else for other types). 0
+     * otherwise. Call after {@link #claimWaveformHaptics}.
+     */
+    private long claimSpeakerPcm(GenericControllerContext context, byte type) {
+        long owner = 0;
+        if (context.advertisedHapticsPcm && type == MoonBridge.LI_CTYPE_PS) {
+            owner = nextSpeakerOwner.incrementAndGet();
+        }
+        context.speakerOwner = owner;
+        return owner;
+    }
+
+    /** Sends the arrival, with the speaker owner binding when the speaker is claimed. */
+    private void sendArrival(GenericControllerContext context, byte type, int supportedButtonFlags,
+                             short capabilities) {
+        long speakerOwner = claimSpeakerPcm(context, type);
+        if (speakerOwner != 0) {
+            conn.sendControllerSpeakerArrivalEvent((byte)context.controllerNumber, getActiveControllerMask(),
+                    type, supportedButtonFlags, (short)(capabilities | MoonBridge.LI_CCAP_PS_SPEAKER_PCM),
+                    speakerOwner);
+        }
+        else {
+            conn.sendControllerArrivalEvent((byte)context.controllerNumber, getActiveControllerMask(),
+                    type, supportedButtonFlags, capabilities);
+        }
+    }
+
+    /**
+     * Opens the 4-channel output off the control receive thread (AudioManager lookup and
+     * AudioTrack start can take a while) and publishes it under the lock, unless the stream
+     * stopped or the claiming controller left meanwhile. Call with waveformHapticsLock held.
+     */
+    private void openWaveformHaptics(short controllerNumber) {
+        waveformHapticsTried = true;
+        final int epoch = waveformHapticsEpoch;
+        backgroundThreadHandler.post(() -> {
+            DualSenseHaptics output = DualSenseHaptics.open(activityContext);
+            LimeLog.info("DualSense haptics/speaker output for controller " + controllerNumber + ": " +
+                    (output != null ? "open" : "unavailable, rumble only"));
+            if (output == null) {
+                return;
+            }
+            synchronized (waveformHapticsLock) {
+                if (stopped || epoch != waveformHapticsEpoch || waveformHaptics != null) {
+                    output.close();
+                    return;
+                }
+                waveformHaptics = output;
+            }
+        });
     }
 
     private boolean takesWaveformHaptics(short controllerNumber) {
@@ -2494,18 +2560,57 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 return;
             }
             if (waveformHaptics == null) {
-                if (waveformHapticsTried) {
-                    return;
+                // Idle silence doesn't open the endpoint; PCM is dropped until it is open
+                if (!waveformHapticsTried && !DualSenseHaptics.isSilent(pcm, frames)) {
+                    openWaveformHaptics(controllerNumber);
                 }
-                waveformHapticsTried = true;
-                waveformHaptics = DualSenseHaptics.open(activityContext);
-                LimeLog.info("DualSense haptic PCM for controller " + controllerNumber + ": " +
-                        (waveformHaptics != null ? "playing on the voice coils" : "unavailable, rumble only"));
-                if (waveformHaptics == null) {
-                    return;
-                }
+                return;
             }
             if (!waveformHaptics.play(pcm, frames)) {
+                waveformHaptics = null;
+            }
+        }
+    }
+
+    private boolean takesSpeakerPcm(short controllerNumber, long owner) {
+        for (InputDeviceContext context : inputDeviceContextSnapshot) {
+            if (context.advertisedHapticsPcm && context.assignedControllerNumber &&
+                    context.controllerNumber == controllerNumber && context.speakerOwner == owner) {
+                return true;
+            }
+        }
+        for (UsbDeviceContext context : usbDeviceContexts.values()) {
+            if (context.advertisedHapticsPcm && context.assignedControllerNumber &&
+                    context.controllerNumber == controllerNumber && context.speakerOwner == owner) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Controller speaker PCM from the host (0x5602) for the wired DualSense arrival that
+     * advertised LI_CCAP_PS_SPEAKER_PCM with {@code owner}; PCM for another owner (an earlier
+     * arrival or session) is dropped. Plays on channels 1-2 of the same 4-channel output as the
+     * haptics. Runs on the control receive thread; never blocks on audio.
+     */
+    public void handleControllerSpeakerPcm(short controllerNumber, long owner, int generation, int sequence,
+                                           long samplePosition, int flags, byte[] pcm, int frames) {
+        if (stopped || !waveformHapticsEnabled || owner == 0 || !takesSpeakerPcm(controllerNumber, owner)) {
+            return;
+        }
+        synchronized (waveformHapticsLock) {
+            if (stopped) {
+                return;
+            }
+            if (waveformHaptics == null) {
+                // Idle silence doesn't open the endpoint; PCM is dropped until it is open
+                if (!waveformHapticsTried && !DualSenseHaptics.isSilent(pcm, frames)) {
+                    openWaveformHaptics(controllerNumber);
+                }
+                return;
+            }
+            if (!waveformHaptics.playSpeaker(owner, generation, sequence, samplePosition, flags, pcm, frames)) {
                 waveformHaptics = null;
             }
         }
@@ -3412,6 +3517,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         // This arrival advertised LI_CCAP_HAPTICS_PCM (wired DualSense voice coils)
         public volatile boolean advertisedHapticsPcm;
+        // Nonzero: this arrival advertised LI_CCAP_PS_SPEAKER_PCM with this speaker owner
+        public volatile long speakerOwner;
 
         // Scratch for reportControllerState (driver binder thread only).
         final Vector2d driverLeftStick = new Vector2d();
@@ -3754,8 +3861,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 capabilities |= MoonBridge.LI_CCAP_HAPTICS_PCM;
             }
 
-            conn.sendControllerArrivalEvent((byte)controllerNumber, getActiveControllerMask(),
-                    reportedType, supportedButtonFlags, capabilities);
+            sendArrival(this, reportedType, supportedButtonFlags, capabilities);
 
             // After reporting arrival to the host, send initial battery state and begin monitoring
             backgroundThreadHandler.post(batteryStateUpdateRunnable);
@@ -3781,6 +3887,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             this.reservedControllerNumber = oldContext.reservedControllerNumber;
             this.controllerNumber = oldContext.controllerNumber;
             this.advertisedHapticsPcm = oldContext.advertisedHapticsPcm;
+            this.speakerOwner = oldContext.speakerOwner;
 
             // We may have set this device to use the built-in sensor manager. If so, do that again.
             if (oldContext.sensorManager == deviceSensorManager) {
@@ -3857,8 +3964,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             if (claimWaveformHaptics(this)) {
                 capabilities |= MoonBridge.LI_CCAP_HAPTICS_PCM;
             }
-            conn.sendControllerArrivalEvent((byte)controllerNumber, getActiveControllerMask(),
-                    device.getType(), device.getSupportedButtonFlags(), capabilities);
+            sendArrival(this, device.getType(), device.getSupportedButtonFlags(), capabilities);
 
             // A Steam Controller's firmware attributes follow the arrival on the same channel when
             // the driver has read them already; otherwise the driver reports them when its read
