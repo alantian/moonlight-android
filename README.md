@@ -1,3 +1,58 @@
+# Moonlight Android — `vibe` fork
+
+This is **alantian's personal fork** of [moonlight-stream/moonlight-android](https://github.com/moonlight-stream/moonlight-android),
+tuned for the [Vibeshine](https://github.com/Nonary/vibeshine) host while staying compatible with stock
+Sunshine and GFE (every addition is feature-detected and falls back to upstream behaviour).
+
+[![Build (vibe)](https://github.com/alantian/moonlight-android/actions/workflows/build.yml/badge.svg?branch=vibe)](https://github.com/alantian/moonlight-android/actions/workflows/build.yml?query=branch%3Avibe)
+
+
+## What this fork adds over upstream
+
+**Vibeshine host features**
+- Virtual display and scale factor — from [Artemis](https://github.com/ClassicOldSong/moonlight-android) (sent only to hosts that support them)
+- Request VRR from host, host warnings, PlayStation controller hint — ported from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)
+- Client name; box-art cache keyed on the host's art version
+- Sleep host from the PC menu
+- Runtime bitrate via an in-stream menu (Back button, can be disabled) or Ctrl+Alt+Shift+Up/Down, above 500 Mbps on hosts that allow it
+- Host CPU/GPU/encoder metrics in the performance overlay
+- Remote Monitor / Remote Input tiles with clear labels and no quit prompt
+- Clear message when the host refuses a stream for exceeding its pacing limit
+
+**PyroWave codec**
+- Vulkan renderer and PyroWave decoder — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
+- Partial decoding of damaged frames, late-frame deadline — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android); Adreno freeze fix — from [Delos](https://github.com/DELOS-STREAM/DELOS-android)
+- Vulkan 1.1 devices supported — ported from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android); offered only when the host clearly advertises PyroWave; follows host-side resolution caps
+
+**Audio**
+- Dolby AC-3 / E-AC-3 passthrough to receivers (off by default, Android 10+)
+- AAudio low-latency output (opt-in) — from [Artemide](https://github.com/derflacco/moonlight-android)
+
+**Video**
+- Opt-in vendor low-latency decoder settings (Qualcomm, MediaTek) — from [Artemis](https://github.com/ClassicOldSong/moonlight-android), [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android), [Artemide](https://github.com/derflacco/moonlight-android)
+- HDR-capable display mode selection on Android 14+ — ported from [Moonlight V+](https://github.com/qiin2333/moonlight-vplus)
+
+**Controllers**
+- Steam Controller (2026) over USB and Bluetooth (Bluetooth off by default) — from [jlobue10/moonlight-android](https://github.com/jlobue10/moonlight-android)
+- DualSense haptics on the voice coils (USB) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android)
+- Rumble sent only when its strength changes (fixes system restarts on some Android 14 devices) — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
+
+## Builds, branches, provenance
+
+- **Builds:** debug APKs are attached to every green
+  [CI run on `vibe`](https://github.com/alantian/moonlight-android/actions/workflows/build.yml?query=branch%3Avibe)
+  (Artifacts section). CI mirrors upstream's AppVeyor checks (`gradlew build connectedCheck`, lint).
+  Tested snapshots are tagged `v<upstream>-vibe.<n>` (e.g. `v12.2-vibe.1`).
+- **Branches:** `vibe` = this fork (default). `master` = exact mirror of upstream (only fast-forwarded,
+  e.g. via GitHub's "Sync fork"). Upstream is merged into `vibe` (never rebased), so history stays intact.
+- **Provenance:** features from other repos are cherry-picked with `-x` keeping their original authors
+  (Moonlight X, Artemis, jlobue10, Delos, V+, …); our adaptations are separate `Adapt(...)` commits.
+- **Protocol library:** uses [alantian/moonlight-common-c](https://github.com/alantian/moonlight-common-c/tree/vibe) (`vibe`).
+
+Please report issues with this fork here, not upstream. Everything below is the original upstream README.
+
+---
+
 # Moonlight Android
 
 [![AppVeyor Build Status](https://ci.appveyor.com/api/projects/status/232a8tadrrn8jv0k/branch/master?svg=true)](https://ci.appveyor.com/project/cgutman/moonlight-android/branch/master)
