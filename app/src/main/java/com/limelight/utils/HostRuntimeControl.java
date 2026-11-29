@@ -25,6 +25,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  *     lists "runtime_bitrate". Never probed on GFE.</li>
  * <li>Hardware metrics (GET /api/hardware-metrics), polled only if serverinfo advertises
  *     HardwareMetricsVersion=1 and the caller wants them (performance overlay shown).</li>
+ * <li>The host's frame-limiter configuration (serverinfo FrameLimiter*), as a read-only
+ *     performance overlay line.</li>
  * </ul>
  * Stock Sunshine/GFE hosts end up with both features disabled and nothing new shown.
  * Listener callbacks arrive on worker threads.
@@ -37,6 +39,9 @@ public class HostRuntimeControl {
         void onBitrateChangeResult(int requestedKbps, int appliedKbps, String error);
         // Formatted host metrics for the performance overlay, or null to clear them
         void onHostMetricsUpdate(String text);
+        // Static host info line for the performance overlay (frame limiter configuration).
+        // Called at most once, and only if the host reports it.
+        void onHostInfoUpdate(String text);
     }
 
     public static final int MIN_BITRATE_KBPS = 500;
@@ -190,6 +195,11 @@ public class HostRuntimeControl {
 
         if (stopped) {
             return;
+        }
+
+        String limiter = details.frameLimiterDescription();
+        if (limiter != null) {
+            listener.onHostInfoUpdate("Host frame limiter: " + limiter);
         }
 
         if (wantMetrics && details.hardwareMetricsVersion == 1) {

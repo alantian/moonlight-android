@@ -1,5 +1,6 @@
 package com.limelight.nvstream.http;
 
+import java.math.BigDecimal;
 import java.security.cert.X509Certificate;
 import java.util.Objects;
 
@@ -87,6 +88,11 @@ public class ComputerDetails {
     public boolean sleepSupported = false;
     public boolean sleepAllowed = false;
     public int hardwareMetricsVersion = 0;
+    // Frame limiter integration (informational only)
+    public boolean frameLimiterSupported = false;
+    public boolean frameLimiterEnabled = false;
+    public boolean virtualDisplayFrameLimiterEnabled = false;
+    public long frameLimiterFpsLimitMilliHz = 0;
     // PyroWave advertised unambiguously, and the UDP probe + wire budget v1 (PyroWave link calibration)
     public boolean pyroWaveAdvertised = false;
     public boolean pyroWaveCalibrationSupported = false;
@@ -169,6 +175,10 @@ public class ComputerDetails {
         this.sleepSupported = details.sleepSupported;
         this.sleepAllowed = details.sleepAllowed;
         this.hardwareMetricsVersion = details.hardwareMetricsVersion;
+        this.frameLimiterSupported = details.frameLimiterSupported;
+        this.frameLimiterEnabled = details.frameLimiterEnabled;
+        this.virtualDisplayFrameLimiterEnabled = details.virtualDisplayFrameLimiterEnabled;
+        this.frameLimiterFpsLimitMilliHz = details.frameLimiterFpsLimitMilliHz;
         this.pyroWaveAdvertised = details.pyroWaveAdvertised;
         this.pyroWaveCalibrationSupported = details.pyroWaveCalibrationSupported;
     }
@@ -176,6 +186,28 @@ public class ComputerDetails {
     // Vibeshine power action v1: the host advertised that this paired client may put it to sleep
     public boolean canRequestHostSleep() {
         return powerActionVersion == 1 && sleepSupported && sleepAllowed;
+    }
+
+    // Human-readable frame limiter state, or null if the host doesn't report one.
+    // This reflects host configuration, not proof that a game is being limited.
+    // A zero limit means the host follows the stream frame rate.
+    public String frameLimiterDescription() {
+        if (!frameLimiterSupported) {
+            return null;
+        }
+
+        String limit = frameLimiterFpsLimitMilliHz != 0 ?
+                new BigDecimal(frameLimiterFpsLimitMilliHz).movePointLeft(3).stripTrailingZeros().toPlainString() + " FPS" :
+                "stream FPS";
+        if (frameLimiterEnabled) {
+            return "On (" + limit + ")";
+        }
+        else if (virtualDisplayFrameLimiterEnabled) {
+            return "On for virtual displays (" + limit + ")";
+        }
+        else {
+            return "Off";
+        }
     }
 
     // Online, paired, idle and advertising PyroWave plus the calibration protocol, as Moonlight Qt's
@@ -200,6 +232,9 @@ public class ComputerDetails {
         str.append("Pair State: ").append(pairState).append("\n");
         str.append("Running Game ID: ").append(runningGameId).append("\n");
         str.append("HTTPS Port: ").append(httpsPort).append("\n");
+        if (frameLimiterSupported) {
+            str.append("Host Frame Limiter: ").append(frameLimiterDescription()).append("\n");
+        }
         return str.toString();
     }
 }
