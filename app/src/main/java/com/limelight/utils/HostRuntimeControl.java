@@ -182,7 +182,9 @@ public class HostRuntimeControl {
     }
 
     public void setBitrate(int kbps) {
-        setBitrateInternal(kbps, maxBitrateKbps);
+        // As Qt requestBitrateKbps: never below the current bitrate, so picking the current
+        // preset (e.g. an 800 Mbps PyroWave launch on a 500 Mbps-cap host) keeps it
+        setBitrateInternal(kbps, Math.max(maxBitrateKbps, currentBitrateKbps));
     }
 
     private void setBitrateInternal(int kbps, int ceiling) {

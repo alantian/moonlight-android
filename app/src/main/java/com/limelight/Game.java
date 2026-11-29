@@ -3504,8 +3504,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     }
 
-    // Same items, order and gating as the Qt (Select+L1+R1+A) and iOS (edge swipe)
-    // stream menus; "Toggle keyboard" is Android-only.
+    // Same bitrate items/presets as Qt and iOS; "Toggle keyboard" is Android-only.
     private void showGameMenu() {
         dismissGameMenu();
         final int current = hostRuntimeControl.getCurrentBitrateKbps();
