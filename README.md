@@ -51,6 +51,9 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 **Links**
 - `moonlight://stream?host=<name|uuid|address>&app=<app>` links start a stream on an already paired host after a Yes/No confirmation; pair/quit links are rejected, unknown hosts never contacted — same rules and wording as our Qt/iOS clients (from [MrOz59/Hestia](https://github.com/MrOz59/Hestia))
 
+**Diagnostics**
+- Settings > Debug logging (off by default, same setting as our Qt client): private debug log file and **Export logs (ZIP)** through the share sheet — system info, the newest debug logs and this run's logcat, with host IP addresses, pairing data, session keys, the client unique id and tokens removed (Qt's redaction rules). Secrets are also kept out of the normal log; typed keys are never logged
+
 ## Builds, branches, provenance
 
 - **Builds:** each `v<upstream>-vibe.<n>` tag (e.g. `v12.2-vibe.1`) is published automatically as a [GitHub Release](https://github.com/alantian/moonlight-android/releases) with the CI-built binaries. CI mirrors upstream's AppVeyor checks (`gradlew build connectedCheck`, lint).

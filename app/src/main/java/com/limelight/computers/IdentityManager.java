@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.security.SecureRandom;
 
 import com.limelight.LimeLog;
+import com.limelight.utils.LogRedactor;
 
 import android.content.Context;
 
@@ -22,6 +23,12 @@ public class IdentityManager {
         if (uniqueId == null) {
             uniqueId = generateNewUniqueId(c);
         }
+        LogRedactor.setUniqueId(uniqueId);
+    }
+
+    // The stored unique id without creating one (null if none yet), for log redaction
+    public static String peekUniqueId(Context c) {
+        return loadUniqueId(c);
     }
 
     public String getUniqueId() {
