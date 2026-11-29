@@ -686,7 +686,8 @@ Java_com_limelight_nvstream_jni_MoonBridge_startConnection(JNIEnv *env, jclass c
                                                            jint videoCapabilities,
                                                            jint colorSpace, jint colorRange,
                                                            jint supportedAudioCodecs,
-                                                           jboolean controllerHapticsPcm) {
+                                                           jboolean controllerHapticsPcm,
+                                                           jint pyrowaveLinkMbps, jint pyrowavePaceMbps) {
     SERVER_INFORMATION serverInfo = {
             .address = (*env)->GetStringUTFChars(env, address, 0),
             .serverInfoAppVersion = (*env)->GetStringUTFChars(env, appVersion, 0),
@@ -707,7 +708,10 @@ Java_com_limelight_nvstream_jni_MoonBridge_startConnection(JNIEnv *env, jclass c
             .encryptionFlags = ENCFLG_AUDIO,
             .colorSpace = colorSpace,
             .colorRange = colorRange,
-            .supportedAudioCodecs = supportedAudioCodecs
+            .supportedAudioCodecs = supportedAudioCodecs,
+            // PyroWave pacing hints; moonlight-common-c only announces them for a PyroWave stream
+            .pyrowaveLinkMbps = pyrowaveLinkMbps,
+            .pyrowavePaceMbps = pyrowavePaceMbps
     };
 
     jbyte* riAesKeyBuf = (*env)->GetByteArrayElements(env, riAesKey, NULL);

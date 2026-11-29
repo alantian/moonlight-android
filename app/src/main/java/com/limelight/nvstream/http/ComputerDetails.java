@@ -93,6 +93,9 @@ public class ComputerDetails {
     public boolean frameLimiterEnabled = false;
     public boolean virtualDisplayFrameLimiterEnabled = false;
     public long frameLimiterFpsLimitMilliHz = 0;
+    // PyroWave advertised unambiguously, and the UDP probe + wire budget v1 (PyroWave link calibration)
+    public boolean pyroWaveAdvertised = false;
+    public boolean pyroWaveCalibrationSupported = false;
 
     public ComputerDetails() {
         // Use defaults
@@ -176,6 +179,8 @@ public class ComputerDetails {
         this.frameLimiterEnabled = details.frameLimiterEnabled;
         this.virtualDisplayFrameLimiterEnabled = details.virtualDisplayFrameLimiterEnabled;
         this.frameLimiterFpsLimitMilliHz = details.frameLimiterFpsLimitMilliHz;
+        this.pyroWaveAdvertised = details.pyroWaveAdvertised;
+        this.pyroWaveCalibrationSupported = details.pyroWaveCalibrationSupported;
     }
 
     // Vibeshine power action v1: the host advertised that this paired client may put it to sleep
@@ -203,6 +208,13 @@ public class ComputerDetails {
         else {
             return "Off";
         }
+    }
+
+    // Online, paired, idle and advertising PyroWave plus the calibration protocol, as Moonlight Qt's
+    // NvComputer::canCalibratePyroWave() (the calibrator re-checks a fresh serverinfo)
+    public boolean canCalibratePyroWave() {
+        return state == State.ONLINE && pairState == PairingManager.PairState.PAIRED &&
+                pyroWaveCalibrationSupported && runningGameId == 0;
     }
 
     @Override

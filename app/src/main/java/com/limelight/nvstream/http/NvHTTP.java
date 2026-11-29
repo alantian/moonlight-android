@@ -53,6 +53,7 @@ import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.PairingManager.PairState;
 import com.limelight.nvstream.jni.MoonBridge;
 
+import okhttp3.Call;
 import okhttp3.ConnectionPool;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
@@ -407,6 +408,19 @@ public class NvHTTP {
                     parseXmlBoolean(getXmlString(serverInfo, "VirtualDisplayFrameLimiterEnabled", false));
             details.frameLimiterFpsLimitMilliHz = parseXmlUnsignedInt(getXmlString(serverInfo, "FrameLimiterFpsLimitMilliHz", false));
         }
+        // PyroWave link calibration (Moonlight Qt/iOS rules): SCM_PYROWAVE alone is SCM_MPEG2 on stock
+        // Sunshine, so require the unambiguous advertisement (as NvConnection) plus the probe versions
+        // PyroWaveLinkCalibrator needs; it checks PyroWaveUdpProbeBurstVersion itself, with an explanation.
+        long codecModes;
+        try {
+            codecModes = getServerCodecModeSupport(serverInfo);
+        } catch (NumberFormatException e) {
+            codecModes = 0;
+        }
+        details.pyroWaveAdvertised = (codecModes & MoonBridge.SCM_MASK_PYROWAVE_UNAMBIGUOUS) != 0;
+        details.pyroWaveCalibrationSupported = details.pyroWaveAdvertised &&
+                parseXmlInt(getXmlString(serverInfo, "PyroWaveUdpProbeVersion", false)) == 1 &&
+                parseXmlInt(getXmlString(serverInfo, "PyroWaveWireBudgetVersion", false)) == 1;
 
         details.pairState = getPairState(serverInfo);
         details.runningGameId = getCurrentGame(serverInfo);
@@ -1046,6 +1060,39 @@ public class NvHTTP {
             throw new HostHttpResponseException(500, "Host did not report the applied bitrate");
         }
         return applied;
+    }
+
+    /** An optional serverinfo field, or null. */
+    public static String getServerInfoTag(String serverInfo, String tag) throws XmlPullParserException, IOException {
+        return getXmlString(serverInfo, tag, false);
+    }
+
+    /** The host name or address this client reaches the PC under. */
+    public String getHostName() {
+        return baseUrlHttp.host();
+    }
+
+    public boolean hasServerCert() {
+        return serverCert != null;
+    }
+
+    /**
+     * Vibeshine PyroWave UDP probe (PyroWaveUdpProbeVersion=1): the pinned HTTPS request, not yet
+     * executed, to the already resolved address the UDP receiver uses, so that the sender and the
+     * receiver agree on the address family. The call's whole duration is bounded by timeoutMs.
+     */
+    Call newPyroWaveUdpProbeCall(String addressLiteral, String query, long timeoutMs) throws IOException {
+        if (serverCert == null) {
+            throw new IOException("A paired HTTPS host is required for PyroWave calibration");
+        }
+        HttpUrl base = getHttpsUrl(true).newBuilder().host(addressLiteral).build();
+        Request request = new Request.Builder().url(getCompleteUrl(base, "pyrowave-udp-probe", query)).get().build();
+        OkHttpClient client = httpClientLongConnectTimeout.newBuilder()
+                .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                .retryOnConnectionFailure(false)
+                .build();
+        return performAndroidTlsHack(client).newCall(request);
     }
 
     public static class SleepResult {

@@ -451,7 +451,8 @@ public class MoonBridge {
                                               int videoCapabilities,
                                               int colorSpace, int colorRange,
                                               int supportedAudioCodecs,
-                                              boolean controllerHapticsPcm);
+                                              boolean controllerHapticsPcm,
+                                              int pyrowaveLinkMbps, int pyrowavePaceMbps);
 
     public static native void stopConnection();
 

@@ -33,6 +33,7 @@ import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
+import com.limelight.utils.PyroWaveLinkCalibrator;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
@@ -589,6 +590,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setClientName(PreferenceConfiguration.getClientName(this, prefConfig))
                 .setClientVrrRequested(prefConfig.clientVrrRequested)
                 .setControllerHapticsPcm(dualSenseHapticsPcm)
+                // Only a pace calibrated against this host (Calibrate PyroWave Link); 0 is not sent
+                .setPyrowavePaceMbps(usePyrowave ? PyroWaveLinkCalibrator.calibratedPaceMbps(this,
+                        getIntent().getStringExtra(EXTRA_PC_UUID)) : 0)
                 .build();
 
         // Initialize the connection
