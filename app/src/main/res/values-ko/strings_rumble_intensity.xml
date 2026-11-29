@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rumble feel and controller rumble intensity; translations from DELOS-STREAM/DELOS-android@0f768dc3 -->
+<resources>
+    <string name="rumble_preset_original">원본</string>
+    <string name="rumble_feel_haptic">햅틱</string>
+    <string name="title_controller_rumble_intensity">컨트롤러 진동 강도</string>
+    <string name="help_controller_rumble_intensity">진동 스타일 적용 후 컨트롤러와 트리거 진동을 조절합니다. 100%%는 원래 강도이며 0%%는 끕니다. 기기 진동은 변경하지 않습니다.</string>
+</resources>

@@ -221,6 +221,22 @@
             android:summary="@string/summary_seekbar_vibrate_fallback_strength"
             android:text="@string/suffix_seekbar_vibrate_fallback_strength"
             android:title="@string/title_seekbar_vibrate_fallback_strength"/>
+        <ListPreference
+            android:key="list_rumble_feel"
+            android:title="@string/title_rumble_feel"
+            android:summary="@string/summary_rumble_feel"
+            android:entries="@array/rumble_feel_names"
+            android:entryValues="@array/rumble_feel_values"
+            android:defaultValue="ORIGINAL" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="controller_rumble_intensity"
+            android:defaultValue="100"
+            android:max="200"
+            seekbar:min="0"
+            seekbar:step="5"
+            android:summary="@string/help_controller_rumble_intensity"
+            android:text="@string/suffix_seekbar_vibrate_fallback_strength"
+            android:title="@string/title_controller_rumble_intensity"/>
         <CheckBoxPreference
             android:key="checkbox_dualsense_haptics"
             android:title="@string/title_checkbox_dualsense_haptics"

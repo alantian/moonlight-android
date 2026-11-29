@@ -151,6 +151,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private final SensorManager deviceSensorManager;
     private final SceManager sceManager;
     private final Handler mainThreadHandler;
+    // Null unless the user changed Rumble feel or Controller rumble intensity (stock rumble)
+    private final RumbleShaper rumbleShaper;
+    private final Object[] rumbleBoostTokens = new Object[16];
     private final HandlerThread backgroundHandlerThread;
     private final Handler backgroundThreadHandler;
     private boolean hasGameController;
@@ -183,6 +186,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         this.deviceSensorManager = (SensorManager) activityContext.getSystemService(Context.SENSOR_SERVICE);
         this.inputManager = (InputManager) activityContext.getSystemService(Context.INPUT_SERVICE);
         this.mainThreadHandler = new Handler(Looper.getMainLooper());
+        this.rumbleShaper = RumbleShaper.create(prefConfig.rumbleFeel, prefConfig.controllerRumbleIntensity);
+        for (int i = 0; i < rumbleBoostTokens.length; i++) {
+            rumbleBoostTokens[i] = new Object();
+        }
 
         // Create a HandlerThread to process battery state updates. These can be slow enough
         // that they lead to ANRs if we do them on the main thread.
@@ -335,6 +342,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         deviceVibrator.cancel();
+
+        for (Object token : rumbleBoostTokens) {
+            backgroundThreadHandler.removeCallbacksAndMessages(token);
+        }
 
         synchronized (waveformHapticsLock) {
             if (waveformHaptics != null) {
@@ -2168,12 +2179,71 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     }
 
     public void handleRumble(short controllerNumber, short lowFreqMotor, short highFreqMotor) {
-        boolean foundMatchingDevice = false;
-        boolean vibrated = false;
-
         if (stopped) {
             return;
         }
+
+        RumbleShaper shaper = rumbleShaper;
+        if (shaper == null) {
+            // Stock rumble: the host's values go straight to the controller
+            dispatchRumble(controllerNumber, lowFreqMotor, highFreqMotor, lowFreqMotor, highFreqMotor);
+            return;
+        }
+
+        synchronized (shaper) {
+            shaper.setRaw(controllerNumber, RumbleShaper.CHANNEL_LOW, lowFreqMotor);
+            shaper.setRaw(controllerNumber, RumbleShaper.CHANNEL_HIGH, highFreqMotor);
+            shapedRumble(shaper, controllerNumber, true, false);
+        }
+    }
+
+    // Must be called with the shaper locked, so a boost-end reissue can't interleave with host events.
+    private void shapedRumble(RumbleShaper shaper, short controllerNumber, boolean motors, boolean triggers) {
+        long now = SystemClock.uptimeMillis();
+        if (motors) {
+            short feltLow = shaper.feel(controllerNumber, RumbleShaper.CHANNEL_LOW, now);
+            short feltHigh = shaper.feel(controllerNumber, RumbleShaper.CHANNEL_HIGH, now);
+            // Controller rumble intensity applies to controllers, not to emulated device vibration
+            dispatchRumble(controllerNumber, shaper.scale(feltLow), shaper.scale(feltHigh), feltLow, feltHigh);
+        }
+        if (triggers) {
+            short feltLeft = shaper.feel(controllerNumber, RumbleShaper.CHANNEL_LEFT_TRIGGER, now);
+            short feltRight = shaper.feel(controllerNumber, RumbleShaper.CHANNEL_RIGHT_TRIGGER, now);
+            dispatchRumbleTriggers(controllerNumber, shaper.scale(feltLeft), shaper.scale(feltRight));
+        }
+        scheduleRumbleBoostEnd(shaper, controllerNumber, now);
+    }
+
+    // The Haptic feel's transient boost ends without a host event, so replay the held values then.
+    private void scheduleRumbleBoostEnd(RumbleShaper shaper, short controllerNumber, long now) {
+        if (controllerNumber < 0 || controllerNumber >= rumbleBoostTokens.length) {
+            return;
+        }
+        Object token = rumbleBoostTokens[controllerNumber];
+        backgroundThreadHandler.removeCallbacksAndMessages(token);
+        long delay = shaper.nextBoostEndMs(controllerNumber, now);
+        if (delay < 0) {
+            return;
+        }
+        final boolean motors = shaper.isBoosting(controllerNumber, RumbleShaper.CHANNEL_LOW, now) ||
+                shaper.isBoosting(controllerNumber, RumbleShaper.CHANNEL_HIGH, now);
+        final boolean triggers = shaper.isBoosting(controllerNumber, RumbleShaper.CHANNEL_LEFT_TRIGGER, now) ||
+                shaper.isBoosting(controllerNumber, RumbleShaper.CHANNEL_RIGHT_TRIGGER, now);
+        // Off the main thread: USB drivers rumble with blocking transfers
+        backgroundThreadHandler.postAtTime(() -> {
+            if (stopped) {
+                return;
+            }
+            synchronized (shaper) {
+                shapedRumble(shaper, controllerNumber, motors, triggers);
+            }
+        }, token, now + delay);
+    }
+
+    private void dispatchRumble(short controllerNumber, short lowFreqMotor, short highFreqMotor,
+                                short fallbackLowFreqMotor, short fallbackHighFreqMotor) {
+        boolean foundMatchingDevice = false;
+        boolean vibrated = false;
 
         // Control-stream callback thread: use the snapshot (see inputDeviceContextSnapshot).
         for (InputDeviceContext deviceContext : inputDeviceContextSnapshot) {
@@ -2224,7 +2294,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             // controls that triggered the rumble. Vibrate the device if
             // the user has requested that behavior.
             if (!foundMatchingDevice && prefConfig.onscreenController && !prefConfig.onlyL3R3 && prefConfig.vibrateOsc) {
-                rumbleSingleVibrator(deviceVibrator, lowFreqMotor, highFreqMotor);
+                rumbleSingleVibrator(deviceVibrator, fallbackLowFreqMotor, fallbackHighFreqMotor);
             }
             else if (foundMatchingDevice && !vibrated && prefConfig.vibrateFallbackToDevice) {
                 // We found a device to vibrate but it didn't have rumble support. The user
@@ -2233,9 +2303,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 // We cast the unsigned short value to a signed int before multiplying by
                 // the preferred strength. The resulting value is capped at 65534 before
                 // we cast it back to a short so it doesn't go above 100%.
-                short lowFreqMotorAdjusted = (short)(Math.min((((lowFreqMotor & 0xffff)
+                short lowFreqMotorAdjusted = (short)(Math.min((((fallbackLowFreqMotor & 0xffff)
                         * prefConfig.vibrateFallbackToDeviceStrength) / 100), Short.MAX_VALUE*2));
-                short highFreqMotorAdjusted = (short)(Math.min((((highFreqMotor & 0xffff)
+                short highFreqMotorAdjusted = (short)(Math.min((((fallbackHighFreqMotor & 0xffff)
                         * prefConfig.vibrateFallbackToDeviceStrength) / 100), Short.MAX_VALUE*2));
 
                 rumbleSingleVibrator(deviceVibrator, lowFreqMotorAdjusted, highFreqMotorAdjusted);
@@ -2248,6 +2318,20 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             return;
         }
 
+        RumbleShaper shaper = rumbleShaper;
+        if (shaper == null) {
+            dispatchRumbleTriggers(controllerNumber, leftTrigger, rightTrigger);
+            return;
+        }
+
+        synchronized (shaper) {
+            shaper.setRaw(controllerNumber, RumbleShaper.CHANNEL_LEFT_TRIGGER, leftTrigger);
+            shaper.setRaw(controllerNumber, RumbleShaper.CHANNEL_RIGHT_TRIGGER, rightTrigger);
+            shapedRumble(shaper, controllerNumber, false, true);
+        }
+    }
+
+    private void dispatchRumbleTriggers(short controllerNumber, short leftTrigger, short rightTrigger) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             for (InputDeviceContext deviceContext : inputDeviceContextSnapshot) {
                 if (deviceContext.controllerNumber == controllerNumber) {

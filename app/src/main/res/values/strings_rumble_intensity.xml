@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rumble feel and controller rumble intensity (after DELOS-STREAM/DELOS-android@0f768dc3; same string names) -->
+<resources>
+    <string name="title_rumble_feel">Rumble feel</string>
+    <string name="summary_rumble_feel">How game rumble feels on the controller. Original plays it as the host sends it. Haptic lifts quiet detail and preserves short transients for a crisp, DualSense-like feel.</string>
+    <string name="rumble_preset_original">Original</string>
+    <string name="rumble_feel_haptic">Haptic</string>
+    <string name="title_controller_rumble_intensity">Controller rumble intensity</string>
+    <string name="help_controller_rumble_intensity">Scales controller and trigger rumble after Rumble feel. 100%% is original strength; 0%% turns it off. Does not change device vibration.</string>
+</resources>

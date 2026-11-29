@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rumble feel and controller rumble intensity; translations from DELOS-STREAM/DELOS-android@0f768dc3 -->
+<resources>
+    <string name="rumble_preset_original">原始</string>
+    <string name="rumble_feel_haptic">触觉</string>
+    <string name="title_controller_rumble_intensity">控制器振动强度</string>
+    <string name="help_controller_rumble_intensity">在应用振动风格后调整控制器和扳机振动。100%%为原始强度，0%%为关闭。不影响设备振动。</string>
+</resources>
