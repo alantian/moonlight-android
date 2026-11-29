@@ -43,6 +43,7 @@ public class StreamConfiguration {
     private boolean enableUltraLowLatency;
     private boolean controllerHapticsPcm;
     private int pyrowavePaceMbps;
+    private int pyrowaveBitrate;
 
     public static class Builder {
         private StreamConfiguration config = new StreamConfiguration();
@@ -184,6 +185,13 @@ public class StreamConfiguration {
             return this;
         }
 
+        // PyroWave bitrate in Kbps (the "PyroWave bitrate" setting); 0 = use the stock bitrate.
+        // NvConnection applies it only once the host advertises PyroWave.
+        public StreamConfiguration.Builder setPyrowaveBitrate(int bitrateKbps) {
+            config.pyrowaveBitrate = Math.max(0, bitrateKbps);
+            return this;
+        }
+
         // Calibrated PyroWave frame pace for this host (x-ss-video[0].pyrowavePaceMbps); 0 = not sent
         public StreamConfiguration.Builder setPyrowavePaceMbps(int paceMbps) {
             config.pyrowavePaceMbps = Math.max(0, paceMbps);
@@ -269,6 +277,17 @@ public class StreamConfiguration {
     
     public boolean getControllerHapticsPcm() {
         return controllerHapticsPcm;
+    }
+
+    public int getPyrowaveBitrate() {
+        return pyrowaveBitrate;
+    }
+
+    /** PyroWave only: switches the stream to the PyroWave bitrate. */
+    void usePyrowaveBitrate() {
+        if (pyrowaveBitrate > 0) {
+            bitrate = pyrowaveBitrate;
+        }
     }
 
     public int getPyrowavePaceMbps() {

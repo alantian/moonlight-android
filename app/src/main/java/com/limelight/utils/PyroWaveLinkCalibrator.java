@@ -233,7 +233,7 @@ public class PyroWaveLinkCalibrator {
         if (hostLinkMbps > 0) capKbps = Math.min(capKbps, Math.min(hostLinkMbps, 3000) * 1000);
         if (localLinkMbps > 0) capKbps = Math.min(capKbps, Math.min(localLinkMbps, 3000) * 1000);
         // Adapt: Qt searches up to its quality targets' largest wire rate plus the 5% confirmation
-        // margin. Here the target is the bitrate setting, which Vibeshine (PyroWaveWireBudgetVersion=1)
+        // margin. Here the target is the PyroWave bitrate setting, which Vibeshine (PyroWaveWireBudgetVersion=1)
         // treats as the total wire budget.
         if (bitrateKbps > 0) {
             capKbps = Math.min(capKbps, Math.max(PyroWaveLinkPolicy.MINIMUM_KBPS, roundUpKbps(bitrateKbps / 0.95)));
@@ -340,7 +340,7 @@ public class PyroWaveLinkCalibrator {
                 pace.probe.missingTailFramePercent, pace.probe.worstFrameLossPercent));
         if (bitrateKbps > link.requestedKbps) {
             message.append(String.format(Locale.US,
-                    "\n\nThe bitrate setting (%d Mbps) is above the confirmed budget; lower it to %d Mbps or less.",
+                    "\n\nThe PyroWave bitrate setting (%d Mbps) is above the confirmed budget; lower it to %d Mbps or less.",
                     bitrateKbps / 1000, link.requestedKbps / 1000));
         }
         message.append("\n\nPyroWave streams to this host now ask it to pace frames at this speed.");

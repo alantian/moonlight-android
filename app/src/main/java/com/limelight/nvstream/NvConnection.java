@@ -303,6 +303,15 @@ public class NvConnection {
             pyrowaveOffered = false;
             context.connListener.displayTransientMessage("Your host PC doesn't support PyroWave (it needs Vibeshine). The stream will use another codec.");
         }
+        if (pyrowaveOffered && context.streamConfig.getPyrowaveBitrate() > 0) {
+            // As iOS and Moonlight Qt: request PyroWave alone at the PyroWave bitrate. A host whose
+            // RTSP DESCRIBE lacks the PyroWave markers then fails the handshake instead of
+            // negotiating a stock codec at a PyroWave-sized bitrate. Stock hosts never get here.
+            context.streamConfig.removeSupportedVideoFormats(~MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE);
+            context.streamConfig.usePyrowaveBitrate();
+            LimeLog.info("PyroWave offered alone at the PyroWave bitrate: " +
+                    context.streamConfig.getBitrate() + " Kbps");
+        }
 
         context.negotiatedHdr = (context.streamConfig.getSupportedVideoFormats() & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0;
         int hdrCodecModes = MoonBridge.SCM_HEVC_MAIN10 | MoonBridge.SCM_AV1_MAIN10;
@@ -497,6 +506,16 @@ public class NvConnection {
                     (context.clientWarningMessage != null ? " (" + context.clientWarningMessage + ")" : ""));
             context.connListener.displayClientWarning(context.clientWarning.trim(), context.clientWarningMessage);
         }
+    }
+
+    /** The video formats offered to the host (PyroWave alone once it is requested alone). */
+    public int getOfferedVideoFormats() {
+        return context.streamConfig.getSupportedVideoFormats();
+    }
+
+    /** The bitrate this stream launches with: the PyroWave bitrate once PyroWave is offered. */
+    public int getLaunchBitrateKbps() {
+        return context.streamConfig.getBitrate();
     }
 
     /** True once the host was identified as GFE (NVIDIA server software). */

@@ -102,6 +102,7 @@
     <string name="conn_error_title">Connection Error</string>
     <string name="conn_error_msg">Failed to start</string>
     <string name="conn_error_pacing_hint">The host refused the stream settings. This may be because the requested bitrate or frame rate (plus FEC overhead) exceeds the host\'s video pacing limit. If so, lowering the bitrate or frame rate may help.</string>
+    <string name="conn_error_pyrowave_only_hint">The stream asked for PyroWave only and the host didn\'t offer it for this launch. Choose another video codec for this host.</string>
     <string name="conn_terminated_title">Connection Terminated</string>
     <string name="conn_terminated_msg">The connection was terminated.</string>
     <string name="error_code_prefix">Error code:</string>
@@ -322,6 +323,8 @@
     <string name="title_disable_frame_drop">Never drop frames</string>
     <string name="summary_disable_frame_drop">May reduce micro-stuttering on some devices, but can increase latency</string>
     <string name="title_video_format">Change codec settings</string>
+    <string name="title_pyrowave_bitrate">PyroWave bitrate</string>
+    <string name="summary_pyrowave_bitrate">Used instead of the video bitrate when PyroWave is the video codec and the host supports it (Vibeshine). PyroWave needs a wired LAN with this much bandwidth to spare. Run Calibrate PyroWave Link (host menu) to check it.</string>
     <string name="title_pyrowave_late_frames">PyroWave late frames</string>
     <string name="summary_pyrowave_late_frames">Only used with PyroWave and host frame timing pacing: a frame still arriving when it should be ready is cut short and shown with what has arrived, a little blurred, rather than shown a refresh late. Cutting more frames means fewer stutters on a busy network, but more blur.</string>
     <string name="title_pyrowave_hold_last_frame">Hold Last Good PyroWave Frame</string>
@@ -449,7 +452,7 @@
     <string name="sleep_host_failed">The host refused the sleep request</string>
     <string name="sleep_host_unknown">Sleep request outcome unknown; the host may already be asleep</string>
     <string name="pcview_menu_calibrate_pyrowave">Calibrate PyroWave Link</string>
-    <string name="pyrowave_calibration_intro">Measures UDP delivery from %1$s to this device at your bitrate (%2$d Mbps) and %3$d FPS, then finds the fastest frame pacing without packet loss. PyroWave streams to this host then ask it to pace frames at that speed.\n\nTakes about a minute and briefly uses the full link. End any stream on the host first.</string>
+    <string name="pyrowave_calibration_intro">Measures UDP delivery from %1$s to this device at your PyroWave bitrate (%2$d Mbps) and %3$d FPS, then finds the fastest frame pacing without packet loss. PyroWave streams to this host then ask it to pace frames at that speed.\n\nTakes about a minute and briefly uses the full link. End any stream on the host first.</string>
     <string name="pyrowave_calibration_unsupported">PyroWave streaming is available on %1$s. To calibrate, use a host version that supports UDP bandwidth testing.</string>
     <string name="pyrowave_calibration_busy">The host is busy. Finish the active stream before calibrating.</string>
     <string name="pyrowave_calibration_start">Start</string>
