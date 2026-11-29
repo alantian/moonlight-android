@@ -42,6 +42,7 @@ public class StreamConfiguration {
     private int supportedAudioCodecs;
     private boolean enableUltraLowLatency;
     private boolean controllerHapticsPcm;
+    private int pyrowavePaceMbps;
 
     public static class Builder {
         private StreamConfiguration config = new StreamConfiguration();
@@ -183,6 +184,12 @@ public class StreamConfiguration {
             return this;
         }
 
+        // Calibrated PyroWave frame pace for this host (x-ss-video[0].pyrowavePaceMbps); 0 = not sent
+        public StreamConfiguration.Builder setPyrowavePaceMbps(int paceMbps) {
+            config.pyrowavePaceMbps = Math.max(0, paceMbps);
+            return this;
+        }
+
         public StreamConfiguration build() {
             return config;
         }
@@ -262,6 +269,10 @@ public class StreamConfiguration {
     
     public boolean getControllerHapticsPcm() {
         return controllerHapticsPcm;
+    }
+
+    public int getPyrowavePaceMbps() {
+        return pyrowavePaceMbps;
     }
 
     public int getSupportedVideoFormats() {
