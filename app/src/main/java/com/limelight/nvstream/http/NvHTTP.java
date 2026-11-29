@@ -501,7 +501,7 @@ public class NvHTTP {
         }
         
         if (response.code() == 404) {
-            throw new FileNotFoundException(completeUrl.toString());
+            throw new FileNotFoundException(getLoggableUrl(baseUrl, path, query).toString());
         }
         else {
             throw new HostHttpResponseException(response.code(), response.message());
