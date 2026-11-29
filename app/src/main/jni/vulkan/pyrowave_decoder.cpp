@@ -1,5 +1,6 @@
 #include "pyrowave_decoder.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -15,7 +16,6 @@ typedef VkQueueGlobalPriorityKHR VkQueueGlobalPriority;
 #include "pyrowave.h"
 
 #include "frame_pacer.h"
-#include "pyrowave_bitstream.h"
 
 #define LOG_TAG "PyroWave"
 #define ALOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
@@ -421,32 +421,16 @@ namespace {
     constexpr uint32_t kGeometryConfirmFrames = 3;
 }
 
-bool PyrowaveDecoder::followGeometry(const uint8_t* data, size_t size, const Gap* gaps, size_t gapCount) {
-    using namespace pyrowave_bitstream;
-
-    // Record framing starts each frame with its sequence header. If it was lost, or the frame is
-    // framed otherwise, the decoder judges the frame.
-    for (size_t i = 0; i < gapCount; i++) {
-        if (gaps[i].offset < kHeaderSize) {
-            return true;
-        }
-    }
-    SequenceHeader header {};
-    if (!readSequenceHeader(data, size, header) || header.code != 0) {
-        return true;
-    }
-    if (header.width == width_ && header.height == height_ && !header.chroma444) {
-        pendingFrames_ = 0;
-        return true;
-    }
-
-    if (pendingFrames_ != 0 && header.width == pendingWidth_ && header.height == pendingHeight_ &&
+bool PyrowaveDecoder::followGeometry(const PyroWaveFraming::StreamGeometry& header) {
+    const uint32_t width = static_cast<uint32_t>(header.width);
+    const uint32_t height = static_cast<uint32_t>(header.height);
+    if (pendingFrames_ != 0 && width == pendingWidth_ && height == pendingHeight_ &&
             header.chroma444 == pendingChroma444_) {
         pendingFrames_++;
     }
     else {
-        pendingWidth_ = header.width;
-        pendingHeight_ = header.height;
+        pendingWidth_ = width;
+        pendingHeight_ = height;
         pendingChroma444_ = header.chroma444;
         pendingFrames_ = 1;
     }
@@ -456,26 +440,28 @@ bool PyrowaveDecoder::followGeometry(const uint8_t* data, size_t size, const Gap
     pendingFrames_ = 0;
 
     char sizeText[32];
-    snprintf(sizeText, sizeof(sizeText), "%ux%u", header.width, header.height);
+    snprintf(sizeText, sizeof(sizeText), "%ux%u", width, height);
     char negotiated[32];
     snprintf(negotiated, sizeof(negotiated), "%ux%u", negotiatedWidth_, negotiatedHeight_);
 
+    // The sequence header's 14-bit fields already limit it to PyroWaveFraming::k_MaxExtent
     std::string unsupported;
     if (header.chroma444) {
         unsupported = "the host sends 4:4:4, which this client doesn't decode";
     }
-    else if (header.width > negotiatedWidth_ || header.height > negotiatedHeight_) {
+    else if (width > negotiatedWidth_ || height > negotiatedHeight_) {
         unsupported = std::string("the host sends ") + sizeText + ", larger than the negotiated " + negotiated;
     }
-    else if ((header.width & 1) || (header.height & 1) || header.width > kMaxExtent || header.height > kMaxExtent) {
+    else if (header.width <= 0 || header.height <= 0 || (width & 1) || (height & 1) ||
+             header.width > PyroWaveFraming::k_MaxExtent || header.height > PyroWaveFraming::k_MaxExtent) {
         unsupported = std::string("the host sends ") + sizeText + ", which PyroWave 4:2:0 can't decode";
     }
     if (unsupported.empty()) {
         // Waits for the GPU to be done with the old decoder's work
         api.decoderDestroy(decoder_);
         decoder_ = nullptr;
-        width_ = header.width;
-        height_ = header.height;
+        width_ = width;
+        height_ = height;
         if (!createDecoder()) {
             unsupported = std::string("the host sends ") + sizeText + " instead of the negotiated " + negotiated +
                           ", and the decoder couldn't be made at that size";
@@ -519,80 +505,74 @@ PyrowaveDecoder::~PyrowaveDecoder() {
     if (sampler_) vk_.vkDestroySampler(device, sampler_, nullptr);
 }
 
-PyrowavePlanes* PyrowaveDecoder::decode(const uint8_t* data, size_t size, const Gap* gaps, size_t gapCount,
-                                        const std::vector<size_t>* recordStarts, Partial partial,
+PyrowavePlanes* PyrowaveDecoder::decode(const uint8_t* data, size_t size,
+                                        const std::vector<PyroWaveFraming::Segment>& packets, size_t criticalPackets,
                                         uint64_t* readyValue) {
-    if (geometryUnsupported_ || !followGeometry(data, size, gaps, gapCount) || !decoder_) {
+    if (geometryUnsupported_ || !decoder_) {
         return nullptr;
     }
 
-    // Each frame arrives on its own, so anything left from an earlier one is stale
-    api.decoderClear(decoder_);
-
-    if (partial != Partial::None) {
-        const bool pushed = recordStarts
-                ? pushArrivedRecords(data, size, gaps, gapCount, recordStarts->data(), recordStarts->size(),
-                                     [&](size_t offset, size_t length) {
-                                         return api.decoderPushPacket(decoder_, data + offset, length) == PYROWAVE_SUCCESS;
-                                     })
-                : pushPartialFrame(data, size, gaps, gapCount);
-        if (!pushed) {
-            partialDropped_++;
-            return nullptr;
-        }
-    }
-    else {
-        // Without padding records, that's the whole frame in one go
-        pyrowave_result result = PYROWAVE_SUCCESS;
-        const bool pushed = pushRecords(data, size, [&](size_t offset, size_t length) {
-            result = api.decoderPushPacket(decoder_, data + offset, length);
-            return result == PYROWAVE_SUCCESS;
-        });
-        if (!pushed && result == PYROWAVE_SUCCESS) {
-            result = PYROWAVE_ERROR_INVALID_ARGUMENT;
-        }
-        if (result != PYROWAVE_SUCCESS) {
-            if (!loggedFailure_) {
-                ALOGE("Invalid frame (%d)", result);
+    // LZ4 detail groups are only accepted where they were negotiated, which this client never does
+    const auto parse = [&]() {
+        const PyroWaveFraming::StreamGeometry geometry {static_cast<int>(width_), static_cast<int>(height_), false};
+        return PyroWaveFraming::parse(data, size, packets, criticalPackets, geometry, parsed_, parseError_, false);
+    };
+    const bool partialInput = std::any_of(packets.begin(), packets.end(),
+                                          [](const PyroWaveFraming::Segment& packet) { return packet.lost; });
+    if (!parse()) {
+        // A host may stream a smaller size than negotiated: follow it once frames agree on it
+        if (!parsed_.geometryMismatch || !followGeometry(parsed_.announcedGeometry) || !decoder_ || !parse()) {
+            if (partialInput) {
+                partialDropped_++;
+            }
+            else if (!loggedFailure_ && !parsed_.geometryMismatch) {
+                ALOGE("Invalid frame: %s", parseError_.c_str());
                 loggedFailure_ = true;
             }
             return nullptr;
         }
     }
+    pendingFrames_ = 0;
 
-    if (!api.decoderDecodeIsReady(decoder_, false)) {
-        // Missing blocks decode as zero (a little blur), which beats dropping the frame. PyroWave
-        // wants the two coarsest levels complete and nine tenths of the blocks, as it does by
-        // default, told which blocks were lost rather than never sent. A frame cut short at its
-        // deadline needs only the coarsest levels: it's missing the finest blocks at its end,
-        // and was only cut with most of its packets in. Dropping it would leave the frame before
-        // on screen for another frame, worse than the late frame it was cut short to avoid. In
-        // record framing, callbacks.c already checked that the coarsest level arrived, and
-        // which blocks were sent can't be told, so it needs nothing more.
-        bool ready;
-        if (partial == Partial::None) {
-            ready = api.decoderDecodeIsReady(decoder_, true);
-        }
-        else if (recordStarts) {
-            ready = api.decoderDecodeIsReadyWithSideband(decoder_, true, 0, 0.0f, nullptr, 0);
-        }
-        else {
-            ready = api.decoderDecodeIsReadyWithSideband(decoder_, true, 2, partial == Partial::Cut ? 0.0f : 0.9f,
-                                                         lostBlocks_.data(), lostBlocks_.size());
-        }
-        if (!ready) {
-            if (partial != Partial::None) {
+    // Each frame arrives on its own, so anything left from an earlier one is stale
+    api.decoderClear(decoder_);
+    for (const PyroWaveFraming::Span& span : parsed_.spans) {
+        const uint8_t* base = span.expanded ? parsed_.expanded.data() : data;
+        const pyrowave_result result = api.decoderPushPacket(decoder_, base + span.offset, span.size);
+        if (result != PYROWAVE_SUCCESS) {
+            if (!loggedFailure_) {
+                ALOGE("Invalid frame (%d)", result);
+                loggedFailure_ = true;
+            }
+            if (parsed_.partial) {
                 partialDropped_++;
             }
             return nullptr;
         }
-        if (partial != Partial::None) {
-            partialDecoded_++;
+    }
+
+    if (!parsed_.partial) {
+        if (!api.decoderDecodeIsReady(decoder_, false)) {
+            if (!loggedFailure_) {
+                ALOGE("Frame is incomplete");
+                loggedFailure_ = true;
+            }
+            return nullptr;
         }
-        else if (!loggedFailure_) {
-            ALOGW("Decoding an incomplete frame");
-            loggedFailure_ = true;
+    }
+    else {
+        // Missing blocks decode as zero (a little blur), which beats dropping the frame, as long
+        // as the coarsest wavelet level arrived: the host protects it with parity and sends it
+        // first, and the parser checks it, since PyroWave's own check can't tell a lost block
+        // from an all-zero one that was never sent. That holds for a frame cut short at its
+        // deadline too: dropping it would leave the frame before on screen for another frame,
+        // worse than the late frame it was cut short to avoid.
+        if (!parsed_.coarseLevelIntact ||
+                !api.decoderDecodeIsReadyWithSideband(decoder_, true, 0, 0.0f, nullptr, 0)) {
+            partialDropped_++;
+            return nullptr;
         }
+        partialDecoded_++;
     }
 
     PyrowavePlanes* planes = acquirePlanes();
@@ -646,12 +626,6 @@ PyrowavePlanes* PyrowaveDecoder::decode(const uint8_t* data, size_t size, const 
         }
     }
     return planes;
-}
-
-bool PyrowaveDecoder::pushPartialFrame(const uint8_t* data, size_t size, const Gap* gaps, size_t gapCount) {
-    return pushArrivedBlocks(data, size, gaps, gapCount, width_, height_, lostBlocks_, [&](size_t offset, size_t length) {
-        return api.decoderPushPacket(decoder_, data + offset, length) == PYROWAVE_SUCCESS;
-    });
 }
 
 void PyrowaveDecoder::release(PyrowavePlanes* planes) {

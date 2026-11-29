@@ -18,6 +18,11 @@
 #define PARTIAL_KIND_CUT 2  // Cut short at its deadline (only the Vulkan renderer tells; see
                             // LiSetVideoReassemblyDeadlineCallback())
 
+// A PyroWave packet map entry: the packet's length, and flags. Matches MoonBridge.PYROWAVE_PACKET_*.
+#define PYROWAVE_PACKET_LOST 0x80000000u         // Lost; zero-filled in the frame
+#define PYROWAVE_PACKET_RECORD_START 0x40000000u // The host flagged it as starting with a record
+#define PYROWAVE_PACKET_LENGTH_MASK 0x3FFFFFFFu
+
 static OpusMSDecoder* Decoder;
 static OPUS_MULTISTREAM_CONFIGURATION OpusConfig;
 
@@ -104,7 +109,7 @@ Java_com_limelight_nvstream_jni_MoonBridge_init(JNIEnv *env, jclass clazz) {
     BridgeDrStartMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrStart", "()V");
     BridgeDrStopMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrStop", "()V");
     BridgeDrCleanupMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrCleanup", "()V");
-    BridgeDrSubmitDecodeUnitMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrSubmitDecodeUnit", "([BIIIICJJJ[I[II)I");
+    BridgeDrSubmitDecodeUnitMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrSubmitDecodeUnit", "([BIIIICJJJ[III)I");
     BridgeArInitMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeArInit", "(III)I");
     BridgeArStartMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeArStart", "()V");
     BridgeArStopMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeArStop", "()V");
@@ -181,16 +186,15 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     PLENTRY currentEntry;
     int offset;
 
-    // A partial frame's gaps, as offset and length pairs into the frame data, and in record
-    // framing where records start in it (an empty array if nowhere but the frame's start).
+    // A partial frame's packet map (PYROWAVE_PACKET_*): one entry per packet of picture data, in
+    // order, for the shared PyroWave framing parser, which skips the records that lost bytes and
+    // resumes at packets the host flagged as starting with a record.
     // alantian/moonlight-common-c delivers every PyroWave frame, marking each lost packet
     // with a zero-filled BUFFER_TYPE_LOST entry (no partialFrame flag or capability).
-    jintArray missingRanges = NULL;
-    jint* missing = NULL;
+    jintArray packetMap = NULL;
+    jint* packets = NULL;
+    int packetCount = 0;
     int missingCount = 0;
-    jintArray recordStartOffsets = NULL;
-    jint* recordStarts = NULL;
-    int recordStartCount = 0;
     // PyroWave buffers are one per packet. The host announces how many leading packets hold the
     // sequence header and the coarsest level (pyrowaveCriticalPackets, 0 if unknown); a frame
     // that lost any of them can't be decoded.
@@ -203,9 +207,6 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
                 criticalLost = true;
             }
         }
-        else if (currentEntry->bufferType == BUFFER_TYPE_RECORD_START) {
-            recordStartCount++;
-        }
     }
 
     // Whether, and how, the frame is partial (MoonBridge.PARTIAL_KIND_*). This moonlight-common-c
@@ -214,32 +215,16 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     // renderer tells a frame cut short from its deadline. Either way it has gaps.
     const jint partialKind = missingCount != 0 ? PARTIAL_KIND_LOST : PARTIAL_KIND_NONE;
 
-    // A frame that lost any of its critical packets can't be decoded. Nor can one from a host
-    // that lays its records out on packets (it flags record starts) unless the host said which
-    // packets are critical: its blocks are in no particular order, so it's parsed around its gaps
-    // from the record starts, and only decoded knowing its coarsest level arrived.
-    // MoreOrLessSoftware/moonlight-common-c doesn't deliver such frames; this one does, so they
-    // are dropped here.
-    if (missingCount != 0 &&
-            (criticalLost || (recordStartCount != 0 && decodeUnit->pyrowaveCriticalPackets == 0))) {
+    // A frame that lost any of its critical packets can't be decoded (the parser would say its
+    // coarsest level is incomplete), so it isn't passed on
+    if (missingCount != 0 && criticalLost) {
         return DR_OK;
     }
 
     if (missingCount != 0) {
-        missing = malloc(sizeof(*missing) * 2 * missingCount);
-        if (missing == NULL) {
+        packets = malloc(sizeof(*packets) * index);
+        if (packets == NULL) {
             return DR_OK;
-        }
-        missingCount = 0;
-        // What MoreOrLessSoftware/moonlight-common-c flags as DECODE_UNIT.partialRecords
-        if (recordStartCount != 0) {
-            // At least one, so it's never NULL
-            recordStarts = malloc(sizeof(*recordStarts) * (recordStartCount + 1));
-            if (recordStarts == NULL) {
-                free(missing);
-                return DR_OK;
-            }
-            recordStartCount = 0;
         }
     }
 
@@ -249,10 +234,9 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
         if (currentEntry->bufferType == BUFFER_TYPE_LOST) {
             // The entry is zero-filled, so the gap holds zeros
             (*env)->SetByteArrayRegion(env, DecodedFrameBuffer, offset, currentEntry->length, (jbyte*)currentEntry->data);
-            if (missing != NULL) {
-                missing[missingCount * 2] = offset;
-                missing[missingCount * 2 + 1] = currentEntry->length;
-                missingCount++;
+            if (packets != NULL) {
+                packets[packetCount++] = (jint)(PYROWAVE_PACKET_LOST |
+                                                ((unsigned int)currentEntry->length & PYROWAVE_PACKET_LENGTH_MASK));
             }
             offset += currentEntry->length;
         }
@@ -268,23 +252,23 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
                                               DecodedFrameBuffer, currentEntry->length, currentEntry->bufferType,
                                               decodeUnit->frameNumber, decodeUnit->frameType, (jchar)decodeUnit->frameHostProcessingLatency,
                                               (jlong)decodeUnit->receiveTimeUs, (jlong)decodeUnit->enqueueTimeUs, (jlong)decodeUnit->presentationTimeUs,
-                                              NULL, NULL, PARTIAL_KIND_NONE);
+                                              NULL, 0, PARTIAL_KIND_NONE);
             if ((*env)->ExceptionCheck(env)) {
                 // We will crash here
-                free(missing);
-                free(recordStarts);
+                free(packets);
                 (*JVM)->DetachCurrentThread(JVM);
                 return DR_OK;
             }
             else if (ret != DR_OK) {
-                free(missing);
-                free(recordStarts);
+                free(packets);
                 return ret;
             }
         }
         else {
-            if (recordStarts != NULL && currentEntry->bufferType == BUFFER_TYPE_RECORD_START) {
-                recordStarts[recordStartCount++] = offset;
+            if (packets != NULL) {
+                packets[packetCount++] = (jint)((currentEntry->bufferType == BUFFER_TYPE_RECORD_START ?
+                                                 PYROWAVE_PACKET_RECORD_START : 0) |
+                                                ((unsigned int)currentEntry->length & PYROWAVE_PACKET_LENGTH_MASK));
             }
             (*env)->SetByteArrayRegion(env, DecodedFrameBuffer, offset, currentEntry->length, (jbyte*)currentEntry->data);
             offset += currentEntry->length;
@@ -293,30 +277,15 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
         currentEntry = currentEntry->next;
     }
 
-    if (missing != NULL) {
-        missingRanges = (*env)->NewIntArray(env, missingCount * 2);
-        if (missingRanges != NULL) {
-            (*env)->SetIntArrayRegion(env, missingRanges, 0, missingCount * 2, missing);
+    if (packets != NULL) {
+        packetMap = (*env)->NewIntArray(env, packetCount);
+        if (packetMap != NULL) {
+            (*env)->SetIntArrayRegion(env, packetMap, 0, packetCount, packets);
         }
-        free(missing);
-        if (missingRanges == NULL) {
-            // Without the gaps the frame can't be read
+        free(packets);
+        if (packetMap == NULL) {
+            // Without its packet map the frame can't be read
             (*env)->ExceptionClear(env);
-            free(recordStarts);
-            return DR_OK;
-        }
-    }
-    if (recordStarts != NULL) {
-        recordStartOffsets = (*env)->NewIntArray(env, recordStartCount);
-        if (recordStartOffsets != NULL) {
-            (*env)->SetIntArrayRegion(env, recordStartOffsets, 0, recordStartCount, recordStarts);
-        }
-        free(recordStarts);
-        if (recordStartOffsets == NULL) {
-            (*env)->ExceptionClear(env);
-            if (missingRanges != NULL) {
-                (*env)->DeleteLocalRef(env, missingRanges);
-            }
             return DR_OK;
         }
     }
@@ -325,12 +294,9 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
                                        DecodedFrameBuffer, offset, BUFFER_TYPE_PICDATA,
                                        decodeUnit->frameNumber, decodeUnit->frameType, (jchar)decodeUnit->frameHostProcessingLatency,
                                        (jlong)decodeUnit->receiveTimeUs, (jlong)decodeUnit->enqueueTimeUs, (jlong)decodeUnit->presentationTimeUs,
-                                       missingRanges, recordStartOffsets, partialKind);
-    if (missingRanges != NULL) {
-        (*env)->DeleteLocalRef(env, missingRanges);
-    }
-    if (recordStartOffsets != NULL) {
-        (*env)->DeleteLocalRef(env, recordStartOffsets);
+                                       packetMap, (jint)decodeUnit->pyrowaveCriticalPackets, partialKind);
+    if (packetMap != NULL) {
+        (*env)->DeleteLocalRef(env, packetMap);
     }
     if ((*env)->ExceptionCheck(env)) {
         // We will crash here

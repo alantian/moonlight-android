@@ -94,15 +94,16 @@ public:
     // Surface MediaCodec writes into. Owned by the renderer. Null for PyroWave.
     ANativeWindow* decoderWindow() const { return decoderWindow_; }
 
-    // Decodes a PyroWave frame, which may have lost some of its data (gaps) or been cut short,
-    // and queues it to be shown. lastPacketUs is when its last packet arrived, on
-    // moonlight-common-c's clock. False if it couldn't be decoded.
+    // Decodes a PyroWave frame, which may have lost some of its packets or been cut short, and
+    // queues it to be shown. A partial frame comes with its packet map and critical packet count
+    // (see PyrowaveDecoder::decode()); a whole one with none. lastPacketUs is when its last
+    // packet arrived, on moonlight-common-c's clock. False if it couldn't be decoded.
     //
     // moonlight-common-c is told when to cut short frames still arriving as they arrive (see
     // updatePartialDeadline()). It's called on moonlight-common-c's decoder thread.
-    bool submitPyrowaveFrame(const uint8_t* data, size_t size, const PyrowaveDecoder::Gap* gaps, size_t gapCount,
-                             const std::vector<size_t>* recordStarts, PyrowaveDecoder::Partial partial,
-                             int64_t hostPtsNs, int64_t lastPacketUs);
+    bool submitPyrowaveFrame(const uint8_t* data, size_t size, const std::vector<PyroWaveFraming::Segment>& packets,
+                             size_t criticalPackets, PyrowaveDecoder::Partial partial, int64_t hostPtsNs,
+                             int64_t lastPacketUs);
 
     // What the last PyroWave frames did about a stream size other than the negotiated one
     // (PyrowaveDecoder::GeometryEvent as an int), cleared by reading it, and why the size can't
