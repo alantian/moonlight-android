@@ -5,6 +5,9 @@ tuned for the [Vibeshine](https://github.com/Nonary/vibeshine) host while stayin
 Sunshine and GFE (every addition is feature-detected and falls back to upstream behaviour).
 
 [![Build (vibe)](https://github.com/alantian/moonlight-android/actions/workflows/build.yml/badge.svg?branch=vibe)](https://github.com/alantian/moonlight-android/actions/workflows/build.yml?query=branch%3Avibe)
+[![Latest release](https://img.shields.io/github/v/release/alantian/moonlight-android?label=download)](https://github.com/alantian/moonlight-android/releases/latest)
+
+**Download:** [latest release](https://github.com/alantian/moonlight-android/releases/latest) — APK (root and non-root variants). Every push to `vibe` is also built by [CI](https://github.com/alantian/moonlight-android/actions/workflows/build.yml?query=branch%3Avibe) (development builds under *Artifacts*; GitHub login required).
 
 
 ## What this fork adds over upstream
@@ -39,10 +42,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 
 ## Builds, branches, provenance
 
-- **Builds:** debug APKs are attached to every green
-  [CI run on `vibe`](https://github.com/alantian/moonlight-android/actions/workflows/build.yml?query=branch%3Avibe)
-  (Artifacts section). CI mirrors upstream's AppVeyor checks (`gradlew build connectedCheck`, lint).
-  Tested snapshots are tagged `v<upstream>-vibe.<n>` (e.g. `v12.2-vibe.1`).
+- **Builds:** each `v<upstream>-vibe.<n>` tag (e.g. `v12.2-vibe.1`) is published automatically as a [GitHub Release](https://github.com/alantian/moonlight-android/releases) with the CI-built binaries. CI mirrors upstream's AppVeyor checks (`gradlew build connectedCheck`, lint).
 - **Branches:** `vibe` = this fork (default). `master` = exact mirror of upstream (only fast-forwarded,
   e.g. via GitHub's "Sync fork"). Upstream is merged into `vibe` (never rebased), so history stays intact.
 - **Provenance:** features from other repos are cherry-picked with `-x` keeping their original authors
