@@ -21,12 +21,13 @@ import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.computers.IdentityManager;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
@@ -249,51 +250,104 @@ public final class DebugLogs {
         s.append("Debug mode: ").append(enabled ? "on" : "off").append("\n");
         s.append("Log file: ").append(enabled && fileHandler != null ? "yes (private app storage)" : "(logcat only)").append("\n");
 
-        s.append("\nNotes: logs are redacted for export (host IP addresses replaced with <ip#N>, pairing data, session keys, client unique id and tokens removed).\n");
+        s.append("\nNotes: logs are redacted for export (host IP addresses replaced with <ip#N>, MAC addresses replaced with <mac#N>, pairing data, session keys, client unique id and tokens removed).\n");
         s.append("logcat.txt holds this process's log since it started (system log buffer, may be truncated); Moonlight-*.log are the debug log files of the most recent runs.\n");
         return s.toString();
     }
 
-    // This process's logcat (apps can read their own log lines without a permission)
-    private static byte[] readLogcat() {
+    // This process's logcat (apps can read their own log lines without a permission),
+    // copied to a file so the export can read it twice without holding it in memory
+    private static File readLogcat(File dir) throws IOException {
         String[] cmd = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N ?
                 new String[] {"logcat", "-d", "-v", "threadtime", "--pid=" + Process.myPid()} :
                 new String[] {"logcat", "-d", "-v", "threadtime"};
+        File file = new File(dir, "logcat.tmp");
         java.lang.Process p = null;
-        try {
-            p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-            p.getOutputStream().close();
-            return readCapped(p.getInputStream());
-        } catch (IOException e) {
-            return ("Unable to read logcat: " + e.getMessage() + "\n").getBytes(StandardCharsets.UTF_8);
+        try (OutputStream out = new FileOutputStream(file)) {
+            try {
+                p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+                p.getOutputStream().close();
+                copyCapped(p.getInputStream(), out);
+            } catch (IOException e) {
+                out.write(("Unable to read logcat: " + e.getMessage() + "\n").getBytes(StandardCharsets.UTF_8));
+            }
         } finally {
             if (p != null) {
                 p.destroy();
             }
         }
+        return file;
     }
 
-    private static byte[] readCapped(InputStream in) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
+    private static final byte[] TRUNCATED = "\n[export: truncated at 32 MB]\n".getBytes(StandardCharsets.UTF_8);
+
+    private static void copyCapped(InputStream in, OutputStream out) throws IOException {
         byte[] buf = new byte[64 * 1024];
+        long total = 0;
         int n;
-        boolean truncated = false;
         while ((n = in.read(buf)) > 0) {
-            if (out.size() + n > MAX_FILE_BYTES) {
-                truncated = true;
+            int take = (int) Math.min(n, MAX_FILE_BYTES - total);
+            out.write(buf, 0, take);
+            total += take;
+            if (take < n) {
+                out.write(TRUNCATED);
                 break;
             }
-            out.write(buf, 0, n);
         }
-        if (truncated) {
-            out.write("\n[export: truncated at 32 MB]\n".getBytes(StandardCharsets.UTF_8));
-        }
-        return out.toByteArray();
     }
 
-    private static void addEntry(ZipOutputStream zip, String name, byte[] contents) throws IOException {
+    // The first MAX_FILE_BYTES of a file, plus the truncation note if it is longer
+    private static LogRedactor.Source cappedFile(final File file) {
+        return () -> {
+            final InputStream in = new FileInputStream(file);
+            final long length = file.length();
+            InputStream capped = new InputStream() {
+                private long remaining = Math.min(length, MAX_FILE_BYTES);
+                private int noteIndex = length > MAX_FILE_BYTES ? 0 : TRUNCATED.length;
+
+                @Override
+                public int read() throws IOException {
+                    byte[] one = new byte[1];
+                    return read(one, 0, 1) < 0 ? -1 : (one[0] & 0xFF);
+                }
+
+                @Override
+                public int read(byte[] b, int off, int len) throws IOException {
+                    if (len == 0) {
+                        return 0;
+                    }
+                    if (remaining > 0) {
+                        int n = in.read(b, off, (int) Math.min(len, remaining));
+                        if (n > 0) {
+                            remaining -= n;
+                            return n;
+                        }
+                        remaining = 0;
+                    }
+                    if (noteIndex < TRUNCATED.length) {
+                        int n = Math.min(len, TRUNCATED.length - noteIndex);
+                        System.arraycopy(TRUNCATED, noteIndex, b, off, n);
+                        noteIndex += n;
+                        return n;
+                    }
+                    return -1;
+                }
+
+                @Override
+                public void close() throws IOException {
+                    in.close();
+                }
+            };
+            return new InputStreamReader(capped, StandardCharsets.UTF_8);
+        };
+    }
+
+    private static void addEntry(ZipOutputStream zip, String name, LogRedactor.Source source) throws IOException {
         zip.putNextEntry(new ZipEntry(name));
-        zip.write(LogRedactor.redactForExport(new String(contents, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8));
+        // Not closed: closing it would close the ZIP stream
+        Writer writer = new OutputStreamWriter(zip, StandardCharsets.UTF_8);
+        LogRedactor.redactForExport(source, writer);
+        writer.flush();
         zip.closeEntry();
     }
 
@@ -306,18 +360,25 @@ public final class DebugLogs {
             exporting = true;
         }
         final Context context = activity.getApplicationContext();
-        init(context);
-        final String info = systemInfo(activity);
-        Toast.makeText(activity, R.string.debug_logs_exporting, Toast.LENGTH_SHORT).show();
+        final String info;
+        try {
+            init(context);
+            info = systemInfo(activity);
+            Toast.makeText(activity, R.string.debug_logs_exporting, Toast.LENGTH_SHORT).show();
+        } catch (RuntimeException e) {
+            synchronized (DebugLogs.class) {
+                exporting = false;
+            }
+            throw e;
+        }
 
         new Thread(() -> {
             File zipFile = null;
             String error = null;
             int logs = 0;
+            File logcat = null;
             try {
-                if (fileHandler != null) {
-                    fileHandler.flush();
-                }
+                // LimeLog's file handler flushes every line, so the debug logs are complete on disk
                 File dir = exportDir(context);
                 if (!dir.isDirectory() && !dir.mkdirs()) {
                     throw new IOException("unable to create " + EXPORT_DIR);
@@ -330,43 +391,61 @@ public final class DebugLogs {
                         f.delete();
                     }
                 }
+                logcat = readLogcat(dir);
                 zipFile = new File(dir, "Moonlight-logs-" + timestamp() + ".zip");
                 try (OutputStream os = new FileOutputStream(zipFile);
                      ZipOutputStream zip = new ZipOutputStream(os)) {
-                    addEntry(zip, "system-info.txt", info.getBytes(StandardCharsets.UTF_8));
+                    addEntry(zip, "system-info.txt", () -> new StringReader(info));
                     File logDir = logDir();
                     if (logDir != null) {
                         File[] files = newestLogs(logDir);
                         for (int i = 0; i < files.length && i < LOG_COUNT; i++) {
-                            try (InputStream in = new FileInputStream(files[i])) {
-                                addEntry(zip, files[i].getName(), readCapped(in));
-                                logs++;
-                            } catch (IOException ignored) {
+                            if (!files[i].canRead()) {
+                                continue;
                             }
+                            addEntry(zip, files[i].getName(), cappedFile(files[i]));
+                            logs++;
                         }
                     }
-                    addEntry(zip, "logcat.txt", readLogcat());
+                    // Already capped (and marked) while copying
+                    final File logcatFile = logcat;
+                    addEntry(zip, "logcat.txt", () -> new InputStreamReader(new FileInputStream(logcatFile), StandardCharsets.UTF_8));
                 }
-            } catch (IOException e) {
-                error = e.getMessage();
+            } catch (Throwable e) {
+                error = e.getMessage() != null ? e.getMessage() : e.toString();
+                zipFile = null;
+            } finally {
+                if (logcat != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    logcat.delete();
+                }
             }
 
             final File result = zipFile;
             final String failure = error;
             final int logCount = logs;
-            activity.runOnUiThread(() -> {
+            try {
+                activity.runOnUiThread(() -> {
+                    try {
+                        if (activity.isFinishing() || activity.isDestroyed()) {
+                            return;
+                        }
+                        if (failure != null || result == null) {
+                            Toast.makeText(activity, activity.getString(R.string.debug_logs_export_failed, failure), Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        share(activity, result, logCount);
+                    } finally {
+                        synchronized (DebugLogs.class) {
+                            exporting = false;
+                        }
+                    }
+                });
+            } catch (Throwable e) {
                 synchronized (DebugLogs.class) {
                     exporting = false;
                 }
-                if (activity.isFinishing() || activity.isDestroyed()) {
-                    return;
-                }
-                if (failure != null || result == null) {
-                    Toast.makeText(activity, activity.getString(R.string.debug_logs_export_failed, failure), Toast.LENGTH_LONG).show();
-                    return;
-                }
-                share(activity, result, logCount);
-            });
+            }
         }).start();
     }
 

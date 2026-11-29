@@ -1,6 +1,11 @@
 package com.limelight.utils;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -41,6 +46,9 @@ public final class LogRedactor {
                     + "(?:%\\w+)?(?![\\w:])");
     // Dotted version numbers (GFE/Sunshine "appversion") look like IPv4
     // addresses; keep them when the line talks about versions.
+    // MAC addresses (aa:bb:cc:dd:ee:ff or aa-bb-...), before IPv6, which would take them as 6 groups
+    private static final Pattern MAC = Pattern.compile(
+            "(?<![0-9A-Fa-f:-])[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\\1){4}[0-9A-Fa-f]{2}(?![0-9A-Fa-f:-])");
     private static final Pattern VERSION_PREFIX = Pattern.compile(
             "(version|gfe)[\"'=:\\s]{0,4}$", Pattern.CASE_INSENSITIVE);
 
@@ -70,44 +78,189 @@ public final class LogRedactor {
         return replaceUniqueId(text);
     }
 
-    /** Applied to each exported file; host address tokens (&lt;ip#N&gt;) are numbered per file. */
+    /** Applied to each exported file; MAC (&lt;mac#N&gt;) and host address (&lt;ip#N&gt;) tokens are numbered per file. */
     public static String redactForExport(String input) {
-        String text = EXPORT_PARAMS.matcher(input).replaceAll("$1=REDACTED");
-        text = replaceUniqueId(text);
+        FileState state = new FileState(false);
+        String text = redactSecretsForExport(input);
         text = XML_SECRETS.matcher(text).replaceAll("<$1>REDACTED</");
-
-        // Host addresses: replace each distinct address with a stable token so
-        // different hosts stay distinguishable. Loopback/unspecified are kept.
-        HashMap<String, Integer> tokens = new HashMap<>();
-        text = replaceAddresses(text, IPV6, tokens);
-        text = replaceAddresses(text, IPV4, tokens);
-        return text;
+        text = replaceStage("", text, MAC, state::mac);
+        text = replaceStage("", text, IPV6, state::ipv6);
+        return replaceStage("", text, IPV4, state::ipv4);
     }
 
-    private static String replaceAddresses(String text, Pattern re, HashMap<String, Integer> tokens) {
-        Matcher m = re.matcher(text);
-        StringBuilder out = new StringBuilder(text.length());
-        int last = 0;
-        while (m.find()) {
-            String address = m.group();
-            out.append(text, last, m.start());
-            String before = text.substring(Math.max(0, m.start() - 24), m.start());
-            if (address.equals("127.0.0.1") || address.equals("0.0.0.0") || address.equals("::1") ||
-                    VERSION_PREFIX.matcher(before).find()) {
-                out.append(address);
-            }
-            else {
-                String key = address.toLowerCase(Locale.ROOT);
-                Integer token = tokens.get(key);
-                if (token == null) {
-                    token = tokens.size() + 1;
-                    tokens.put(key, token);
+    /** Streams one exported file through the same rules as redactForExport(), with identical output. */
+    public interface Source {
+        Reader open() throws IOException;
+    }
+
+    /**
+     * Record by record, so a 32 MB log is never held as one string. Two passes over
+     * the source: whole-text redaction numbers every IPv6 address before any IPv4
+     * one, so the first pass only collects addresses and the second writes.
+     */
+    public static void redactForExport(Source source, Writer out) throws IOException {
+        FileState state = new FileState(true);
+        streamPass(source, state, null);
+        state.finishFirstPass();
+        streamPass(source, state, out);
+    }
+
+    // Rules that never look outside the current line (or XML element)
+    private static String redactSecretsForExport(String text) {
+        text = EXPORT_PARAMS.matcher(text).replaceAll("$1=REDACTED");
+        return replaceUniqueId(text);
+    }
+
+    private static final Pattern OPEN_XML_SECRET = Pattern.compile(
+            "<(plaincert|challengeresponse|pairingsecret|encodedcipher|secret)>[^<]*\\z",
+            Pattern.CASE_INSENSITIVE);
+    // A record never grows beyond this while waiting for a secret element to close
+    private static final int MAX_RECORD_CHARS = 4 * 1024 * 1024;
+    // Each address rule sees this much of the previous record (version prefix window)
+    private static final int CONTEXT_CHARS = 24;
+
+    private static void streamPass(Source source, FileState state, Writer out) throws IOException {
+        String[] context = {"", "", ""};
+        StringBuilder record = new StringBuilder();
+        StringBuilder line = new StringBuilder();
+        try (Reader reader = new BufferedReader(source.open(), 64 * 1024)) {
+            int c;
+            while (true) {
+                c = reader.read();
+                if (c >= 0) {
+                    line.append((char) c);
+                    if (c != '\n') {
+                        continue;
+                    }
                 }
-                out.append("<ip#").append(token).append('>');
+                if (line.length() > 0) {
+                    // The per-line rules can't span a newline, so applying them line by line is exact
+                    record.append(redactSecretsForExport(line.toString()));
+                    line.setLength(0);
+                }
+                // A secret element still open at the end of the record may close on a later line
+                if (c >= 0 && record.length() < MAX_RECORD_CHARS && OPEN_XML_SECRET.matcher(record).find()) {
+                    continue;
+                }
+                if (record.length() > 0) {
+                    String text = XML_SECRETS.matcher(record).replaceAll("<$1>REDACTED</");
+                    record.setLength(0);
+                    String macInput = text;
+                    text = replaceStage(context[0], text, MAC, state::mac);
+                    String ipv6Input = text;
+                    text = replaceStage(context[1], text, IPV6, state::ipv6);
+                    String ipv4Input = text;
+                    text = replaceStage(context[2], text, IPV4, state::ipv4);
+                    context[0] = tail(context[0], macInput);
+                    context[1] = tail(context[1], ipv6Input);
+                    context[2] = tail(context[2], ipv4Input);
+                    if (out != null) {
+                        out.write(text);
+                    }
+                }
+                if (c < 0) {
+                    break;
+                }
             }
+        }
+    }
+
+    private static String tail(String context, String text) {
+        if (text.length() >= CONTEXT_CHARS) {
+            return text.substring(text.length() - CONTEXT_CHARS);
+        }
+        String joined = context + text;
+        return joined.substring(Math.max(0, joined.length() - CONTEXT_CHARS));
+    }
+
+    private interface Replacer {
+        // Replacement for address, or null to keep it; before = up to 24 chars preceding it
+        String replace(String address, String before);
+    }
+
+    // Replaces the matches in text; context is the end of the previous record, visible
+    // to lookbehinds and the version-prefix window as in a whole-text pass.
+    private static String replaceStage(String context, String text, Pattern re, Replacer replacer) {
+        String all = context + text;
+        Matcher m = re.matcher(all);
+        m.region(context.length(), all.length());
+        m.useTransparentBounds(true);
+        m.useAnchoringBounds(false);
+        StringBuilder out = new StringBuilder(text.length());
+        int last = context.length();
+        while (m.find()) {
+            out.append(all, last, m.start());
+            String address = m.group();
+            String replacement = replacer.replace(address, all.substring(Math.max(0, m.start() - CONTEXT_CHARS), m.start()));
+            out.append(replacement != null ? replacement : address);
             last = m.end();
         }
-        out.append(text, last, text.length());
+        out.append(all, last, all.length());
         return out.toString();
+    }
+
+    /** Token numbering of one exported file. */
+    private static final class FileState {
+        private final HashMap<String, Integer> macs = new HashMap<>();
+        private final HashMap<String, Integer> ips = new HashMap<>();
+        // Streaming first pass: IPv4 numbers are assigned only after every IPv6 one
+        private boolean deferIpv4;
+        private final LinkedHashSet<String> pendingIpv4 = new LinkedHashSet<>();
+
+        FileState(boolean streaming) {
+            deferIpv4 = streaming;
+        }
+
+        void finishFirstPass() {
+            for (String key : pendingIpv4) {
+                token(ips, key);
+            }
+            pendingIpv4.clear();
+            deferIpv4 = false;
+        }
+
+        private static int token(HashMap<String, Integer> tokens, String key) {
+            Integer token = tokens.get(key);
+            if (token == null) {
+                token = tokens.size() + 1;
+                tokens.put(key, token);
+            }
+            return token;
+        }
+
+        String mac(String address, String before) {
+            String key = address.toLowerCase(Locale.ROOT);
+            // All-zero MAC (stock hosts without one) is kept like 0.0.0.0
+            if (key.replaceAll("[0:-]", "").isEmpty()) {
+                return null;
+            }
+            return "<mac#" + token(macs, key) + ">";
+        }
+
+        private static boolean keepAddress(String address, String before) {
+            return address.equals("127.0.0.1") || address.equals("0.0.0.0") || address.equals("::1") ||
+                    VERSION_PREFIX.matcher(before).find();
+        }
+
+        String ipv6(String address, String before) {
+            // A MAC still present here is a kept all-zero one, not an IPv6 address
+            if (keepAddress(address, before) || MAC.matcher(address).matches()) {
+                return null;
+            }
+            return "<ip#" + token(ips, address.toLowerCase(Locale.ROOT)) + ">";
+        }
+
+        String ipv4(String address, String before) {
+            if (keepAddress(address, before)) {
+                return null;
+            }
+            String key = address.toLowerCase(Locale.ROOT);
+            if (deferIpv4 && !ips.containsKey(key)) {
+                // Placeholder; the first pass output is discarded
+                pendingIpv4.add(key);
+                return "<ip#?>";
+            }
+            return "<ip#" + token(ips, key) + ">";
+        }
     }
 }

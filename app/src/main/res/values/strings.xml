@@ -343,7 +343,7 @@
     <string name="title_debug_logging">Enable debug logging</string>
     <string name="summary_debug_logging">Writes detailed logs for troubleshooting (host requests and responses, stream setup) to a private log file. Takes effect immediately. Secrets, the client unique id and typed keys are never logged.</string>
     <string name="title_debug_export_logs">Export logs (ZIP)</string>
-    <string name="summary_debug_export_logs">Share the newest logs and system information. Host IP addresses, pairing data, session keys, the client unique id and tokens are removed.</string>
+    <string name="summary_debug_export_logs">Share the newest logs and system information. Host IP and MAC addresses, pairing data, session keys, the client unique id and tokens are removed.</string>
     <string name="debug_logs_exporting">Exporting logs…</string>
     <string name="debug_logs_export_failed">Export failed: %1$s</string>
     <string name="debug_logs_share_title">Share Moonlight logs (%1$d log file(s) and system information)</string>
