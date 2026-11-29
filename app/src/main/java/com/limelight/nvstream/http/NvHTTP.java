@@ -400,6 +400,19 @@ public class NvHTTP {
         details.sleepSupported = parseXmlBoolean(getXmlString(serverInfo, "SleepSupported", false));
         details.sleepAllowed = parseXmlBoolean(getXmlString(serverInfo, "SleepAllowed", false));
         details.hardwareMetricsVersion = parseXmlInt(getXmlString(serverInfo, "HardwareMetricsVersion", false));
+        // PyroWave link calibration (Moonlight Qt/iOS rules): SCM_PYROWAVE alone is SCM_MPEG2 on stock
+        // Sunshine, so require the unambiguous advertisement (as NvConnection) plus the probe versions
+        // PyroWaveLinkCalibrator needs; it checks PyroWaveUdpProbeBurstVersion itself, with an explanation.
+        long codecModes;
+        try {
+            codecModes = getServerCodecModeSupport(serverInfo);
+        } catch (NumberFormatException e) {
+            codecModes = 0;
+        }
+        details.pyroWaveAdvertised = (codecModes & MoonBridge.SCM_MASK_PYROWAVE_UNAMBIGUOUS) != 0;
+        details.pyroWaveCalibrationSupported = details.pyroWaveAdvertised &&
+                parseXmlInt(getXmlString(serverInfo, "PyroWaveUdpProbeVersion", false)) == 1 &&
+                parseXmlInt(getXmlString(serverInfo, "PyroWaveWireBudgetVersion", false)) == 1;
 
         details.pairState = getPairState(serverInfo);
         details.runningGameId = getCurrentGame(serverInfo);

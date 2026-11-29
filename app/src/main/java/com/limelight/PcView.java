@@ -25,6 +25,7 @@ import com.limelight.ui.AdapterFragment;
 import com.limelight.ui.AdapterFragmentCallbacks;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.HelpLauncher;
+import com.limelight.utils.PyroWaveCalibrationDialog;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.UiHelper;
@@ -121,6 +122,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     private final static int TEST_NETWORK_ID = 10;
     private final static int GAMESTREAM_EOL_ID = 11;
     private final static int SLEEP_ID = 12;
+    private final static int CALIBRATE_PYROWAVE_ID = 13;
 
     private void initializeViews() {
         setContentView(R.layout.activity_pc_view);
@@ -383,6 +385,11 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
             // Vibeshine power action v1: only offered when the host says this client may
             if (computer.details.canRequestHostSleep()) {
                 menu.add(Menu.NONE, SLEEP_ID, 4, getResources().getString(R.string.pcview_menu_sleep_host));
+            }
+
+            // Vibeshine PyroWave link calibration: only for hosts advertising PyroWave unambiguously
+            if (computer.details.pyroWaveAdvertised) {
+                menu.add(Menu.NONE, CALIBRATE_PYROWAVE_ID, 4, getResources().getString(R.string.pcview_menu_calibrate_pyrowave));
             }
         }
 
@@ -695,6 +702,14 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
             case SLEEP_ID:
                 doSleepHost(computer.details);
+                return true;
+
+            case CALIBRATE_PYROWAVE_ID:
+                if (managerBinder == null) {
+                    Toast.makeText(PcView.this, getResources().getString(R.string.error_manager_not_running), Toast.LENGTH_LONG).show();
+                    return true;
+                }
+                PyroWaveCalibrationDialog.show(this, computer.details, managerBinder.getUniqueId());
                 return true;
 
             case DELETE_ID:
