@@ -1,3 +1,6 @@
+# Mirrors upstream's CI (appveyor.yml): JDK 25, recursive submodules,
+# `gradlew build connectedCheck` (all variants + lint + unit tests), lint report artifact.
+# Additionally uploads the debug APKs so builds can be installed straight from Actions.
 name: Build
 permissions:
   contents: read
@@ -22,7 +25,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '25'
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -35,11 +38,20 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" --install "ndk;$NDK" "platforms;android-$SDK" > /dev/null
 
-      - name: Build debug APK (nonRoot)
-        run: ./gradlew --no-daemon assembleNonRootDebug
+      - name: Build (same tasks as upstream AppVeyor)
+        run: ./gradlew --no-daemon build connectedCheck
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-results-${{ github.sha }}
+          path: app/build/reports/lint-results-nonRootDebug.html
+          if-no-files-found: warn
+
+      - name: Upload debug APKs
+        uses: actions/upload-artifact@v4
         with:
           name: moonlight-android-${{ github.sha }}
-          path: app/build/outputs/apk/nonRoot/debug/*.apk
+          path: app/build/outputs/apk/*/debug/*.apk
           if-no-files-found: error
