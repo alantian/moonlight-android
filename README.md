@@ -24,6 +24,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Glass-to-glass latency estimate (capture to display submit) in the performance overlay, on hosts that send capture timestamps — same rules as our Qt/iOS clients (from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt))
 
 **PyroWave codec**
+- **[PyroWave user guide](https://github.com/alantian/moonlight-pyrowave/blob/vibe/docs/USER-GUIDE.md)**: settings, link calibration, overlay and troubleshooting, shared by the PC, Android and iOS/tvOS forks
 - Vulkan renderer and PyroWave decoder — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
 - Partial decoding of damaged frames, late-frame deadline — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android); Adreno freeze fix — from [Delos](https://github.com/DELOS-STREAM/DELOS-android)
 - Vulkan 1.1 devices supported — ported from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android); offered only when the host clearly advertises PyroWave; follows host-side resolution caps
