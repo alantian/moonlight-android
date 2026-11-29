@@ -221,6 +221,16 @@
         <item>2000</item>
         <item>0</item>
     </string-array>
+    <!-- Values are the stored identities shared with DELOS (RumbleShaper.FEEL_*); never rename them -->
+    <string-array name="rumble_feel_names">
+        <item>@string/rumble_preset_original</item>
+        <item>@string/rumble_feel_haptic</item>
+    </string-array>
+    <string-array name="rumble_feel_values" translatable="false">
+        <item>ORIGINAL</item>
+        <item>haptic</item>
+    </string-array>
+
     <string-array name="steam_controller_rumble_method_names">
         <item>@string/steam_controller_rumble_method_rumble</item>
         <item>@string/steam_controller_rumble_method_pulse</item>

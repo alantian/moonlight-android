@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rumble feel and controller rumble intensity; translations from DELOS-STREAM/DELOS-android@0f768dc3 -->
+<resources>
+    <string name="rumble_preset_original">Original</string>
+    <string name="rumble_feel_haptic">Haptisch</string>
+    <string name="title_controller_rumble_intensity">Vibrationsstärke des Controllers</string>
+    <string name="help_controller_rumble_intensity" formatted="false">Skaliert Controller- und Trigger-Vibrationen nach dem Vibrationsprofil. 100 % ist die ursprüngliche Stärke, 0 % schaltet sie aus. Ändert nicht die Gerätevibration.</string>
+</resources>

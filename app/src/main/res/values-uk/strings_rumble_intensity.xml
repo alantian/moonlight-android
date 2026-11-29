@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rumble feel and controller rumble intensity; translations from DELOS-STREAM/DELOS-android@0f768dc3 -->
+<resources>
+    <string name="rumble_preset_original">Оригінал</string>
+    <string name="rumble_feel_haptic">Тактильний</string>
+    <string name="title_controller_rumble_intensity">Інтенсивність вібрації контролера</string>
+    <string name="help_controller_rumble_intensity" formatted="false">Масштабує вібрацію контролера й тригерів після застосування стилю вібрації. 100% — початкова сила, 0% вимикає вібрацію. Не змінює вібрацію пристрою.</string>
+</resources>

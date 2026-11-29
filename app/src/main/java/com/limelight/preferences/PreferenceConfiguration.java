@@ -8,6 +8,7 @@ import android.preference.PreferenceManager;
 import android.provider.Settings;
 import android.view.Display;
 
+import com.limelight.binding.input.RumbleShaper;
 import com.limelight.nvstream.jni.MoonBridge;
 
 public class PreferenceConfiguration {
@@ -89,6 +90,9 @@ public class PreferenceConfiguration {
     private static final String VIBRATE_FALLBACK_PREF_STRING = "checkbox_vibrate_fallback";
     private static final String DUALSENSE_HAPTICS_PREF_STRING = "checkbox_dualsense_haptics";
     private static final String VIBRATE_FALLBACK_STRENGTH_PREF_STRING = "seekbar_vibrate_fallback_strength";
+    // Same keys and values as DELOS-STREAM/DELOS-android (and DELOS for Apple)
+    private static final String RUMBLE_FEEL_PREF_STRING = "list_rumble_feel";
+    private static final String CONTROLLER_RUMBLE_INTENSITY_PREF_STRING = "controller_rumble_intensity";
     private static final String FLIP_FACE_BUTTONS_PREF_STRING = "checkbox_flip_face_buttons";
     private static final String TOUCHSCREEN_TRACKPAD_PREF_STRING = "checkbox_touchscreen_trackpad";
     private static final String LATENCY_TOAST_PREF_STRING = "checkbox_enable_post_stream_toast";
@@ -224,6 +228,8 @@ public class PreferenceConfiguration {
     public boolean vibrateFallbackToDevice;
     public boolean dualSenseHaptics;
     public int vibrateFallbackToDeviceStrength;
+    public String rumbleFeel; // RumbleShaper.FEEL_ORIGINAL (stock) or FEEL_HAPTIC
+    public int controllerRumbleIntensity; // percent, 0-200; 100 = stock
     public boolean touchscreenTrackpad;
     public MoonBridge.AudioConfiguration audioConfiguration;
     public int framePacing;
@@ -798,6 +804,9 @@ public class PreferenceConfiguration {
         config.vibrateFallbackToDevice = prefs.getBoolean(VIBRATE_FALLBACK_PREF_STRING, DEFAULT_VIBRATE_FALLBACK);
         config.dualSenseHaptics = prefs.getBoolean(DUALSENSE_HAPTICS_PREF_STRING, true);
         config.vibrateFallbackToDeviceStrength = prefs.getInt(VIBRATE_FALLBACK_STRENGTH_PREF_STRING, DEFAULT_VIBRATE_FALLBACK_STRENGTH);
+        config.rumbleFeel = prefs.getString(RUMBLE_FEEL_PREF_STRING, RumbleShaper.FEEL_ORIGINAL);
+        config.controllerRumbleIntensity = RumbleShaper.clampIntensity(
+                prefs.getInt(CONTROLLER_RUMBLE_INTENSITY_PREF_STRING, RumbleShaper.INTENSITY_DEFAULT));
         config.flipFaceButtons = prefs.getBoolean(FLIP_FACE_BUTTONS_PREF_STRING, DEFAULT_FLIP_FACE_BUTTONS);
         config.touchscreenTrackpad = prefs.getBoolean(TOUCHSCREEN_TRACKPAD_PREF_STRING, DEFAULT_TOUCHSCREEN_TRACKPAD);
         config.enableLatencyToast = prefs.getBoolean(LATENCY_TOAST_PREF_STRING, DEFAULT_LATENCY_TOAST);
