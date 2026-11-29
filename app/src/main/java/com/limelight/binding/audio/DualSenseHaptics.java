@@ -1,5 +1,6 @@
 package com.limelight.binding.audio;
 
+import android.annotation.TargetApi;
 import android.content.Context;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
@@ -331,6 +332,8 @@ public final class DualSenseHaptics {
     }
 
     /** Mixes both FIFOs into the 4-channel track, keeping at most TARGET_QUEUED_FRAMES queued. */
+    // Only started by open(), which requires API 23 (USB audio device lookup)
+    @TargetApi(Build.VERSION_CODES.M)
     private void runWriter() {
         short[] out = new short[SLICE_FRAMES * CHANNELS];
         int writtenFrames = 0;
