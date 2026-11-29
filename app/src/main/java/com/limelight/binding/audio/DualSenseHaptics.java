@@ -7,6 +7,7 @@ import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioRouting;
 import android.media.AudioTrack;
 import android.os.Build;
 
@@ -58,6 +59,8 @@ public final class DualSenseHaptics {
     private final AudioTrack track;
     private final int deviceId;
     private final Thread writer;
+    // AudioRouting.OnRoutingChangedListener on API 24+ (Object so older APIs never load it)
+    private Object routingListener;
 
     // Guarded by lock
     private final Object lock = new Object();
@@ -186,6 +189,17 @@ public final class DualSenseHaptics {
             DualSenseHaptics haptics = new DualSenseHaptics(track, device.getId());
             if (!haptics.routedToController()) {
                 throw new IllegalStateException("routed away from the DualSense");
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                // Stop as soon as the route leaves the controller, not only on the periodic check
+                AudioRouting.OnRoutingChangedListener listener = router -> {
+                    if (!haptics.routedToController()) {
+                        LimeLog.warning("DualSense haptics: output rerouted away from the controller; stopping");
+                        haptics.close();
+                    }
+                };
+                haptics.routingListener = listener;
+                track.addOnRoutingChangedListener(listener, null);
             }
             haptics.writer.start();
             LimeLog.info("DualSense haptics/speaker output open on " + device.getProductName() +
@@ -321,11 +335,15 @@ public final class DualSenseHaptics {
         short[] out = new short[SLICE_FRAMES * CHANNELS];
         int writtenFrames = 0;
         int slices = 0;
+        // Set after an idle wait: the route may have changed meanwhile, so check it before the
+        // first slice of the next burst instead of up to ROUTE_CHECK_SLICES slices later
+        boolean recheckRoute = false;
         try {
             while (true) {
                 int frames;
                 synchronized (lock) {
                     while (!closed && actuators.size == 0 && speaker.size == 0) {
+                        recheckRoute = true;
                         lock.wait();
                     }
                     if (closed) {
@@ -353,7 +371,9 @@ public final class DualSenseHaptics {
                     }
                 }
 
-                if (++slices % ROUTE_CHECK_SLICES == 0 && !routedToController()) {
+                boolean checkRoute = recheckRoute || ++slices % ROUTE_CHECK_SLICES == 0;
+                recheckRoute = false;
+                if (checkRoute && !routedToController()) {
                     LimeLog.warning("DualSense haptics: output rerouted away from the controller; stopping");
                     break;
                 }
@@ -373,6 +393,12 @@ public final class DualSenseHaptics {
             closed = true;
             actuators.clear();
             speaker.clear();
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && routingListener != null) {
+            try {
+                track.removeOnRoutingChangedListener((AudioRouting.OnRoutingChangedListener) routingListener);
+            } catch (RuntimeException ignored) {
+            }
         }
         try {
             track.pause();
