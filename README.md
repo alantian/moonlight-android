@@ -21,6 +21,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Host CPU/GPU/encoder metrics in the performance overlay
 - Remote Monitor / Remote Input tiles with clear labels and no quit prompt
 - Clear message when the host refuses a stream for exceeding its pacing limit
+- Glass-to-glass latency estimate (capture to display submit) in the performance overlay, on hosts that send capture timestamps — same rules as our Qt/iOS clients (from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt))
 
 **PyroWave codec**
 - Vulkan renderer and PyroWave decoder — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)

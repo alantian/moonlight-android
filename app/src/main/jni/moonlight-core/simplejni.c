@@ -9,6 +9,7 @@
 #include "minisdl.h"
 #include "controller_type.h"
 #include "controller_list.h"
+#include "capture_latency.h"
 
 JNIEXPORT void JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_sendMouseMove(JNIEnv *env, jclass clazz, jshort deltaX, jshort deltaY) {
@@ -267,6 +268,30 @@ Java_com_limelight_nvstream_jni_MoonBridge_getEstimatedRttInfo(JNIEnv *env, jcla
     }
 
     return ((uint64_t)rtt << 32U) | variance;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_isCaptureTimingEnabled(JNIEnv *env, jclass clazz) {
+    return LiIsCaptureTimingEnabled() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_recordCaptureLatency(JNIEnv *env, jclass clazz, jlong captureStartHostUs) {
+    CaptureLatencyRecord((uint64_t)captureStartHostUs);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_getCaptureLatency(JNIEnv *env, jclass clazz, jlongArray result) {
+    uint32_t medianUs, p95Us;
+    uint64_t uncertaintyUs;
+
+    if ((*env)->GetArrayLength(env, result) < 3 || !CaptureLatencyGet(&medianUs, &p95Us, &uncertaintyUs)) {
+        return JNI_FALSE;
+    }
+
+    jlong values[3] = { (jlong)medianUs, (jlong)p95Us, (jlong)uncertaintyUs };
+    (*env)->SetLongArrayRegion(env, result, 0, 3, values);
+    return JNI_TRUE;
 }
 
 JNIEXPORT jstring JNICALL
