@@ -459,6 +459,10 @@ VulkanRenderer::VulkanRenderer(const NdkApi* ndk, const RendererConfig& config)
         partialMarginNs_ = static_cast<int64_t>(std::clamp(atoi(value), -20000, 20000)) * 1000;
     }
     ALOGI("Late PyroWave frames cut short: %s", partialEnabled_ ? "on" : "off");
+    holdLastFrame_.setEnabled(config.pyrowave && config.pyrowaveHoldLastFrame);
+    if (config.pyrowave) {
+        ALOGI("Hold last good PyroWave frame: %s", holdLastFrame_.enabled() ? "on" : "off");
+    }
     if (partialEnabled_) {
         ALOGI("Cut %lld us before they must be ready", static_cast<long long>(partialMarginNs_ / 1000));
     }
@@ -1030,11 +1034,26 @@ bool VulkanRenderer::submitPyrowaveFrame(const uint8_t* data, size_t size,
         }
     }
 
+    // Hold last good frame: keep the last complete frame on screen instead of one that lost
+    // packets, for up to PyroWaveHoldLastFrame::MaxHoldUs after it
+    if (holdLastFrame_.shouldHold(static_cast<uint64_t>(startNs / 1000),
+                                  partial == PyrowaveDecoder::Partial::Lost)) {
+        if (startNs - lastHoldLogNs_ >= 5'000'000'000LL) {
+            lastHoldLogNs_ = startNs;
+            ALOGI("Held the last complete PyroWave frame in place of %u frames that lost packets",
+                  holdLastFrame_.heldFrames() - loggedHeldFrames_);
+            loggedHeldFrames_ = holdLastFrame_.heldFrames();
+        }
+        return false;
+    }
+
     uint64_t readyValue = 0;
     PyrowavePlanes* planes = pyrowave_->decode(data, size, packets, criticalPackets, &readyValue);
     if (!planes) {
         return false;
     }
+    holdLastFrame_.frameDecoded(static_cast<uint64_t>(nowNs() / 1000),
+                                partial == PyrowaveDecoder::Partial::None && !pyrowave_->lastFramePartial());
 
     // The decode is only queued on the GPU. The waiting thread passes the frame on once it's done.
     auto frame = std::make_shared<VideoFrame>(pyrowave_.get(), planes, readyValue);

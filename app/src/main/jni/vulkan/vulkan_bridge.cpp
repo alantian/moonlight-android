@@ -33,7 +33,8 @@ extern "C" JNIEXPORT jlong JNICALL
 Java_com_limelight_binding_video_VulkanRendererBridge_nativeCreate(
         JNIEnv* env, jclass, jobject outputSurface, jint streamWidth, jint streamHeight, jint streamFps,
         jint framePacing, jint jitterBuffer, jint ditherMode, jint colorspace, jboolean fullRange, jboolean tenBit,
-        jboolean pyrowave, jboolean pyrowaveCenterChroma, jint pyrowaveLateFrames, jfloat displayRefreshHz,
+        jboolean pyrowave, jboolean pyrowaveCenterChroma, jint pyrowaveLateFrames, jboolean pyrowaveHoldLastFrame,
+        jfloat displayRefreshHz,
         jstring traceDirectory) {
     ANativeWindow* output = ANativeWindow_fromSurface(env, outputSurface);
     if (!output) {
@@ -53,6 +54,7 @@ Java_com_limelight_binding_video_VulkanRendererBridge_nativeCreate(
     config.pyrowave = pyrowave;
     config.pyrowaveCenterChroma = pyrowaveCenterChroma;
     config.pyrowaveLateFrames = pyrowaveLateFrames;
+    config.pyrowaveHoldLastFrame = pyrowaveHoldLastFrame;
     config.displayRefreshHz = displayRefreshHz;
     if (traceDirectory) {
         const char* chars = env->GetStringUTFChars(traceDirectory, nullptr);

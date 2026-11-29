@@ -70,6 +70,8 @@ public class VulkanRendererBridge {
      * @param pyrowaveCenterChroma the PyroWave host sites 4:2:0 chroma at the center (the nonary
      *                             host) rather than with the left luma sample
      * @param pyrowaveLateFrames one of PreferenceConfiguration.PYROWAVE_LATE_FRAMES_*
+     * @param pyrowaveHoldLastFrame keep the last complete PyroWave frame on screen for up to
+     *                              100 ms instead of decoding frames that lost packets
      * @param traceDirectory where frame pacing traces are written when switched on with
      *                       {@code adb shell setprop debug.moonlight.pacer_trace 1}, or null
      */
@@ -77,13 +79,13 @@ public class VulkanRendererBridge {
                                               int framePacing, int jitterBuffer, int ditherMode, int colorspace,
                                               boolean fullRange, boolean tenBit, boolean pyrowave,
                                               boolean pyrowaveCenterChroma, int pyrowaveLateFrames,
-                                              float displayRefreshHz, String traceDirectory) {
+                                              boolean pyrowaveHoldLastFrame, float displayRefreshHz, String traceDirectory) {
         if (!isSupported() || (pyrowave && !isPyrowaveSupported())) {
             return null;
         }
 
         long handle = nativeCreate(output, streamWidth, streamHeight, streamFps, framePacing, jitterBuffer, ditherMode,
-                colorspace, fullRange, tenBit, pyrowave, pyrowaveCenterChroma, pyrowaveLateFrames, displayRefreshHz,
+                colorspace, fullRange, tenBit, pyrowave, pyrowaveCenterChroma, pyrowaveLateFrames, pyrowaveHoldLastFrame, displayRefreshHz,
                 traceDirectory);
         if (handle == 0) {
             return null;
@@ -207,7 +209,7 @@ public class VulkanRendererBridge {
                                             int framePacing, int jitterBuffer, int ditherMode, int colorspace,
                                             boolean fullRange, boolean tenBit, boolean pyrowave,
                                             boolean pyrowaveCenterChroma, int pyrowaveLateFrames,
-                                            float displayRefreshHz, String traceDirectory);
+                                            boolean pyrowaveHoldLastFrame, float displayRefreshHz, String traceDirectory);
     private static native boolean nativeSubmitPyrowaveFrame(long handle, byte[] frame, int length, long hostPtsUs,
                                                             long lastPacketUs, int[] packets,
                                                             int criticalPackets, int partialKind);

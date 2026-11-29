@@ -412,6 +412,11 @@
             android:entryValues="@array/pyrowave_late_frames_values"
             android:summary="@string/summary_pyrowave_late_frames"
             android:defaultValue="balanced" />
+        <CheckBoxPreference
+            android:key="pyroWaveHoldLastFrame"
+            android:title="@string/title_pyrowave_hold_last_frame"
+            android:summary="@string/summary_pyrowave_hold_last_frame"
+            android:defaultValue="false" />
         <ListPreference
             android:key="video_renderer"
             android:title="@string/title_video_renderer"
