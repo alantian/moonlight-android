@@ -22,8 +22,6 @@ public class IdentityManager {
         if (uniqueId == null) {
             uniqueId = generateNewUniqueId(c);
         }
-
-        LimeLog.info("UID is now: "+uniqueId);
     }
 
     public String getUniqueId() {
