@@ -321,6 +321,18 @@ public class NvConnection {
             context.negotiatedRemoteStreaming = context.streamConfig.getRemote();
             context.negotiatedPacketSize = context.streamConfig.getMaxPacketSize();
         }
+
+        // PyroWave hosts pace frames to the receiver's wired link (x-ss-video[0].pyrowaveLinkMbps),
+        // as Moonlight Qt and iOS send it. moonlight-common-c only sends it when PyroWave is chosen.
+        if (pyrowaveOffered && context.negotiatedRemoteStreaming != StreamConfiguration.STREAM_CFG_REMOTE) {
+            try {
+                context.pyrowaveLinkMbps = WiredLinkSpeed.routedWiredLinkMbps(appContext, resolveServerAddress());
+            } catch (IOException e) {
+                context.pyrowaveLinkMbps = 0;
+            }
+            LimeLog.info("PyroWave pacing hints: link " + context.pyrowaveLinkMbps + " Mbps, calibrated pace " +
+                    context.streamConfig.getPyrowavePaceMbps() + " Mbps");
+        }
         
         //
         // Video stream format will be decided during the RTSP handshake
@@ -508,7 +520,9 @@ public class NvConnection {
                             context.streamConfig.getColorSpace(),
                             context.streamConfig.getColorRange(),
                             context.streamConfig.getSupportedAudioCodecs(),
-                            context.streamConfig.getControllerHapticsPcm());
+                            context.streamConfig.getControllerHapticsPcm(),
+                            context.pyrowaveLinkMbps,
+                            context.streamConfig.getPyrowavePaceMbps());
                     if (ret != 0) {
                         // LiStartConnection() failed, so the caller is not expected
                         // to stop the connection themselves. We need to release their

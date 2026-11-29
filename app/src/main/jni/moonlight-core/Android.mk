@@ -44,6 +44,7 @@ LOCAL_SRC_FILES := moonlight-common-c/src/AudioStream.c \
                    simplejni.c \
                    callbacks.c \
                    pyrowave_loss_warning.cpp \
+                   capture_latency.c \
                    aaudio_renderer.c \
                    minisdl.c \
 

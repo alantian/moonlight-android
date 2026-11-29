@@ -135,6 +135,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     // Decode latency tracking: map PTS(us) -> enqueue time (ns)
     private final LongSparseArray<Long> enqueueNsByPtsUs = new LongSparseArray<>();
+    // Capture-latency stat: map PTS(us) -> host capture timestamp (us), only for frames that
+    // carry one (Vibeshine capture timing). Guarded by enqueueNsByPtsUs.
+    private final LongSparseArray<Long> captureHostUsByPtsUs = new LongSparseArray<>();
+    private final long[] captureLatency = new long[3];
 
     // Vulkan renderer, when selected and it started on this device
     private boolean wantVulkan;
@@ -1527,7 +1531,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public int submitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                 int frameNumber, int frameType, char frameHostProcessingLatency,
                                 long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs,
-                                int[] pyrowavePackets, int pyrowaveCriticalPackets, int partialKind) {
+                                long captureStartHostUs, int[] pyrowavePackets, int pyrowaveCriticalPackets, int partialKind) {
         if (stopping) {
             // Don't bother if we're stopping
             return MoonBridge.DR_OK;
@@ -1622,6 +1626,19 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         sb.append('\n').append(context.getString(R.string.perf_overlay_pacing, details));
                     }
                 }
+                // Vibeshine capture timing: shown only when this connection negotiated it
+                if (MoonBridge.isCaptureTimingEnabled()) {
+                    if (MoonBridge.getCaptureLatency(captureLatency)) {
+                        // Round the clock bound up to the displayed precision so it never understates it
+                        long boundUs = captureLatency[2];
+                        sb.append('\n').append(context.getString(R.string.perf_overlay_capture_latency,
+                                captureLatency[0] / 1000.0, captureLatency[1] / 1000.0,
+                                (boundUs / 100 + (boundUs % 100 != 0 ? 1 : 0)) / 10.0));
+                    }
+                    else {
+                        sb.append('\n').append(context.getString(R.string.perf_overlay_capture_latency_unavailable));
+                    }
+                }
                 perfListener.onPerfUpdate(sb.toString());
             }
 
@@ -1633,8 +1650,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         if (pyrowave) {
             return submitPyrowaveFrame(decodeUnitData, decodeUnitLength, frameHostProcessingLatency,
-                    receiveTimeUs, enqueueTimeUs, presentationTimeUs, pyrowavePackets, pyrowaveCriticalPackets,
-                    partialKind);
+                    receiveTimeUs, enqueueTimeUs, presentationTimeUs, captureStartHostUs,
+                    pyrowavePackets, pyrowaveCriticalPackets, partialKind);
         }
 
         boolean csdSubmittedForThisFrame = false;
@@ -1900,6 +1917,13 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             vulkan.noteFrameReceived(timestampUs, receiveTimeUs, enqueueTimeUs);
         }
 
+        if (captureStartHostUs != 0 && prefs.enablePerfOverlay) {
+            // Measured when the decoder outputs the frame (updateDecodeLatencyStats): released for display, or queued for the Choreographer in Balanced pacing
+            synchronized (enqueueNsByPtsUs) {
+                captureHostUsByPtsUs.put(timestampUs, captureStartHostUs);
+            }
+        }
+
         if (!queueNextInputBuffer(timestampUs, codecFlags)) {
             return MoonBridge.DR_NEED_IDR;
         }
@@ -1968,7 +1992,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     private int submitPyrowaveFrame(byte[] decodeUnitData, int decodeUnitLength, char frameHostProcessingLatency,
                                     long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs,
-                                    int[] pyrowavePackets, int pyrowaveCriticalPackets, int partialKind) {
+                                    long captureStartHostUs, int[] pyrowavePackets, int pyrowaveCriticalPackets, int partialKind) {
         recordFrameReceived(frameHostProcessingLatency, receiveTimeUs, enqueueTimeUs);
         numFramesIn++;
 
@@ -1984,6 +2008,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         vulkan.submitPyrowaveFrame(decodeUnitData, decodeUnitLength, presentationTimeUs, enqueueTimeUs,
                 pyrowavePackets, pyrowaveCriticalPackets, partialKind);
         pyrowaveDecodeNs += System.nanoTime() - startNs;
+        // The frame's GPU decode and presentation are queued: as on iOS, that is its display
+        // submission for the capture-latency stat
+        if (captureStartHostUs != 0 && prefs.enablePerfOverlay) {
+            MoonBridge.recordCaptureLatency(captureStartHostUs);
+        }
         long decodeMs = pyrowaveDecodeNs / 1_000_000L;
         pyrowaveDecodeNs -= decodeMs * 1_000_000L;
         activeWindowVideoStats.decoderTimeMs += decodeMs;
@@ -2091,11 +2120,23 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // before this one belong to frames the decoder already output (or dropped), and are
         // pruned along with it so the map can't grow without bound.
         Long enqNs;
+        Long captureHostUs = null;
         synchronized (enqueueNsByPtsUs) {
             enqNs = enqueueNsByPtsUs.get(presentationTimeUs);
             while (enqueueNsByPtsUs.size() > 0 && enqueueNsByPtsUs.keyAt(0) <= presentationTimeUs) {
                 enqueueNsByPtsUs.removeAt(0);
             }
+            // Empty unless the host sends capture timestamps
+            if (captureHostUsByPtsUs.size() > 0) {
+                captureHostUs = captureHostUsByPtsUs.get(presentationTimeUs);
+                while (captureHostUsByPtsUs.size() > 0 && captureHostUsByPtsUs.keyAt(0) <= presentationTimeUs) {
+                    captureHostUsByPtsUs.removeAt(0);
+                }
+            }
+        }
+        if (captureHostUs != null) {
+            // Host capture start -> released for display (Vibeshine capture timing)
+            MoonBridge.recordCaptureLatency(captureHostUs);
         }
         if (enqNs != null) {
             long decMs = (System.nanoTime() - enqNs) / 1_000_000L;

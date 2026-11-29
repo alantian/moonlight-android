@@ -13,6 +13,7 @@
 #include <cpu-features.h>
 
 #include "pyrowave_loss_warning.h"
+#include "capture_latency.h"
 
 // Matches MoonBridge.PARTIAL_KIND_*
 #define PARTIAL_KIND_NONE 0
@@ -116,7 +117,7 @@ Java_com_limelight_nvstream_jni_MoonBridge_init(JNIEnv *env, jclass clazz) {
     BridgeDrStartMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrStart", "()V");
     BridgeDrStopMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrStop", "()V");
     BridgeDrCleanupMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrCleanup", "()V");
-    BridgeDrSubmitDecodeUnitMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrSubmitDecodeUnit", "([BIIIICJJJ[III)I");
+    BridgeDrSubmitDecodeUnitMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrSubmitDecodeUnit", "([BIIIICJJJJ[III)I");
     BridgeArInitMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeArInit", "(III)I");
     BridgeArStartMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeArStart", "()V");
     BridgeArStopMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeArStop", "()V");
@@ -145,6 +146,9 @@ Java_com_limelight_nvstream_jni_MoonBridge_init(JNIEnv *env, jclass clazz) {
 int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* context, int drFlags) {
     JNIEnv* env = GetThreadEnv();
     int err;
+
+    // A new stream starts a new capture-latency history
+    CaptureLatencyReset();
 
     err = (*env)->CallStaticIntMethod(env, GlobalBridgeClass, BridgeDrSetupMethod, videoFormat, width, height, redrawRate);
     if ((*env)->ExceptionCheck(env)) {
@@ -286,7 +290,7 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
                                               DecodedFrameBuffer, currentEntry->length, currentEntry->bufferType,
                                               decodeUnit->frameNumber, decodeUnit->frameType, (jchar)decodeUnit->frameHostProcessingLatency,
                                               (jlong)decodeUnit->receiveTimeUs, (jlong)decodeUnit->enqueueTimeUs, (jlong)decodeUnit->presentationTimeUs,
-                                              NULL, 0, PARTIAL_KIND_NONE);
+                                              (jlong)0, NULL, 0, PARTIAL_KIND_NONE);
             if ((*env)->ExceptionCheck(env)) {
                 // We will crash here
                 free(packets);
@@ -328,7 +332,7 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
                                        DecodedFrameBuffer, offset, BUFFER_TYPE_PICDATA,
                                        decodeUnit->frameNumber, decodeUnit->frameType, (jchar)decodeUnit->frameHostProcessingLatency,
                                        (jlong)decodeUnit->receiveTimeUs, (jlong)decodeUnit->enqueueTimeUs, (jlong)decodeUnit->presentationTimeUs,
-                                       packetMap, (jint)decodeUnit->pyrowaveCriticalPackets, partialKind);
+                                       (jlong)decodeUnit->captureStartHostUs, packetMap, (jint)decodeUnit->pyrowaveCriticalPackets, partialKind);
     if (packetMap != NULL) {
         (*env)->DeleteLocalRef(env, packetMap);
     }
@@ -720,7 +724,8 @@ Java_com_limelight_nvstream_jni_MoonBridge_startConnection(JNIEnv *env, jclass c
                                                            jint videoCapabilities,
                                                            jint colorSpace, jint colorRange,
                                                            jint supportedAudioCodecs,
-                                                           jboolean controllerHapticsPcm) {
+                                                           jboolean controllerHapticsPcm,
+                                                           jint pyrowaveLinkMbps, jint pyrowavePaceMbps) {
     SERVER_INFORMATION serverInfo = {
             .address = (*env)->GetStringUTFChars(env, address, 0),
             .serverInfoAppVersion = (*env)->GetStringUTFChars(env, appVersion, 0),
@@ -741,7 +746,10 @@ Java_com_limelight_nvstream_jni_MoonBridge_startConnection(JNIEnv *env, jclass c
             .encryptionFlags = ENCFLG_AUDIO,
             .colorSpace = colorSpace,
             .colorRange = colorRange,
-            .supportedAudioCodecs = supportedAudioCodecs
+            .supportedAudioCodecs = supportedAudioCodecs,
+            // PyroWave pacing hints; moonlight-common-c only announces them for a PyroWave stream
+            .pyrowaveLinkMbps = pyrowaveLinkMbps,
+            .pyrowavePaceMbps = pyrowavePaceMbps
     };
 
     jbyte* riAesKeyBuf = (*env)->GetByteArrayElements(env, riAesKey, NULL);

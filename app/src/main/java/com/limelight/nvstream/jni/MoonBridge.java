@@ -280,13 +280,14 @@ public class MoonBridge {
     public static int bridgeDrSubmitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                                int frameNumber, int frameType, char frameHostProcessingLatency,
                                                long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs,
+                                               long captureStartHostUs,
                                                int[] pyrowavePackets, int pyrowaveCriticalPackets,
                                                int partialKind) {
         if (videoRenderer != null) {
             return videoRenderer.submitDecodeUnit(decodeUnitData, decodeUnitLength,
                     decodeUnitType, frameNumber, frameType, frameHostProcessingLatency,
-                    receiveTimeUs, enqueueTimeUs, presentationTimeUs, pyrowavePackets, pyrowaveCriticalPackets,
-                    partialKind);
+                    receiveTimeUs, enqueueTimeUs, presentationTimeUs, captureStartHostUs,
+                    pyrowavePackets, pyrowaveCriticalPackets, partialKind);
         }
         else {
             return DR_OK;
@@ -457,7 +458,8 @@ public class MoonBridge {
                                               int videoCapabilities,
                                               int colorSpace, int colorRange,
                                               int supportedAudioCodecs,
-                                              boolean controllerHapticsPcm);
+                                              boolean controllerHapticsPcm,
+                                              int pyrowaveLinkMbps, int pyrowavePaceMbps);
 
     public static native void stopConnection();
 
@@ -531,6 +533,18 @@ public class MoonBridge {
     public static native long getEstimatedRttInfo();
 
     public static native String getLaunchUrlQueryParameters();
+
+    // True when this connection negotiated Vibeshine capture timing (frames then carry
+    // captureStartHostUs). Never on stock Sunshine or GFE.
+    public static native boolean isCaptureTimingEnabled();
+
+    // Records host capture start -> now (the frame is handed to the display) for the
+    // capture-latency stat; ignores 0
+    public static native void recordCaptureLatency(long captureStartHostUs);
+
+    // Capture-latency stat over the last five seconds: result[0] = median, result[1] = p95,
+    // result[2] = largest clock bound, all in microseconds. False if no sample is usable.
+    public static native boolean getCaptureLatency(long[] result);
 
     // The PyroWave bitstream revision the host advertised, or "" (valid once the stream starts)
     public static native String getHostPyroWaveBitstreamId();

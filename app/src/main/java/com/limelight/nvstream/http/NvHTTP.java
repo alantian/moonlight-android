@@ -53,6 +53,7 @@ import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.PairingManager.PairState;
 import com.limelight.nvstream.jni.MoonBridge;
 
+import okhttp3.Call;
 import okhttp3.ConnectionPool;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
@@ -63,6 +64,11 @@ import okhttp3.ResponseBody;
 
 
 public class NvHTTP {
+    // Use a placeholder UID for GFE to allow Moonlight clients to quit games for each other.
+    // It's also used until we've identified the host software from its serverinfo response.
+    private static final String PLACEHOLDER_UNIQUE_ID = "0123456789ABCDEF";
+
+    private final String clientUniqueId;
     private String uniqueId;
     private PairingManager pm;
 
@@ -203,9 +209,10 @@ public class NvHTTP {
     }
     
     public NvHTTP(ComputerDetails.AddressTuple address, int httpsPort, String uniqueId, X509Certificate serverCert, LimelightCryptoProvider cryptoProvider) throws IOException {
-        // Use the same UID for all Moonlight clients so we can quit games
-        // started by other Moonlight clients.
-        this.uniqueId = "0123456789ABCDEF";
+        // Non-GFE hosts get our real UID once we know they are non-GFE (see getServerInfo()),
+        // which allows them to perform their own per-client session management.
+        this.clientUniqueId = uniqueId;
+        this.uniqueId = PLACEHOLDER_UNIQUE_ID;
 
         this.serverCert = serverCert;
 
@@ -306,6 +313,29 @@ public class NvHTTP {
     }
     
     public String getServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
+        String serverInfo = getServerInfoInternal(likelyOnline);
+        updateUniqueId(serverInfo);
+        return serverInfo;
+    }
+
+    private void updateUniqueId(String serverInfo) {
+        String state;
+        try {
+            state = getXmlString(serverInfo, "state", false);
+        } catch (XmlPullParserException | IOException e) {
+            return;
+        }
+
+        // The MJOLNIR codename was used by GFE but never by any third-party server
+        if (state != null && !state.contains("MJOLNIR") && clientUniqueId != null && !clientUniqueId.isEmpty()) {
+            uniqueId = clientUniqueId;
+        }
+        else {
+            uniqueId = PLACEHOLDER_UNIQUE_ID;
+        }
+    }
+
+    private String getServerInfoInternal(boolean likelyOnline) throws IOException, XmlPullParserException {
         String resp;
 
         // If we believe the PC is online, give it a little extra time to respond
@@ -399,6 +429,27 @@ public class NvHTTP {
         details.sleepSupported = parseXmlBoolean(getXmlString(serverInfo, "SleepSupported", false));
         details.sleepAllowed = parseXmlBoolean(getXmlString(serverInfo, "SleepAllowed", false));
         details.hardwareMetricsVersion = parseXmlInt(getXmlString(serverInfo, "HardwareMetricsVersion", false));
+        // Frame limiter configuration (informational only)
+        details.frameLimiterSupported = parseXmlBoolean(getXmlString(serverInfo, "FrameLimiterSupported", false));
+        if (details.frameLimiterSupported) {
+            details.frameLimiterEnabled = parseXmlBoolean(getXmlString(serverInfo, "FrameLimiterEnabled", false));
+            details.virtualDisplayFrameLimiterEnabled =
+                    parseXmlBoolean(getXmlString(serverInfo, "VirtualDisplayFrameLimiterEnabled", false));
+            details.frameLimiterFpsLimitMilliHz = parseXmlUnsignedInt(getXmlString(serverInfo, "FrameLimiterFpsLimitMilliHz", false));
+        }
+        // PyroWave link calibration (Moonlight Qt/iOS rules): SCM_PYROWAVE alone is SCM_MPEG2 on stock
+        // Sunshine, so require the unambiguous advertisement (as NvConnection) plus the probe versions
+        // PyroWaveLinkCalibrator needs; it checks PyroWaveUdpProbeBurstVersion itself, with an explanation.
+        long codecModes;
+        try {
+            codecModes = getServerCodecModeSupport(serverInfo);
+        } catch (NumberFormatException e) {
+            codecModes = 0;
+        }
+        details.pyroWaveAdvertised = (codecModes & MoonBridge.SCM_MASK_PYROWAVE_UNAMBIGUOUS) != 0;
+        details.pyroWaveCalibrationSupported = details.pyroWaveAdvertised &&
+                parseXmlInt(getXmlString(serverInfo, "PyroWaveUdpProbeVersion", false)) == 1 &&
+                parseXmlInt(getXmlString(serverInfo, "PyroWaveWireBudgetVersion", false)) == 1;
 
         details.pairState = getPairState(serverInfo);
         details.runningGameId = getCurrentGame(serverInfo);
@@ -439,6 +490,14 @@ public class NvHTTP {
                 .build();
     }
 
+    // Same as getCompleteUrl() but without our unique ID, which must not end up in logs
+    private HttpUrl getLoggableUrl(HttpUrl baseUrl, String path, String query) {
+        return baseUrl.newBuilder()
+                .addPathSegment(path)
+                .query(query)
+                .build();
+    }
+
     private ResponseBody openHttpConnection(OkHttpClient client, HttpUrl baseUrl, String path) throws IOException {
         return openHttpConnection(client, baseUrl, path, null);
     }
@@ -464,7 +523,7 @@ public class NvHTTP {
         }
         
         if (response.code() == 404) {
-            throw new FileNotFoundException(completeUrl.toString());
+            throw new FileNotFoundException(getLoggableUrl(baseUrl, path, query).toString());
         }
         else {
             throw new HostHttpResponseException(response.code(), response.message());
@@ -482,13 +541,13 @@ public class NvHTTP {
             resp.close();
 
             if (verbose && !path.equals("serverinfo")) {
-                LimeLog.info(getCompleteUrl(baseUrl, path, query)+" -> "+respString);
+                LimeLog.info(getLoggableUrl(baseUrl, path, query)+" -> "+respString);
             }
 
             return respString;
         } catch (IOException e) {
             if (verbose && !path.equals("serverinfo")) {
-                LimeLog.warning(getCompleteUrl(baseUrl, path, query)+" -> "+e.getMessage());
+                LimeLog.warning(getLoggableUrl(baseUrl, path, query)+" -> "+e.getMessage());
                 e.printStackTrace();
             }
             
@@ -517,6 +576,19 @@ public class NvHTTP {
         }
         try {
             return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    // Unsigned 32-bit value (0 if absent or invalid), as Qt's QString::toUInt()
+    private static long parseXmlUnsignedInt(String value) {
+        if (value == null) {
+            return 0;
+        }
+        try {
+            long parsed = Long.parseLong(value.trim());
+            return parsed >= 0 && parsed <= 0xFFFFFFFFL ? parsed : 0;
         } catch (NumberFormatException e) {
             return 0;
         }
@@ -1025,6 +1097,39 @@ public class NvHTTP {
             throw new HostHttpResponseException(500, "Host did not report the applied bitrate");
         }
         return applied;
+    }
+
+    /** An optional serverinfo field, or null. */
+    public static String getServerInfoTag(String serverInfo, String tag) throws XmlPullParserException, IOException {
+        return getXmlString(serverInfo, tag, false);
+    }
+
+    /** The host name or address this client reaches the PC under. */
+    public String getHostName() {
+        return baseUrlHttp.host();
+    }
+
+    public boolean hasServerCert() {
+        return serverCert != null;
+    }
+
+    /**
+     * Vibeshine PyroWave UDP probe (PyroWaveUdpProbeVersion=1): the pinned HTTPS request, not yet
+     * executed, to the already resolved address the UDP receiver uses, so that the sender and the
+     * receiver agree on the address family. The call's whole duration is bounded by timeoutMs.
+     */
+    Call newPyroWaveUdpProbeCall(String addressLiteral, String query, long timeoutMs) throws IOException {
+        if (serverCert == null) {
+            throw new IOException("A paired HTTPS host is required for PyroWave calibration");
+        }
+        HttpUrl base = getHttpsUrl(true).newBuilder().host(addressLiteral).build();
+        Request request = new Request.Builder().url(getCompleteUrl(base, "pyrowave-udp-probe", query)).get().build();
+        OkHttpClient client = httpClientLongConnectTimeout.newBuilder()
+                .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                .retryOnConnectionFailure(false)
+                .build();
+        return performAndroidTlsHack(client).newCall(request);
     }
 
     public static class SleepResult {

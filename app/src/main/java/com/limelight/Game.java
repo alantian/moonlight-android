@@ -33,6 +33,7 @@ import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
+import com.limelight.utils.PyroWaveLinkCalibrator;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
@@ -164,6 +165,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     // Vibeshine runtime bitrate + hardware metrics (feature-detected)
     private HostRuntimeControl hostRuntimeControl;
     private volatile String hostMetricsText;
+    private volatile String hostInfoText;
     private String lastPerfText = "";
     private Toast bitrateToast;
     private AlertDialog gameMenuDialog;
@@ -592,6 +594,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setClientName(PreferenceConfiguration.getClientName(this, prefConfig))
                 .setClientVrrRequested(prefConfig.clientVrrRequested)
                 .setControllerHapticsPcm(dualSenseHapticsPcm)
+                // Only a pace calibrated against this host (Calibrate PyroWave Link); 0 is not sent
+                .setPyrowavePaceMbps(usePyrowave ? PyroWaveLinkCalibrator.calibratedPaceMbps(this,
+                        getIntent().getStringExtra(EXTRA_PC_UUID)) : 0)
                 .build();
 
         // Initialize the connection
@@ -3121,13 +3126,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     // UI thread
     private void updatePerformanceOverlayText() {
-        String metrics = hostMetricsText;
-        if (metrics != null && !metrics.isEmpty()) {
-            performanceOverlayView.setText(lastPerfText.isEmpty() ? metrics : lastPerfText + "\n" + metrics);
+        // Vibeshine host lines (hardware metrics, then frame limiter) after the stream stats
+        StringBuilder text = new StringBuilder(lastPerfText);
+        for (String line : new String[] { hostMetricsText, hostInfoText }) {
+            if (line != null && !line.isEmpty()) {
+                if (text.length() > 0) {
+                    text.append('\n');
+                }
+                text.append(line);
+            }
         }
-        else {
-            performanceOverlayView.setText(lastPerfText);
-        }
+        performanceOverlayView.setText(text.toString());
     }
 
     private static String formatBitrate(Context context, int kbps) {
@@ -3171,6 +3180,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         @Override
         public void onHostMetricsUpdate(final String text) {
             hostMetricsText = text;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    updatePerformanceOverlayText();
+                }
+            });
+        }
+
+        @Override
+        public void onHostInfoUpdate(final String text) {
+            hostInfoText = text;
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {

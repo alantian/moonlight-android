@@ -18,14 +18,16 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Client name; box-art cache keyed on the host's art version
 - Sleep host from the PC menu
 - Runtime bitrate via an in-stream menu (Back button, can be disabled) or Ctrl+Alt+Shift+Up/Down, above 500 Mbps on hosts that allow it
-- Host CPU/GPU/encoder metrics in the performance overlay
+- Host CPU/GPU/encoder metrics and the host frame-limiter setting in the performance overlay (frame limiter also in PC details)
 - Remote Monitor / Remote Input tiles with clear labels and no quit prompt
 - Clear message when the host refuses a stream for exceeding its pacing limit
+- Glass-to-glass latency estimate (capture to display submit) in the performance overlay, on hosts that send capture timestamps — same rules as our Qt/iOS clients (from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt))
 
 **PyroWave codec**
 - Vulkan renderer and PyroWave decoder — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
 - Partial decoding of damaged frames, late-frame deadline — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android); Adreno freeze fix — from [Delos](https://github.com/DELOS-STREAM/DELOS-android)
 - Vulkan 1.1 devices supported — ported from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android); offered only when the host clearly advertises PyroWave; follows host-side resolution caps
+- PyroWave link calibration from the PC menu (UDP loss test, frame pace remembered per host, only on hosts that advertise the probe) and the wired link-speed pacing hint — ported from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)
 - "Hold Last Good PyroWave Frame" (off by default): briefly keeps the last complete frame instead of a damaged one, ≤100 ms — idea from [aixile/moonlight-ios](https://github.com/aixile/moonlight-ios), same setting as the Qt and iOS forks
 - Severe packet-loss warning ("Reduce bitrate to prevent shimmering", same thresholds and wording as Qt) — from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)
 
