@@ -29,14 +29,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Install SDK components (versions read from app/build.gradle)
+      # AGP downloads the compileSdk platform and build-tools itself once licenses are
+      # accepted (as on upstream's AppVeyor); only the pinned NDK is installed explicitly.
+      - name: Accept SDK licenses and install the pinned NDK
         shell: bash
         run: |
           NDK=$(grep -oP 'ndkVersion\s+"\K[^"]+' app/build.gradle)
-          SDK=$(grep -oP 'compileSdk\s+\K[0-9]+' app/build.gradle)
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --install "ndk;$NDK" "platforms;android-$SDK" > /dev/null
+          "$SDKMANAGER" --install "ndk;$NDK" > /dev/null
 
       - name: Build (same tasks as upstream AppVeyor)
         run: ./gradlew --no-daemon build connectedCheck
