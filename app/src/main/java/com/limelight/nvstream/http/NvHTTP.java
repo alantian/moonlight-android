@@ -897,13 +897,13 @@ public class NvHTTP {
             byte[] respBytes = readResponseBodyBytes(resp, isServerInfo ? MAX_SERVERINFO_RESPONSE_BYTES : MAX_HTTP_RESPONSE_BYTES);
 
             if (verbose && !isServerInfo) {
-                LimeLog.info(completeUrl + " -> " + new String(respBytes, StandardCharsets.UTF_8));
+                LimeLog.info(completeUrl.encodedPath() + " -> " + new String(respBytes, StandardCharsets.UTF_8));
             }
 
             return respBytes;
         } catch (IOException e) {
             if (verbose && !isServerInfo) {
-                LimeLog.warning(completeUrl + " -> " + e.getMessage());
+                LimeLog.warning(completeUrl.encodedPath() + " -> " + e.getMessage());
                 e.printStackTrace();
             }
 
@@ -921,13 +921,13 @@ public class NvHTTP {
             String respString = readResponseBodyString(resp, isServerInfo ? MAX_SERVERINFO_RESPONSE_BYTES : MAX_HTTP_RESPONSE_BYTES);
 
             if (verbose && !isServerInfo) {
-                LimeLog.info(completeUrl + " -> " + respString);
+                LimeLog.info(completeUrl.encodedPath() + " -> " + respString);
             }
 
             return respString;
         } catch (IOException e) {
             if (verbose && !isServerInfo) {
-                LimeLog.warning(completeUrl + " -> " + e.getMessage());
+                LimeLog.warning(completeUrl.encodedPath() + " -> " + e.getMessage());
                 e.printStackTrace();
             }
 
