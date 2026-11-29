@@ -39,5 +39,8 @@ public class ConnectionContext {
     public int negotiatedRemoteStreaming;
     public int negotiatedPacketSize;
 
+    // PyroWave pacing hint (x-ss-video[0].pyrowaveLinkMbps): this device's wired link speed, 0 if unknown
+    public int pyrowaveLinkMbps;
+
     public int videoCapabilities;
 }
