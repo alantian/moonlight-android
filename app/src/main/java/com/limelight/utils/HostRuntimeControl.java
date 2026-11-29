@@ -156,9 +156,12 @@ public class HostRuntimeControl {
         return currentBitrateKbps;
     }
 
-    /** True once the host is known to accept runtime bitrates above 500 Mbps. */
-    public boolean isAboveLegacyCapAllowed() {
-        return maxBitrateKbps > LEGACY_MAX_BITRATE_KBPS;
+    /**
+     * Highest runtime bitrate the host accepts: 500 Mbps until it advertises
+     * "max_bitrate_kbps" or applies a request above 500 Mbps unclamped.
+     */
+    public int getMaxBitrateKbps() {
+        return maxBitrateKbps;
     }
 
     /** Step the bitrate by ~10% (at least 1 Mbps) up or down. */
