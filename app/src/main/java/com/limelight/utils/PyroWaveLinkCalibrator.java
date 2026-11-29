@@ -226,7 +226,7 @@ public class PyroWaveLinkCalibrator {
         } catch (Exception e) {
             localLinkMbps = 0;
         }
-        // As the stream: 1392-byte packets, 1024 over a VPN (NvConnection)
+        // 1392-byte packets, 1024 over a VPN (as iOS; NvConnection also uses 1024 for other remote paths)
         final int packetSize = activeNetworkIsVpn() ? 1024 : 1392;
 
         int capKbps = PyroWaveLinkPolicy.MAXIMUM_KBPS;
