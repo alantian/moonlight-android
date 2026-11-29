@@ -2985,6 +2985,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void resetConnectionWarning() {
+        // The new connection only reports changes, and its native side resets the PyroWave
+        // loss state without telling us: drop both warnings left from the dead connection.
+        poorConnectionWarning = false;
+        pyroWaveLossWarning = null;
+        updateNotificationOverlay();
         requestedNotificationOverlayVisibility = View.GONE;
         notificationOverlayView.setVisibility(View.GONE);
     }
