@@ -274,6 +274,17 @@ public class ShortcutTrampoline extends Activity {
         super.onCreate(savedInstanceState);
 
         UiHelper.notifyNewRootView(this);
+
+        // This activity is exported so launcher shortcuts and third-party frontends can
+        // start it, but it must not be reachable from a web page. Browsers that launch
+        // intent: URIs with an explicit component add CATEGORY_BROWSABLE, which none of
+        // our own shortcut or TV channel intents carry.
+        if (getIntent().hasCategory(Intent.CATEGORY_BROWSABLE)) {
+            LimeLog.warning("Ignoring shortcut intent from a browser");
+            finish();
+            return;
+        }
+
         ComputerDatabaseManager dbManager = new ComputerDatabaseManager(this);
         ComputerDetails _computer = null;
 
