@@ -277,19 +277,6 @@ public class ShortcutTrampoline extends Activity {
         super.onCreate(savedInstanceState);
 
         UiHelper.notifyNewRootView(this);
-
-        // This activity is exported for launcher shortcuts and third-party frontends,
-        // which start it with an explicit intent. A browser (e.g. an intent: URI with
-        // an explicit component) adds CATEGORY_BROWSABLE: such a web-originated start
-        // must go through moonlight:// links (DeepLinkActivity) and their confirmation.
-        if (getIntent().hasCategory(Intent.CATEGORY_BROWSABLE)) {
-            Dialog.displayDialog(ShortcutTrampoline.this,
-                    getResources().getString(R.string.conn_error_title),
-                    getResources().getString(R.string.deeplink_invalid),
-                    true);
-            return;
-        }
-
         ComputerDatabaseManager dbManager = new ComputerDatabaseManager(this);
         ComputerDetails _computer = null;
 
