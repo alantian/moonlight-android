@@ -355,6 +355,41 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
     }
 
+    /**
+     * Auto-reconnect: the connection dropped and a new host session will follow. Rumble the dead
+     * session started can't be stopped by the host any more, so stop it here. Controllers stay
+     * as they are for the next session.
+     */
+    public void connectionLost() {
+        for (short i = 0; i < 16; i++) {
+            handleRumble(i, (short) 0, (short) 0);
+            handleRumbleTriggers(i, (short) 0, (short) 0);
+        }
+    }
+
+    /**
+     * Auto-reconnect: a new host session started. It knows none of the controllers the old one
+     * was told about, so report every assigned controller to it again.
+     */
+    public void resendControllerArrivals() {
+        synchronized (controllerMaskLock) {
+            if (stopped) {
+                return;
+            }
+            for (int i = 0; i < inputDeviceContexts.size(); i++) {
+                InputDeviceContext context = inputDeviceContexts.valueAt(i);
+                if (context.assignedControllerNumber) {
+                    context.sendControllerArrival();
+                }
+            }
+            for (UsbDeviceContext context : usbDeviceContexts.values()) {
+                if (context.assignedControllerNumber) {
+                    context.sendControllerArrival();
+                }
+            }
+        }
+    }
+
     public void destroy() {
         if (!stopped) {
             stop();

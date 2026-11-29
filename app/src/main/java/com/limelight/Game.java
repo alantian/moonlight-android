@@ -39,6 +39,7 @@ import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.SpinnerDialog;
 import com.limelight.utils.HostRuntimeControl;
+import com.limelight.utils.AutoReconnect;
 import com.limelight.utils.UiHelper;
 
 import android.annotation.SuppressLint;
@@ -65,6 +66,7 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.os.IBinder;
 import android.util.Rational;
 import android.view.Display;
@@ -135,6 +137,23 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean autoEnterPip = false;
     private boolean surfaceCreated = false;
     private boolean attemptedConnection = false;
+
+    // Auto-reconnect after a dropped connection (same rules as our Qt and iOS clients).
+    // UI thread, except the volatile fields, which connection callbacks read too.
+    private volatile boolean reconnecting;
+    private boolean reconnectAttemptActive;
+    private int reconnectAttempt;
+    private long reconnectStartMs;
+    private int reconnectSecondsLeft;
+    private int reconnectErrorCode;
+    private SpinnerDialog reconnectSpinner;
+    // Callback gate: bumped whenever a connection is abandoned, so the UI work its callbacks
+    // already queued is dropped instead of acting on the next connection
+    private volatile int connectionGeneration;
+    private final Handler reconnectHandler = new Handler();
+    // Inputs of createDecoderRenderer(); each reconnect attempt gets a fresh decoder
+    private boolean decoderWillStreamHdr;
+    private String decoderGlRenderer;
     private int suppressPipRefCount = 0;
     private String pcName;
     private String appName;
@@ -421,47 +440,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             performanceOverlayView.setVisibility(View.VISIBLE);
         }
 
-        decoderRenderer = new MediaCodecDecoderRenderer(
-                this,
-                prefConfig,
-                new CrashListener() {
-                    @Override
-                    public void notifyCrash(Exception e) {
-                        // The MediaCodec instance is going down due to a crash
-                        // let's tell the user something when they open the app again
-
-                        // We must use commit because the app will crash when we return from this function
-                        tombstonePrefs.edit().putInt("CrashCount", tombstonePrefs.getInt("CrashCount", 0) + 1).commit();
-                        reportedCrash = true;
-                    }
-
-                    @Override
-                    public void notifyStreamFailure(final String message) {
-                        runOnUiThread(new Runnable() {
-                            @Override
-                            public void run() {
-                                if (displayedFailureDialog) {
-                                    return;
-                                }
-                                displayedFailureDialog = true;
-                                LimeLog.severe("Stopping the stream: " + message);
-
-                                // Let the display go to sleep now
-                                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                                controllerHandler.stop();
-                                setInputGrabState(false);
-                                stopConnection();
-                                Dialog.displayDialog(Game.this, getResources().getString(R.string.conn_terminated_title),
-                                        message, true);
-                            }
-                        });
-                    }
-                },
-                tombstonePrefs.getInt("CrashCount", 0),
-                connMgr.isActiveNetworkMetered(),
-                willStreamHdr,
-                glPrefs.glRenderer,
-                this);
+        decoderWillStreamHdr = willStreamHdr;
+        decoderGlRenderer = glPrefs.glRenderer;
+        decoderRenderer = createDecoderRenderer();
 
         // PyroWave decodes in the Vulkan renderer, and only when it's chosen explicitly
         boolean usePyrowave = false;
@@ -651,6 +632,50 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // The connection will be started when the surface gets created
         streamView.getHolder().addCallback(this);
+    }
+
+    private MediaCodecDecoderRenderer createDecoderRenderer() {
+        return new MediaCodecDecoderRenderer(
+                this,
+                prefConfig,
+                new CrashListener() {
+                    @Override
+                    public void notifyCrash(Exception e) {
+                        // The MediaCodec instance is going down due to a crash
+                        // let's tell the user something when they open the app again
+
+                        // We must use commit because the app will crash when we return from this function
+                        tombstonePrefs.edit().putInt("CrashCount", tombstonePrefs.getInt("CrashCount", 0) + 1).commit();
+                        reportedCrash = true;
+                    }
+
+                    @Override
+                    public void notifyStreamFailure(final String message) {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (displayedFailureDialog) {
+                                    return;
+                                }
+                                displayedFailureDialog = true;
+                                LimeLog.severe("Stopping the stream: " + message);
+
+                                // Let the display go to sleep now
+                                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                                controllerHandler.stop();
+                                setInputGrabState(false);
+                                stopConnection();
+                                Dialog.displayDialog(Game.this, getResources().getString(R.string.conn_terminated_title),
+                                        message, true);
+                            }
+                        });
+                    }
+                },
+                tombstonePrefs.getInt("CrashCount", 0),
+                ((ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE)).isActiveNetworkMetered(),
+                decoderWillStreamHdr,
+                decoderGlRenderer,
+                this);
     }
 
     private void setPreferredOrientationForCurrentDisplay() {
@@ -2569,6 +2594,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void stopConnection() {
+        if (reconnecting) {
+            cancelReconnect();
+        }
+
         if (hostRuntimeControl != null) {
             hostRuntimeControl.stop();
         }
@@ -2597,6 +2626,18 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void stageFailed(final String stage, final int portFlags, final int errorCode) {
+        final int generation = connectionGeneration;
+        if (reconnecting) {
+            // A reconnect attempt failed: retry after the backoff, or give up (no port test,
+            // the final dialog reports the original termination)
+            runOnUiThread(() -> {
+                if (generation == connectionGeneration) {
+                    reconnectAttemptFailed(stage + " (error " + errorCode + ")");
+                }
+            });
+            return;
+        }
+
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
@@ -2604,6 +2645,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (generation != connectionGeneration) {
+                    return;
+                }
+
                 if (spinner != null) {
                     spinner.dismiss();
                     spinner = null;
@@ -2645,6 +2690,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void connectionTerminated(final int errorCode) {
+        final int generation = connectionGeneration;
+
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portFlags = MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode);
@@ -2653,6 +2700,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (generation != connectionGeneration) {
+                    return;
+                }
+
+                if (shouldAutoReconnect(errorCode)) {
+                    beginReconnect(errorCode);
+                    return;
+                }
+
                 // Let the display go to sleep now
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -2726,6 +2782,209 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         });
     }
 
+    // Auto-reconnect (UI thread). Same rules, limits and wording as our Qt client
+    // (qt-reconnect-deeplinks) and iOS client (ios-reconnect).
+
+    private boolean shouldAutoReconnect(int errorCode) {
+        // Only a stream that was really up (video received) reconnects, so a host that can't
+        // start the stream doesn't loop. A user quit (finishing / stopped) or a host-side end
+        // (not a transport failure) never reconnects.
+        return prefConfig.autoReconnect && connected && !reconnecting &&
+                !displayedFailureDialog && !isFinishing() &&
+                decoderRenderer.hasReceivedVideo() &&
+                AutoReconnect.isTransportFailure(errorCode);
+    }
+
+    private void beginReconnect(int errorCode) {
+        LimeLog.warning("Connection interrupted (error " + errorCode + "); attempting to reconnect");
+
+        reconnecting = true;
+        reconnectAttempt = 0;
+        reconnectAttemptActive = false;
+        reconnectStartMs = SystemClock.uptimeMillis();
+        reconnectErrorCode = errorCode;
+        connectionGeneration++;
+
+        // Stream-only UI and state go away while there is no connection
+        connected = false;
+        updatePipAutoEnter();
+        dismissGameMenu();
+        setInputGrabState(false);
+        for (TouchContext touchContext : touchContextMap) {
+            if (touchContext != null) {
+                touchContext.cancelTouch();
+            }
+        }
+        // The new host session starts at the launch bitrate with fresh host metrics
+        if (hostRuntimeControl != null) {
+            hostRuntimeControl.stop();
+            hostRuntimeControl = hostRuntimeControl.newSession();
+        }
+        hostMetricsText = null;
+        hostInfoText = null;
+        lastPerfText = "";
+        updatePerformanceOverlayText();
+        resetConnectionWarning();
+        UiHelper.notifyStreamConnecting(this);
+
+        showReconnectStatus(getString(R.string.reconnect_attempt, 1, AutoReconnect.MAX_ATTEMPTS));
+
+        // Stop the dead connection (this also tears down its decoder), then start the first attempt
+        final NvConnection deadConnection = conn;
+        new Thread() {
+            public void run() {
+                deadConnection.stop();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        // Rumble the dead session started can't be stopped by the host any more
+                        controllerHandler.connectionLost();
+                        startReconnectAttempt();
+                    }
+                });
+            }
+        }.start();
+    }
+
+    private void startReconnectAttempt() {
+        if (!reconnecting || isFinishing()) {
+            return;
+        }
+        if (!surfaceCreated || !streamView.getHolder().getSurface().isValid()) {
+            LimeLog.warning("Reconnect: the stream surface is gone");
+            reconnectGaveUp();
+            return;
+        }
+
+        reconnectAttempt++;
+        reconnectAttemptActive = true;
+        LimeLog.info("Reconnect attempt " + reconnectAttempt + " of " + AutoReconnect.MAX_ATTEMPTS);
+        showReconnectStatus(getString(R.string.reconnect_attempt, reconnectAttempt, AutoReconnect.MAX_ATTEMPTS));
+
+        // Always /resume, with a fresh remote input key (see NvConnection.prepareReconnect()),
+        // and a fresh decoder for the new session (stats overlay included)
+        conn.prepareReconnect();
+        decoderRenderer = createDecoderRenderer();
+        decoderRenderer.setRenderTarget(streamView.getHolder());
+        conn.start(new LowLatencyAudioRenderer(Game.this, prefConfig.enableAudioFx, prefConfig.audioRenderer),
+                decoderRenderer, Game.this);
+    }
+
+    // The current attempt failed before the stream started; it has cleaned up after itself
+    private void reconnectAttemptFailed(String reason) {
+        if (!reconnecting || !reconnectAttemptActive) {
+            return;
+        }
+        reconnectAttemptActive = false;
+        connectionGeneration++;
+        LimeLog.warning("Reconnect attempt " + reconnectAttempt + " failed: " + reason);
+
+        if (!AutoReconnect.mayRetry(reconnectAttempt, SystemClock.uptimeMillis() - reconnectStartMs)) {
+            reconnectGaveUp();
+            return;
+        }
+
+        reconnectSecondsLeft = AutoReconnect.backoffSeconds(reconnectAttempt);
+        updateReconnectCountdown();
+        reconnectHandler.postDelayed(reconnectCountdownTick, 1000);
+    }
+
+    private final Runnable reconnectCountdownTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!reconnecting) {
+                return;
+            }
+            if (--reconnectSecondsLeft > 0) {
+                updateReconnectCountdown();
+                reconnectHandler.postDelayed(this, 1000);
+                return;
+            }
+            startReconnectAttempt();
+        }
+    };
+
+    private void updateReconnectCountdown() {
+        showReconnectStatus(getString(R.string.reconnect_countdown, reconnectSecondsLeft,
+                reconnectAttempt + 1, AutoReconnect.MAX_ATTEMPTS));
+    }
+
+    private void reconnectSucceeded() {
+        LimeLog.info("Reconnected after " + reconnectAttempt + " attempt(s)");
+        reconnecting = false;
+        reconnectAttemptActive = false;
+        dismissReconnectStatus();
+        // Warnings of the dead connection don't apply to the new one
+        resetConnectionWarning();
+        // The new host session knows none of our controllers yet
+        controllerHandler.resendControllerArrivals();
+    }
+
+    // Ends the stream with the original termination error, as without auto-reconnect
+    private void reconnectGaveUp() {
+        LimeLog.warning("Giving up reconnecting after " + reconnectAttempt + " attempt(s)");
+        reconnecting = false;
+        reconnectAttemptActive = false;
+        dismissReconnectStatus();
+        UiHelper.notifyStreamEnded(this);
+
+        // Report the original termination through the normal path (it no longer reconnects:
+        // the stream isn't connected). Its port test does network I/O, so not on this thread.
+        final int errorCode = reconnectErrorCode;
+        new Thread() {
+            public void run() {
+                connectionTerminated(errorCode);
+            }
+        }.start();
+    }
+
+    // The user (Back in the reconnect dialog, leaving the activity) or the activity ends the reconnect
+    private void cancelReconnect() {
+        LimeLog.info("Reconnect cancelled");
+        reconnecting = false;
+        reconnectHandler.removeCallbacks(reconnectCountdownTick);
+        dismissReconnectStatus();
+        connectionGeneration++;
+
+        if (reconnectAttemptActive) {
+            reconnectAttemptActive = false;
+            if (!conn.cancelPendingStart()) {
+                // The attempt already connected: stop it like any connection
+                final NvConnection attempt = conn;
+                new Thread() {
+                    public void run() {
+                        attempt.stop();
+                    }
+                }.start();
+            }
+        }
+
+        UiHelper.notifyStreamEnded(this);
+    }
+
+    private void showReconnectStatus(String status) {
+        String message = status + "\n\n" + getString(R.string.reconnect_cancel_hint);
+        if (reconnectSpinner == null) {
+            // Cancelling (Back, or controller B) finishes the activity, which ends the reconnect
+            reconnectSpinner = SpinnerDialog.displayDialog(this, getString(R.string.reconnect_title), message, true);
+        }
+        else {
+            reconnectSpinner.setMessage(message);
+        }
+    }
+
+    private void dismissReconnectStatus() {
+        if (reconnectSpinner != null) {
+            reconnectSpinner.dismiss();
+            reconnectSpinner = null;
+        }
+    }
+
+    private void resetConnectionWarning() {
+        requestedNotificationOverlayVisibility = View.GONE;
+        notificationOverlayView.setVisibility(View.GONE);
+    }
+
     @Override
     public void connectionStatusUpdate(final int connectionStatus) {
         runOnUiThread(new Runnable() {
@@ -2758,9 +3017,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void connectionStarted() {
+        final int generation = connectionGeneration;
+        final boolean reconnected = reconnecting;
+
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (generation != connectionGeneration) {
+                    // A cancelled reconnect attempt; it is being stopped
+                    return;
+                }
+
                 if (spinner != null) {
                     spinner.dismiss();
                     spinner = null;
@@ -2795,8 +3062,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 }
 
                 hideSystemUi(1000);
+
+                if (reconnected) {
+                    reconnectSucceeded();
+                }
             }
         });
+
+        if (reconnected) {
+            // The rest was done for the first connection of this stream
+            return;
+        }
 
         if (prefConfig.steamControllerBle) {
             // connectionStarted runs on the connection's callback thread; the driver field
@@ -2831,6 +3107,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void displayMessage(final String message) {
+        if (reconnecting) {
+            LimeLog.warning("Reconnect: " + message);
+            return;
+        }
+
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -2864,7 +3145,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void displayTransientMessage(final String message) {
-        if (!prefConfig.disableWarnings) {
+        // Shown for the first connection already
+        if (!prefConfig.disableWarnings && !reconnecting) {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
@@ -2990,7 +3272,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // Let the decoder know immediately that the surface is gone
             decoderRenderer.prepareForStop();
 
-            if (connected) {
+            if (connected || reconnecting) {
                 stopConnection();
             }
         }

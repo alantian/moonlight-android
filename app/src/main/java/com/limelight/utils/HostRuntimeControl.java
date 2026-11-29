@@ -63,6 +63,7 @@ public class HostRuntimeControl {
     private final X509Certificate serverCert;
     private final LimelightCryptoProvider cryptoProvider;
     private final boolean wantMetrics;
+    private final int initialBitrateKbps;
 
     private HandlerThread controlThread;
     private Handler controlHandler;
@@ -98,12 +99,24 @@ public class HostRuntimeControl {
         this.serverCert = serverCert;
         this.cryptoProvider = cryptoProvider;
         this.wantMetrics = wantMetrics;
+        this.initialBitrateKbps = initialBitrateKbps;
         this.currentBitrateKbps = initialBitrateKbps;
         this.desiredBitrateKbps = new AtomicInteger(initialBitrateKbps);
     }
 
     private NvHTTP newHttp() throws java.io.IOException {
         return new NvHTTP(address, httpsPort, uniqueId, serverCert, cryptoProvider);
+    }
+
+    /**
+     * A fresh, not yet started instance for a new host session of the same stream (auto-reconnect).
+     * The host restarts a reconnected stream at the launch bitrate, so runtime bitrate steps from
+     * before the drop no longer apply, and detection and the host-metrics 409 grace window start
+     * over (as in our Qt client, 0593f902).
+     */
+    public HostRuntimeControl newSession() {
+        return new HostRuntimeControl(listener, address, httpsPort, uniqueId, serverCert,
+                cryptoProvider, initialBitrateKbps, wantMetrics);
     }
 
     /** Call once the stream has started. Detection happens in the background. */
