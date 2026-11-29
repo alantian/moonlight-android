@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "pyrowave_bitstream.h"
+#include "pyrowaveframing.h"
 #include "vk_api.h"
 
 struct pyrowave_device_opaque;
@@ -110,8 +110,6 @@ public:
     bool tenBit() const { return tenBit_; }
     bool fragmentPath() const { return fragmentPath_; }
 
-    using Gap = PyrowaveGap;
-
     // Whether a frame is whole. Matches MoonBridge.PARTIAL_KIND_*.
     enum class Partial : int {
         None = 0,
@@ -123,20 +121,19 @@ public:
     // before sampling them. Null if the frame couldn't be decoded, or every planes are held.
     // Not thread safe: frames come from one thread.
     //
-    // A partial frame comes with its gaps, in order, if it has any. The blocks that arrived whole
-    // are decoded, and the rest are left out, which blurs their area a little. PyroWave won't
-    // decode it without the frame's lowest frequency blocks, or, for a frame that lost packets,
-    // with more than a tenth of them missing. A frame cut short is missing its finest
-    // blocks, and showing it beats showing it late, so it needs only the lowest frequency ones.
+    // The frame is parsed by the shared PyroWave framing parser (moonlight-pyrowave
+    // core/pyrowaveframing.h, as moonlight-qt does): record framing (padding records stripped)
+    // or length-prefixed framing, every record validated before it reaches the decoder.
     //
-    // Frames are in record framing, which we ask hosts for: padding records between the blocks
-    // may need stripping. A partial frame whose host laid its records out on packets comes with
-    // the offsets where records start in it (see pushArrivedRecords()), as its blocks needn't be
-    // in order. One is only delivered if the packets holding its lowest frequency blocks arrived
-    // (moonlight-core's callbacks.c drops the rest), so it's decoded with whatever else did.
-    // Otherwise recordStarts is null, and its blocks are in order.
-    PyrowavePlanes* decode(const uint8_t* data, size_t size, const Gap* gaps, size_t gapCount,
-                           const std::vector<size_t>* recordStarts, Partial partial, uint64_t* readyValue);
+    // A partial frame (packets lost, or cut short at its deadline) comes with its packet map:
+    // one segment per RTP packet, in order, saying whether it was lost (zero-filled) and whether
+    // the host flagged it as starting with a record, and criticalPackets, how many leading
+    // packets the host said hold the sequence header and the coarsest wavelet level (0 if it
+    // didn't). Records that lost any byte are left out, which blurs their area a little; parsing
+    // resumes at the next packet flagged as starting with a record. It's decoded whenever the
+    // coarsest level arrived whole. A whole frame comes with no packet map.
+    PyrowavePlanes* decode(const uint8_t* data, size_t size, const std::vector<PyroWaveFraming::Segment>& packets,
+                           size_t criticalPackets, uint64_t* readyValue);
 
     // Returns planes to the pool once nothing reads them any more. Thread safe.
     void release(PyrowavePlanes* planes);
@@ -163,8 +160,9 @@ private:
 
     bool init(int width, int height, bool tenBit);
     bool createDecoder();
-    // Whether this frame can be decoded at the decoder's size, after following a size change
-    bool followGeometry(const uint8_t* data, size_t size, const Gap* gaps, size_t gapCount);
+    // Whether the decoder now decodes the size a frame's sequence header announced (the parser
+    // found it differs from the decoder's), once enough frames in a row agreed on it
+    bool followGeometry(const PyroWaveFraming::StreamGeometry& announced);
     PyrowavePlanes* acquirePlanes();
     bool createPlanes(PyrowavePlanes& planes);
     void destroyPlanes(PyrowavePlanes& planes);
@@ -214,14 +212,12 @@ private:
     std::mutex poolMutex_;
     std::vector<std::unique_ptr<PyrowavePlanes>> planes_;
 
-    // Pushes the blocks of a frame that arrived whole, skipping the gaps
-    bool pushPartialFrame(const uint8_t* data, size_t size, const Gap* gaps, size_t gapCount);
-
     bool loggedFailure_ = false;
     int64_t lastStatsNs_ = 0;
 
-    // Blocks of the last partial frame that may have been lost (see pushArrivedBlocks())
-    std::vector<uint32_t> lostBlocks_;
+    // The last frame parsed; kept to reuse its allocations
+    PyroWaveFraming::Frame parsed_;
+    std::string parseError_;
 
     // Partial frames, since the last stats
     uint32_t partialDecoded_ = 0;

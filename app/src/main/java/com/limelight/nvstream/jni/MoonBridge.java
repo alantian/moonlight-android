@@ -75,6 +75,12 @@ public class MoonBridge {
     public static final int PARTIAL_KIND_LOST = 1; // Packets were lost
     public static final int PARTIAL_KIND_CUT = 2;  // Cut short at its deadline
 
+    // An entry of a partial PyroWave frame's packet map (see VideoDecoderRenderer.submitDecodeUnit()):
+    // the packet's length (PYROWAVE_PACKET_LENGTH_MASK) and these flags
+    public static final int PYROWAVE_PACKET_LOST = 0x80000000;         // Lost; zero-filled in the frame
+    public static final int PYROWAVE_PACKET_RECORD_START = 0x40000000; // The host flagged it as starting with a record
+    public static final int PYROWAVE_PACKET_LENGTH_MASK = 0x3FFFFFFF;
+
     public static final int DR_OK = 0;
     public static final int DR_NEED_IDR = -1;
 
@@ -274,11 +280,13 @@ public class MoonBridge {
     public static int bridgeDrSubmitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                                int frameNumber, int frameType, char frameHostProcessingLatency,
                                                long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs,
-                                               int[] missingRanges, int[] recordStarts, int partialKind) {
+                                               int[] pyrowavePackets, int pyrowaveCriticalPackets,
+                                               int partialKind) {
         if (videoRenderer != null) {
             return videoRenderer.submitDecodeUnit(decodeUnitData, decodeUnitLength,
                     decodeUnitType, frameNumber, frameType, frameHostProcessingLatency,
-                    receiveTimeUs, enqueueTimeUs, presentationTimeUs, missingRanges, recordStarts, partialKind);
+                    receiveTimeUs, enqueueTimeUs, presentationTimeUs, pyrowavePackets, pyrowaveCriticalPackets,
+                    partialKind);
         }
         else {
             return DR_OK;

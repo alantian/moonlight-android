@@ -11,6 +11,12 @@ namespace {
     VulkanRenderer* fromHandle(jlong handle) {
         return reinterpret_cast<VulkanRenderer*>(handle);
     }
+
+    // A PyroWave packet map entry, as moonlight-core's callbacks.c builds it (matches
+    // MoonBridge.PYROWAVE_PACKET_*)
+    constexpr uint32_t kPyrowavePacketLost = 1u << 31;
+    constexpr uint32_t kPyrowavePacketRecordStart = 1u << 30;
+    constexpr uint32_t kPyrowavePacketLengthMask = kPyrowavePacketRecordStart - 1;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -93,7 +99,7 @@ Java_com_limelight_binding_video_VulkanRendererBridge_nativeSetHdrMode(
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_limelight_binding_video_VulkanRendererBridge_nativeSubmitPyrowaveFrame(
         JNIEnv* env, jclass, jlong handle, jbyteArray data, jint length, jlong hostPtsUs, jlong lastPacketUs,
-        jintArray missingRanges, jintArray recordStartOffsets, jint partialKind) {
+        jintArray packets, jint criticalPackets, jint partialKind) {
     VulkanRenderer* renderer = fromHandle(handle);
     if (!renderer || length <= 0) {
         return JNI_FALSE;
@@ -107,36 +113,32 @@ Java_com_limelight_binding_video_VulkanRendererBridge_nativeSubmitPyrowaveFrame(
     if (env->ExceptionCheck()) {
         return JNI_FALSE;
     }
-    // Offset and length pairs of the parts of a partial frame that didn't arrive
-    static thread_local std::vector<vkr::PyrowaveDecoder::Gap> gaps;
-    gaps.clear();
-    if (missingRanges) {
-        const jsize count = env->GetArrayLength(missingRanges) / 2;
-        std::vector<jint> ranges(static_cast<size_t>(count) * 2);
-        env->GetIntArrayRegion(missingRanges, 0, count * 2, ranges.data());
-        for (jsize i = 0; i < count; i++) {
-            if (ranges[i * 2] >= 0 && ranges[i * 2 + 1] > 0) {
-                gaps.push_back({static_cast<size_t>(ranges[i * 2]), static_cast<size_t>(ranges[i * 2 + 1])});
-            }
+
+    // A partial frame's packet map (MoonBridge.PYROWAVE_PACKET_*): each packet's length, in
+    // order, with whether it was lost and whether the host flagged it as starting with a record.
+    // The parser rejects a map that doesn't tile the frame.
+    static thread_local std::vector<PyroWaveFraming::Segment> segments;
+    segments.clear();
+    if (packets) {
+        const jsize count = env->GetArrayLength(packets);
+        static thread_local std::vector<jint> words;
+        words.resize(static_cast<size_t>(count));
+        env->GetIntArrayRegion(packets, 0, count, words.data());
+        if (env->ExceptionCheck()) {
+            return JNI_FALSE;
+        }
+        size_t offset = 0;
+        for (jint word : words) {
+            const uint32_t bits = static_cast<uint32_t>(word);
+            const size_t packetLength = bits & kPyrowavePacketLengthMask;
+            segments.push_back({offset, packetLength, (bits & kPyrowavePacketLost) != 0,
+                                (bits & kPyrowavePacketRecordStart) != 0});
+            offset += packetLength;
         }
     }
 
-    // In record framing, the offsets where records start in it
-    static thread_local std::vector<size_t> recordStarts;
-    recordStarts.clear();
-    if (recordStartOffsets) {
-        const jsize count = env->GetArrayLength(recordStartOffsets);
-        std::vector<jint> offsets(static_cast<size_t>(count));
-        env->GetIntArrayRegion(recordStartOffsets, 0, count, offsets.data());
-        for (jint offset : offsets) {
-            if (offset >= 0) {
-                recordStarts.push_back(static_cast<size_t>(offset));
-            }
-        }
-    }
-
-    return renderer->submitPyrowaveFrame(frame.data(), frame.size(), gaps.data(), gaps.size(),
-                                         recordStartOffsets ? &recordStarts : nullptr,
+    return renderer->submitPyrowaveFrame(frame.data(), frame.size(), segments,
+                                         criticalPackets > 0 ? static_cast<size_t>(criticalPackets) : 0,
                                          static_cast<vkr::PyrowaveDecoder::Partial>(partialKind), hostPtsUs * 1000,
                                          lastPacketUs)
            ? JNI_TRUE : JNI_FALSE;

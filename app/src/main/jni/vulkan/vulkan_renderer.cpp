@@ -1000,8 +1000,8 @@ void VulkanRenderer::onImageAvailable() {
     }
 }
 
-bool VulkanRenderer::submitPyrowaveFrame(const uint8_t* data, size_t size, const PyrowaveDecoder::Gap* gaps,
-                                         size_t gapCount, const std::vector<size_t>* recordStarts,
+bool VulkanRenderer::submitPyrowaveFrame(const uint8_t* data, size_t size,
+                                         const std::vector<PyroWaveFraming::Segment>& packets, size_t criticalPackets,
                                          PyrowaveDecoder::Partial partial, int64_t hostPtsNs, int64_t lastPacketUs) {
     // Frames queue up behind this thread, so it gets the render thread's priority
     static thread_local bool prioritized = false;
@@ -1031,8 +1031,7 @@ bool VulkanRenderer::submitPyrowaveFrame(const uint8_t* data, size_t size, const
     }
 
     uint64_t readyValue = 0;
-    PyrowavePlanes* planes = pyrowave_->decode(data, size, gaps, gapCount, recordStarts, partial,
-                                               &readyValue);
+    PyrowavePlanes* planes = pyrowave_->decode(data, size, packets, criticalPackets, &readyValue);
     if (!planes) {
         return false;
     }

@@ -2,3 +2,7 @@
 	path = app/src/main/jni/moonlight-core/moonlight-common-c
 	url = https://github.com/alantian/moonlight-common-c.git
 	branch = vibe
+[submodule "app/src/main/jni/moonlight-pyrowave"]
+	path = app/src/main/jni/moonlight-pyrowave
+	url = https://github.com/alantian/moonlight-pyrowave.git
+	branch = vibe

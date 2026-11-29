@@ -107,17 +107,16 @@ public class VulkanRendererBridge {
      * @param hostPtsUs the host's timestamp for the frame
      * @param lastPacketUs when its last packet arrived (its enqueue time), on moonlight-common-c's
      *                     clock. Frames still arriving at their deadline are cut short from it.
-     * @param missingRanges for a partial frame, offset and length pairs of the gaps in it (see
-     *                      VideoDecoderRenderer.submitDecodeUnit()), or null
-     * @param recordStarts for a partial frame in record framing, offsets where records start in
-     *                     it (possibly none), or null
+     * @param packets for a partial frame, its packet map (MoonBridge.PYROWAVE_PACKET_*; see
+     *                VideoDecoderRenderer.submitDecodeUnit()), or null
+     * @param criticalPackets how many leading packets the host said hold the coarsest level, or 0
      * @param partialKind MoonBridge.PARTIAL_KIND_*
      * @return false if the frame couldn't be decoded
      */
     public boolean submitPyrowaveFrame(byte[] frame, int length, long hostPtsUs, long lastPacketUs,
-                                       int[] missingRanges, int[] recordStarts, int partialKind) {
+                                       int[] packets, int criticalPackets, int partialKind) {
         return handle != 0 && nativeSubmitPyrowaveFrame(handle, frame, length, hostPtsUs, lastPacketUs,
-                missingRanges, recordStarts, partialKind);
+                packets, criticalPackets, partialKind);
     }
 
     /** No change in the PyroWave stream's size (see takePyrowaveGeometryEvent()) */
@@ -210,8 +209,8 @@ public class VulkanRendererBridge {
                                             boolean pyrowaveCenterChroma, int pyrowaveLateFrames,
                                             float displayRefreshHz, String traceDirectory);
     private static native boolean nativeSubmitPyrowaveFrame(long handle, byte[] frame, int length, long hostPtsUs,
-                                                            long lastPacketUs, int[] missingRanges,
-                                                            int[] recordStarts, int partialKind);
+                                                            long lastPacketUs, int[] packets,
+                                                            int criticalPackets, int partialKind);
     private static native int nativeTakePyrowaveGeometryEvent(long handle);
     private static native String nativeGetPyrowaveGeometryError(long handle);
     private static native Surface nativeGetDecoderSurface(long handle);
