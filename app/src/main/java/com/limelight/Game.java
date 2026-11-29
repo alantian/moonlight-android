@@ -3504,19 +3504,21 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     }
 
+    // Same bitrate items/presets as Qt and iOS; "Toggle keyboard" is Android-only.
     private void showGameMenu() {
         dismissGameMenu();
         final int current = hostRuntimeControl.getCurrentBitrateKbps();
         final String[] items = new String[] {
                 getString(R.string.game_menu_bitrate_up),
                 getString(R.string.game_menu_bitrate_down),
-                getString(R.string.game_menu_bitrate, formatBitrate(this, current)),
+                getString(R.string.game_menu_set_bitrate),
                 getString(R.string.game_menu_toggle_keyboard),
                 getString(R.string.game_menu_disconnect),
+                getString(R.string.game_menu_cancel),
         };
 
         gameMenuDialog = new AlertDialog.Builder(this)
-                .setTitle(R.string.game_menu_title)
+                .setTitle(getString(R.string.game_menu_title, formatBitrate(this, current)))
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
@@ -3536,41 +3538,45 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                             case 4:
                                 finish();
                                 break;
+                            default:
+                                // Cancel: the dialog closes by itself
+                                break;
                         }
                     }
                 })
-                .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 
-    private static final int[] BITRATE_PRESETS_MBPS = {5, 10, 15, 20, 30, 40, 50, 60, 80, 100, 120, 150, 200, 300};
-    // Offered only once the host accepts runtime bitrates above 500 Mbps (Vibeshine canary)
-    private static final int[] BITRATE_PRESETS_EXTENDED_MBPS = {5, 10, 15, 20, 30, 40, 50, 60, 80, 100, 120, 150, 200, 300, 500, 750, 1000};
+    // Same presets as the Qt and iOS stream menus, offered up to the host's bitrate ceiling
+    private static final int[] BITRATE_PRESETS_MBPS = {5, 10, 20, 30, 50, 80, 100, 150, 200, 300, 500, 800, 1000};
 
     private void showBitratePicker() {
         final int current = hostRuntimeControl.getCurrentBitrateKbps();
-        final int[] presets = hostRuntimeControl.isAboveLegacyCapAllowed() ?
-                BITRATE_PRESETS_EXTENDED_MBPS : BITRATE_PRESETS_MBPS;
-        String[] labels = new String[presets.length];
-        int checked = -1;
-        for (int i = 0; i < presets.length; i++) {
-            labels[i] = formatBitrate(this, presets[i] * 1000);
-            if (presets[i] * 1000 == current) {
-                checked = i;
+        final int maxKbps = Math.max(hostRuntimeControl.getMaxBitrateKbps(), current);
+        final ArrayList<String> labels = new ArrayList<>();
+        final ArrayList<Integer> kbpsValues = new ArrayList<>();
+        for (int mbps : BITRATE_PRESETS_MBPS) {
+            int kbps = mbps * 1000;
+            if (kbps > maxKbps) {
+                break;
             }
+            labels.add(getString(kbps == current ? R.string.bitrate_preset_mbps_current :
+                    R.string.bitrate_preset_mbps, mbps));
+            kbpsValues.add(kbps);
         }
+        labels.add(getString(R.string.game_menu_cancel));
 
         dismissGameMenu();
         gameMenuDialog = new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.bitrate_change_title) + " (" + formatBitrate(this, current) + ")")
-                .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
+                .setTitle(getString(R.string.bitrate_preset_title, formatBitrate(this, current)))
+                .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        dialog.dismiss();
-                        hostRuntimeControl.setBitrate(presets[which] * 1000);
+                        if (which < kbpsValues.size()) {
+                            hostRuntimeControl.setBitrate(kbpsValues.get(which));
+                        }
                     }
                 })
-                .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 
