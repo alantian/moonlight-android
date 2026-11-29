@@ -159,6 +159,9 @@ public class MoonBridge {
     public static final short LI_CCAP_STEAM_SETTINGS  = 0x2000; // Vibepollo extension: applies Steam Controller settings writes
     public static final short LI_CCAP_STEAM_ATTRIBUTES = 0x4000; // Vibepollo extension: sends the real Steam Controller's firmware attributes
     public static final short LI_CCAP_HAPTICS_PCM     = (short) 0x8000; // Vibepollo extension: renders controller haptic PCM (0x5601)
+    // Same bit as LI_CCAP_STEAM_ATTRIBUTES, meaningful only on a LI_CTYPE_PS arrival sent with
+    // sendControllerSpeakerArrivalEvent(): renders controller speaker PCM (0x5602)
+    public static final short LI_CCAP_PS_SPEAKER_PCM  = 0x4000;
 
     // Which fields of a Steam Controller attributes event carry a value read from the controller
     public static final int LI_SCATTR_FIRMWARE_BUILD_TIME   = 0x01;
@@ -436,6 +439,20 @@ public class MoonBridge {
         }
     }
 
+    /**
+     * Controller speaker PCM (0x5602): {@code frames} 48 kHz S16LE stereo frames in {@code pcm}
+     * for the arrival that bound {@code speakerOwner}. Called on the control receive thread;
+     * must not block. {@code pcm} is reused after return.
+     */
+    public static void bridgeClControllerSpeakerPcm(short controllerNumber, long speakerOwner, int generation,
+                                                    int sequence, long samplePosition, short flags,
+                                                    byte[] pcm, int frames) {
+        if (connectionListener != null) {
+            connectionListener.controllerSpeakerPcm(controllerNumber, speakerOwner, generation, sequence,
+                    samplePosition, flags & 0xFFFF, pcm, frames);
+        }
+    }
+
     public static void setupBridge(VideoDecoderRenderer videoRenderer, AudioRenderer audioRenderer, NvConnectionListener connectionListener) {
         MoonBridge.videoRenderer = videoRenderer;
         MoonBridge.audioRenderer = audioRenderer;
@@ -489,6 +506,12 @@ public class MoonBridge {
 
     public static native int sendControllerArrivalEvent(byte controllerNumber, short activeGamepadMask, byte type, int supportedButtonFlags, short capabilities);
 
+    // Arrival preceded by the speaker owner binding (0x55000009). common-c strips the owner and
+    // LI_CCAP_PS_SPEAKER_PCM unless the host is Sunshine-based, the speaker callback is
+    // registered and type is LI_CTYPE_PS; then it is an ordinary arrival.
+    public static native int sendControllerSpeakerArrivalEvent(byte controllerNumber, short activeGamepadMask, byte type,
+                                                               int supportedButtonFlags, short capabilities, long speakerOwner);
+
     public static native int sendControllerTouchEvent(byte controllerNumber, byte eventType, int pointerId, float x, float y, float pressure);
     public static native int sendControllerTouchEvent2(byte controllerNumber, byte eventType, byte touchpadIndex, int pointerId, float x, float y, float pressure);
 
@@ -521,6 +544,9 @@ public class MoonBridge {
     public static native int getPendingAudioDuration();
 
     public static native int getPendingVideoFrames();
+
+    // Asks the host for a key frame, as when the decoder dropped a frame that later frames reference
+    public static native void requestIdrFrame();
 
     public static native int testClientConnectivity(String testServerHostName, int referencePort, int testFlags);
 

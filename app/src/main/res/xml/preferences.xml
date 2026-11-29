@@ -420,6 +420,11 @@
             android:summary="@string/summary_pyrowave_late_frames"
             android:defaultValue="balanced" />
         <CheckBoxPreference
+            android:key="checkbox_pyrowave_gpu_boost"
+            android:title="@string/title_pyrowave_gpu_boost"
+            android:summary="@string/summary_pyrowave_gpu_boost"
+            android:defaultValue="false" />
+        <CheckBoxPreference
             android:key="pyroWaveHoldLastFrame"
             android:title="@string/title_pyrowave_hold_last_frame"
             android:summary="@string/summary_pyrowave_hold_last_frame"

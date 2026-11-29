@@ -47,4 +47,14 @@ public interface NvConnectionListener {
      * reused after returning.
      */
     void controllerHaptics(short controllerNumber, byte[] pcm, int frames);
+
+    /**
+     * Controller speaker PCM from a Vibeshine host (0x5602): {@code frames} 48 kHz S16LE stereo
+     * frames for the arrival that advertised LI_CCAP_PS_SPEAKER_PCM with {@code speakerOwner},
+     * stream {@code generation}, packet {@code sequence}, {@code samplePosition} in frames and
+     * {@code flags} (bit 0: discontinuity). Called on the control receive thread; must not
+     * block. {@code pcm} is reused after returning.
+     */
+    void controllerSpeakerPcm(short controllerNumber, long speakerOwner, int generation, int sequence,
+                              long samplePosition, int flags, byte[] pcm, int frames);
 }

@@ -3257,6 +3257,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
+    public void controllerSpeakerPcm(short controllerNumber, long speakerOwner, int generation, int sequence,
+                                     long samplePosition, int flags, byte[] pcm, int frames) {
+        controllerHandler.handleControllerSpeakerPcm(controllerNumber, speakerOwner, generation, sequence,
+                samplePosition, flags, pcm, frames);
+    }
+
+    @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         if (!surfaceCreated) {
             throw new IllegalStateException("Surface changed before creation!");

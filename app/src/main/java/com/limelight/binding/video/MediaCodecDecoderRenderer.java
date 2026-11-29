@@ -135,12 +135,25 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private int numFramesIn;
     private int numFramesOut;
 
-    // Decode latency tracking: map PTS(us) -> enqueue time (ns)
+    // Decode latency tracking: map PTS(us) -> enqueue time (ns), for frames not yet out of the
+    // decoder. Written by the input thread and read by the output thread, so locked.
     private final LongSparseArray<Long> enqueueNsByPtsUs = new LongSparseArray<>();
     // Capture-latency stat: map PTS(us) -> host capture timestamp (us), only for frames that
     // carry one (Vibeshine capture timing). Guarded by enqueueNsByPtsUs.
     private final LongSparseArray<Long> captureHostUsByPtsUs = new LongSparseArray<>();
     private final long[] captureLatency = new long[3];
+
+    // When a key frame was last requested for frames the decoder dropped
+    private long lastDroppedFrameIdrMs;
+
+    // A decoder taking frames in but giving none out: how far recovery has gone (0 none yet, 1 a
+    // key frame asked for, 2 flushed, then restarts), and when it last did something. Output
+    // thread only.
+    private static final long OUTPUT_STALL_MS = 500;
+    private static final long OUTPUT_STALL_STEP_MS = 1000;
+    private static final int OUTPUT_STALL_MIN_PENDING = 3;
+    private int outputStallStage;
+    private long outputStallActionMs;
 
     // Vulkan renderer, when selected and it started on this device
     private boolean wantVulkan;
@@ -578,7 +591,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0,
                 pyrowave, pyrowaveCenterChroma, prefs.pyrowaveLateFrames, prefs.pyrowaveHoldLastFrame,
                 getDisplayRefreshRate(),
-                getPacerTraceDirectory());
+                getPacerTraceDirectory(), prefs.pyrowaveGpuBoost);
         if (renderer != null) {
             LimeLog.info("Using Vulkan renderer");
             if (currentHdrMetadata != null) {
@@ -851,6 +864,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 nextInputBuffer = null;
                 nextInputBufferIndex = -1;
                 outputBufferQueue.clear();
+
+                // Frames in the decoder are discarded too, and aren't dropped frames to recover from
+                synchronized (enqueueNsByPtsUs) {
+                    enqueueNsByPtsUs.clear();
+                }
 
                 // If we just need a flush, do so now with all threads quiesced.
                 if (codecRecoveryType.get() == CR_RECOVERY_TYPE_FLUSH) {
@@ -1169,6 +1187,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                             int lastIndex = outIndex;
 
                             numFramesOut++;
+                            if (outputStallStage > 0) {
+                                LimeLog.info("Decoder output resumed");
+                                outputStallStage = 0;
+                            }
 
                             if (vulkanRenderer != null) {
                                 // The Vulkan renderer paces frames itself, so hand each one over
@@ -1188,6 +1210,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 // Get the last output buffer in the queue
                                 while ((outIndex = videoDecoder.dequeueOutputBuffer(info, 0)) >= 0) {
                                     videoDecoder.releaseOutputBuffer(lastIndex, false);
+
+                                    // The skipped frame came out of the decoder too, so it
+                                    // isn't taken for one it dropped
+                                    updateDecodeLatencyStats(presentationTimeUs);
 
                                     numFramesOut++;
 
@@ -1237,6 +1263,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         } else {
                             switch (outIndex) {
                                 case MediaCodec.INFO_TRY_AGAIN_LATER:
+                                    checkForOutputStall();
                                     break;
                                 case MediaCodec.INFO_OUTPUT_FORMAT_CHANGED:
                                     LimeLog.info("Output format changed");
@@ -2130,10 +2157,18 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // Submitted on another thread, so the map is locked. PTS only increase, so entries at or
         // before this one belong to frames the decoder already output (or dropped), and are
         // pruned along with it so the map can't grow without bound.
-        Long enqNs;
+        Long enqNs = null;
         Long captureHostUs = null;
+        int dropped = 0;
         synchronized (enqueueNsByPtsUs) {
-            enqNs = enqueueNsByPtsUs.get(presentationTimeUs);
+            int index = enqueueNsByPtsUs.indexOfKey(presentationTimeUs);
+            if (index >= 0) {
+                enqNs = enqueueNsByPtsUs.valueAt(index);
+
+                // Frames are decoded in order, so any queued before this one that are still
+                // waiting were dropped by the decoder
+                dropped = index;
+            }
             while (enqueueNsByPtsUs.size() > 0 && enqueueNsByPtsUs.keyAt(0) <= presentationTimeUs) {
                 enqueueNsByPtsUs.removeAt(0);
             }
@@ -2149,6 +2184,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             // Host capture start -> released for display (Vibeshine capture timing)
             MoonBridge.recordCaptureLatency(captureHostUs);
         }
+
+        if (dropped > 0) {
+            noteDroppedFrames(dropped, presentationTimeUs);
+        }
+
         if (enqNs != null) {
             long decMs = (System.nanoTime() - enqNs) / 1_000_000L;
             if (decMs >= 0 && decMs < 1000) {
@@ -2158,6 +2198,71 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 }
             }
         }
+    }
+
+    // A decoder can drop a frame without an error, as with a frame missing part of its data that
+    // arrived without packet loss. Nothing else asks for a key frame then, so the frames after it
+    // show corruption until the picture changes enough. At most one request a second, as a
+    // decoder that keeps dropping frames needs the key frame to arrive, not more requests.
+    private void noteDroppedFrames(int dropped, long nextPtsUs) {
+        LimeLog.warning("Decoder dropped " + dropped + " frame(s) without an error, before PTS " + nextPtsUs);
+
+        long nowMs = SystemClock.uptimeMillis();
+        if (lastDroppedFrameIdrMs == 0 || nowMs - lastDroppedFrameIdrMs >= 1000) {
+            lastDroppedFrameIdrMs = nowMs;
+            LimeLog.warning("Requesting a key frame for the dropped frame(s)");
+            MoonBridge.requestIdrFrame();
+        }
+    }
+
+    // A decoder can also stop giving out frames altogether while still taking them in, as
+    // c2.google.av1.decoder did after a frame that arrived missing a tile: no error, no dropped
+    // frame to notice (that needs a frame after it), and no packet loss for moonlight-common-c to
+    // ask for a key frame over, so the picture froze until the stream ended. When the oldest of
+    // several frames in the decoder has waited too long, ask for a key frame, then flush, then
+    // restart the decoder, a step at a time until frames come out again.
+    private void checkForOutputStall() {
+        int pending;
+        long oldestNs;
+        synchronized (enqueueNsByPtsUs) {
+            pending = enqueueNsByPtsUs.size();
+            if (pending < OUTPUT_STALL_MIN_PENDING) {
+                // Too few frames to tell from a decoder holding one back, or the host sending none
+                return;
+            }
+            oldestNs = enqueueNsByPtsUs.valueAt(0);
+        }
+
+        long waitedMs = (System.nanoTime() - oldestNs) / 1_000_000L;
+        long nowMs = SystemClock.uptimeMillis();
+        if (waitedMs < OUTPUT_STALL_MS ||
+                (outputStallStage > 0 && nowMs - outputStallActionMs < OUTPUT_STALL_STEP_MS)) {
+            return;
+        }
+        outputStallActionMs = nowMs;
+
+        String stall = "Decoder has given out no frame for " + waitedMs + " ms with " + pending + " frames in it";
+        if (outputStallStage == 0) {
+            LimeLog.warning(stall + "; requesting a key frame");
+            MoonBridge.requestIdrFrame();
+        }
+        else if (outputStallStage == 1) {
+            // The input thread asks for a key frame after the flush
+            LimeLog.warning(stall + " after a key frame request; flushing it");
+            codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_FLUSH);
+        }
+        else if (codecRecoveryAttempts >= CR_MAX_TRIES) {
+            // Keep the recovery budget for real codec exceptions
+            LimeLog.warning(stall + "; recovery budget used up, requesting a key frame instead of a restart");
+            MoonBridge.requestIdrFrame();
+        }
+        else {
+            LimeLog.warning(stall + " after a flush; restarting it");
+            if (!codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART)) {
+                codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_FLUSH, CR_RECOVERY_TYPE_RESTART);
+            }
+        }
+        outputStallStage++;
     }
 
     static class DecoderHungException extends RuntimeException {
