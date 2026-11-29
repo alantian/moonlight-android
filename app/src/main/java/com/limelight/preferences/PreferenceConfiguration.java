@@ -110,6 +110,10 @@ public class PreferenceConfiguration {
     private static final String SPATIAL_DITHERING_PREF_STRING = "spatial_dithering";
     private static final String JITTER_BUFFER_PREF_STRING = "jitter_buffer";
     private static final String PYROWAVE_LATE_FRAMES_PREF_STRING = "pyrowave_late_frames";
+    // Same key, label and default (off) as Moonlight Qt and iOS (moonlight-pyrowave
+    // core/pyrowaveholdlastframe.h, PyroWaveHoldLastFrame::SettingKey)
+    static final String PYROWAVE_HOLD_LAST_FRAME_PREF_STRING = "pyroWaveHoldLastFrame";
+    static final boolean DEFAULT_PYROWAVE_HOLD_LAST_FRAME = false;
 
     static final String DEFAULT_RESOLUTION = "1280x720";
     static final String DEFAULT_FPS = "60";
@@ -235,6 +239,7 @@ public class PreferenceConfiguration {
     public int framePacing;
     public int jitterBuffer;
     public int pyrowaveLateFrames;
+    public boolean pyrowaveHoldLastFrame;
     public boolean absoluteMouseMode;
     public boolean enableAudioFx;
     public boolean dolbyPassthrough;
@@ -756,6 +761,8 @@ public class PreferenceConfiguration {
         config.framePacing = getFramePacingValue(context);
         config.jitterBuffer = getJitterBufferValue(context);
         config.pyrowaveLateFrames = getPyrowaveLateFramesValue(context);
+        config.pyrowaveHoldLastFrame = prefs.getBoolean(PYROWAVE_HOLD_LAST_FRAME_PREF_STRING,
+                DEFAULT_PYROWAVE_HOLD_LAST_FRAME);
 
         config.analogStickForScrolling = getAnalogStickForScrollingValue(context);
 

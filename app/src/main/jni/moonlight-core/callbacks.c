@@ -12,6 +12,7 @@
 
 #include <cpu-features.h>
 
+#include "pyrowave_loss_warning.h"
 #include "capture_latency.h"
 
 // Matches MoonBridge.PARTIAL_KIND_*
@@ -49,6 +50,7 @@ static jmethodID BridgeClConnectionStartedMethod;
 static jmethodID BridgeClConnectionTerminatedMethod;
 static jmethodID BridgeClRumbleMethod;
 static jmethodID BridgeClConnectionStatusUpdateMethod;
+static jmethodID BridgeClPyroWaveLossWarningMethod;
 static jmethodID BridgeClSetHdrModeMethod;
 static jmethodID BridgeClRumbleTriggersMethod;
 static jmethodID BridgeClSetMotionEventStateMethod;
@@ -58,6 +60,10 @@ static jmethodID BridgeClSteamSettingsMethod;
 static jmethodID BridgeClControllerHapticsMethod;
 static jbyteArray HapticsPcmBuffer;
 static jbyteArray DecodedFrameBuffer;
+// Moonlight Qt's PyroWave packet-loss warning: whether this stream is PyroWave, and whether the
+// warning is showing. Java only hears when it changes.
+static bool PyroWaveStream;
+static bool PyroWaveLossWarningVisible;
 static jshortArray DecodedAudioBuffer;
 static jbyteArray EncodedAudioBuffer;
 static jmethodID BridgeArInitPassthroughMethod;
@@ -126,6 +132,7 @@ Java_com_limelight_nvstream_jni_MoonBridge_init(JNIEnv *env, jclass clazz) {
     BridgeClConnectionTerminatedMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClConnectionTerminated", "(I)V");
     BridgeClRumbleMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClRumble", "(SSS)V");
     BridgeClConnectionStatusUpdateMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClConnectionStatusUpdate", "(I)V");
+    BridgeClPyroWaveLossWarningMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClPyroWaveLossWarning", "(ZLjava/lang/String;)V");
     BridgeClSetHdrModeMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSetHdrMode", "(Z[B)V");
     BridgeClRumbleTriggersMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClRumbleTriggers", "(SSS)V");
     BridgeClSetMotionEventStateMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSetMotionEventState", "(SBS)V");
@@ -151,6 +158,10 @@ int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* 
     else if (err != 0) {
         return err;
     }
+
+    PyroWaveStream = (videoFormat & VIDEO_FORMAT_MASK_PYROWAVE) != 0;
+    PyroWaveLossWarningVisible = false;
+    PyroWaveLossWarningReset();
 
     // Use a 32K frame buffer that will increase if needed
     DecodedFrameBuffer = (*env)->NewGlobalRef(env, (*env)->NewByteArray(env, 32768));
@@ -210,6 +221,28 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
             missingCount++;
             if (index < decodeUnit->pyrowaveCriticalPackets) {
                 criticalLost = true;
+            }
+        }
+    }
+
+    // Severe unrecovered packet loss (Moonlight Qt / Nonary): counted over every delivered PyroWave
+    // frame, including partial ones and ones dropped below, since missing detail shimmers without
+    // dropping whole frames. Each PyroWave buffer is one packet.
+    if (PyroWaveStream) {
+        const bool visible = PyroWaveLossWarningObserve(LiGetMicroseconds(), true, (uint64_t)index,
+                                                        (uint64_t)missingCount);
+        if (visible != PyroWaveLossWarningVisible) {
+            PyroWaveLossWarningVisible = visible;
+            jstring message = (*env)->NewStringUTF(env, PyroWaveLossWarningMessage());
+            (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClPyroWaveLossWarningMethod,
+                                         (jboolean)visible, message);
+            if (message != NULL) {
+                (*env)->DeleteLocalRef(env, message);
+            }
+            if ((*env)->ExceptionCheck(env)) {
+                // We will crash here
+                (*JVM)->DetachCurrentThread(JVM);
+                return DR_OK;
             }
         }
     }

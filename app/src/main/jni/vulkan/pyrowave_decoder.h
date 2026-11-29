@@ -135,6 +135,9 @@ public:
     PyrowavePlanes* decode(const uint8_t* data, size_t size, const std::vector<PyroWaveFraming::Segment>& packets,
                            size_t criticalPackets, uint64_t* readyValue);
 
+    // Whether the frame decode() last parsed was missing records (decoded from what arrived)
+    bool lastFramePartial() const { return parsed_.partial; }
+
     // Returns planes to the pool once nothing reads them any more. Thread safe.
     void release(PyrowavePlanes* planes);
 

@@ -384,6 +384,12 @@ public class MoonBridge {
         }
     }
 
+    public static void bridgeClPyroWaveLossWarning(boolean visible, String message) {
+        if (connectionListener != null) {
+            connectionListener.pyroWavePacketLossWarning(visible, message);
+        }
+    }
+
     public static void bridgeClSetHdrMode(boolean enabled, byte[] hdrMetadata) {
         if (connectionListener != null) {
             connectionListener.setHdrMode(enabled, hdrMetadata);
