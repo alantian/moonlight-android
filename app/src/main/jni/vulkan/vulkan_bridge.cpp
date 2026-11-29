@@ -35,7 +35,7 @@ Java_com_limelight_binding_video_VulkanRendererBridge_nativeCreate(
         jint framePacing, jint jitterBuffer, jint ditherMode, jint colorspace, jboolean fullRange, jboolean tenBit,
         jboolean pyrowave, jboolean pyrowaveCenterChroma, jint pyrowaveLateFrames, jboolean pyrowaveHoldLastFrame,
         jfloat displayRefreshHz,
-        jstring traceDirectory) {
+        jstring traceDirectory, jboolean pyrowaveGpuBoost) {
     ANativeWindow* output = ANativeWindow_fromSurface(env, outputSurface);
     if (!output) {
         return 0;
@@ -61,6 +61,7 @@ Java_com_limelight_binding_video_VulkanRendererBridge_nativeCreate(
         config.traceDirectory = chars;
         env->ReleaseStringUTFChars(traceDirectory, chars);
     }
+    config.pyrowaveGpuBoost = pyrowaveGpuBoost;
 
     std::unique_ptr<VulkanRenderer> renderer = VulkanRenderer::create(output, config);
 

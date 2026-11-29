@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "frame_pacer.h"
+#include "gpu_keep_busy.h"
 #include "ndk_api.h"
 #include "pacer_trace.h"
 #include "present_scheduler.h"
@@ -39,6 +40,7 @@ struct RendererConfig {
     bool pyrowaveCenterChroma = false;  // From the nonary host: 4:2:0 chroma sited at the center
     int pyrowaveLateFrames = 2;  // PreferenceConfiguration.PYROWAVE_LATE_FRAMES_*
     bool pyrowaveHoldLastFrame = false;  // "Hold Last Good PyroWave Frame" (shared PyroWaveHoldLastFrame)
+    bool pyrowaveGpuBoost = false;  // Keep the GPU busy between PyroWave decodes (GpuKeepBusy)
     std::string traceDirectory;  // Where pacer traces go when enabled (see PacerTrace)
 };
 
@@ -258,6 +260,12 @@ private:
     bool hasColorspaceExt_ = false;
     bool hasHdrMetadataExt_ = false;
     bool hasDisplayTimingExt_ = false;
+    // VK_KHR_global_priority or VK_EXT_global_priority if the device has either (pickDevice()),
+    // for the GPU keep-busy's device to run at low priority; nullptr if neither
+    const char* globalPriorityExt_ = nullptr;
+    // Work keeping the GPU busy between PyroWave decodes, if switched on (gpu_keep_busy.h)
+    GpuKeepBusy keepBusy_;
+    uint32_t keepBusyGroups_ = 0;  // Its workgroups, 0 when off
     uint64_t nextPresentId_ = 1;
 
     // Render thread: which vsync each present should reach the screen at
