@@ -13,7 +13,8 @@ LOCAL_SRC_FILES := \
     vulkan_bridge.cpp \
     vulkan_renderer.cpp \
 
-LOCAL_C_INCLUDES := $(LOCAL_PATH) $(LOCAL_PATH)/../moonlight-core/moonlight-common-c/src
+# pyrowave.h from the shared PyroWave stack (moonlight-pyrowave/build/Android.mk)
+LOCAL_C_INCLUDES := $(LOCAL_PATH) $(LOCAL_PATH)/../moonlight-core/moonlight-common-c/src $(PYROWAVE_CODEC_INCLUDES)
 LOCAL_CPPFLAGS += -std=c++17 -Wall
 
 # For LiSetVideoReassemblyDeadlineCallback(), through which moonlight-common-c asks when to cut

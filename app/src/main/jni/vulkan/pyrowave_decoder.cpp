@@ -12,7 +12,7 @@
 #ifndef VK_API_VERSION_1_4
 typedef VkQueueGlobalPriorityKHR VkQueueGlobalPriority;
 #endif
-#include "../pyrowave/pyrowave/pyrowave.h"
+#include "pyrowave.h"
 
 #include "frame_pacer.h"
 #include "pyrowave_bitstream.h"

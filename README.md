@@ -49,6 +49,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - **Provenance:** features from other repos are cherry-picked with `-x` keeping their original authors
   (Moonlight X, Artemis, jlobue10, Delos, V+, …); our adaptations are separate `Adapt(...)` commits.
 - **Protocol library:** uses [alantian/moonlight-common-c](https://github.com/alantian/moonlight-common-c/tree/vibe) (`vibe`).
+- **PyroWave stack:** codec and framing come from [alantian/moonlight-pyrowave](https://github.com/alantian/moonlight-pyrowave/tree/vibe) (`vibe`), shared with the Qt and iOS forks.
 - **Workspace:** this fork is maintained together with its sibling forks (Qt, Android, iOS, common-c) from
   [alantian/moonlight-workspace](https://github.com/alantian/moonlight-workspace) — the public, agent-driven control
   plane: repo manifest, sync / port / build / release tools, backlog and fork surveys. Use it to build these clients
