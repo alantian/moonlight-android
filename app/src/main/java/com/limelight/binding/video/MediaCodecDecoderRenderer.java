@@ -825,7 +825,16 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // the center
         String bitstreamId = MoonBridge.getHostPyroWaveBitstreamId();
         pyrowaveCenterChroma = bitstreamId != null && !bitstreamId.isEmpty();
-        if (pyrowaveCenterChroma) {
+        // The PyroWave bitstream has no version field; the host advertises the codec commit it
+        // encodes with, which must be in this client's bitstream family (v1), as Qt and iOS warn
+        if (!pyrowaveCenterChroma) {
+            LimeLog.warning("PyroWave host did not advertise its bitstream; this client decodes v1 (e.g. 186f0393)");
+        }
+        else if (!MoonBridge.isHostPyroWaveBitstreamCompatible()) {
+            LimeLog.warning("PyroWave bitstream mismatch: host " + bitstreamId +
+                    " is not a known v1 revision. Frames may not decode.");
+        }
+        else {
             LimeLog.info("PyroWave host bitstream revision: " + bitstreamId);
         }
 

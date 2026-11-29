@@ -38,9 +38,10 @@ public class MoonBridge {
     public static final int SCM_HEVC_MAIN10 = 0x00200;
     public static final int SCM_AV1_MAIN10 = 0x20000;
     // As the Aurora, Solarflare and nonary (Vibeshine) hosts define them. SCM_PYROWAVE and
-    // SCM_PYROWAVE_10BIT are SCM_MPEG2 and SCM_H263P on upstream Sunshine, so only the bits
-    // upstream hasn't assigned (SCM_MASK_PYROWAVE_UNAMBIGUOUS) hint at PyroWave before the
-    // RTSP handshake; moonlight-common-c then requires the DESCRIBE markers.
+    // SCM_PYROWAVE_10BIT are SCM_MPEG2 and SCM_H263P on upstream Sunshine, so before the RTSP
+    // handshake SCM_PYROWAVE only hints at PyroWave together with a PyroWave* serverinfo key or
+    // a bit upstream hasn't assigned (SCM_MASK_PYROWAVE_UNAMBIGUOUS; NvHTTP.isPyroWaveAdvertised);
+    // moonlight-common-c then requires the DESCRIBE markers.
     public static final int SCM_PYROWAVE = 0x00800000;
     public static final int SCM_PYROWAVE_444 = 0x01000000;
     public static final int SCM_PYROWAVE_10BIT = 0x02000000;
@@ -575,6 +576,9 @@ public class MoonBridge {
 
     // The PyroWave bitstream revision the host advertised, or "" (valid once the stream starts)
     public static native String getHostPyroWaveBitstreamId();
+
+    // Whether that revision is in this client's PyroWave bitstream family (v1); false when empty
+    public static native boolean isHostPyroWaveBitstreamCompatible();
 
     // The VIDEO_FORMAT_* value negotiated for the current connection, or 0 before the RTSP
     // handshake (valid once the stream starts, until the next startConnection())

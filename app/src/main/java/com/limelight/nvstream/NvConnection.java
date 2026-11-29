@@ -293,12 +293,12 @@ public class NvConnection {
 
         context.serverCodecModeSupport = (int)h.getServerCodecModeSupport(serverInfo);
 
-        // Only offer PyroWave to a host that advertises it. SCM_PYROWAVE alone is SCM_MPEG2 on
-        // stock Sunshine, so go by the bits upstream hasn't assigned (Vibeshine always sets all
-        // four). moonlight-common-c additionally requires the PyroWave DESCRIBE markers and
-        // falls back to H.264/HEVC/AV1 without them.
+        // Only offer PyroWave to a host that advertises it (rule PW-1, NvHTTP.isPyroWaveAdvertised:
+        // SCM_PYROWAVE plus a PyroWave* serverinfo key or an unambiguous SCM bit, as Qt and iOS).
+        // moonlight-common-c additionally requires the PyroWave DESCRIBE markers and falls back to
+        // H.264/HEVC/AV1 without them.
         boolean pyrowaveOffered = (context.streamConfig.getSupportedVideoFormats() & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0;
-        if (pyrowaveOffered && (context.serverCodecModeSupport & MoonBridge.SCM_MASK_PYROWAVE_UNAMBIGUOUS) == 0) {
+        if (pyrowaveOffered && !details.pyroWaveAdvertised) {
             context.streamConfig.removeSupportedVideoFormats(MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE);
             context.streamConfig.useStockBitrate();
             pyrowaveOffered = false;
@@ -340,7 +340,9 @@ public class NvConnection {
                 context.connListener.displayTransientMessage("This host does not support virtual displays. The host's default display will be used.");
             }
             else if (!context.hostVirtualDisplayDriverReady) {
-                context.connListener.displayTransientMessage("The host's virtual display driver is not ready. The stream may fall back to a physical display.");
+                // NvHTTP leaves out virtualDisplay=1 (forcing it would fail), as Qt and iOS
+                context.connListener.displayTransientMessage("The virtual display driver on " + details.name +
+                        " is not ready. Streaming will use the host's default display.");
             }
             else if (context.negotiatedHdr && !context.hostVirtualDisplayHdrCapable) {
                 context.connListener.displayTransientMessage("The host's virtual display does not support HDR. The stream may be SDR.");

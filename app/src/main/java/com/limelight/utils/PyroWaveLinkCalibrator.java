@@ -16,7 +16,6 @@ import com.limelight.nvstream.http.LimelightCryptoProvider;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.http.PyroWaveUdpProbe;
-import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.nvstream.jni.PyroWaveLinkPolicy;
 
 import org.json.JSONException;
@@ -198,7 +197,7 @@ public class PyroWaveLinkCalibrator {
         } catch (NumberFormatException e) {
             codecModes = 0;
         }
-        if ((codecModes & MoonBridge.SCM_MASK_PYROWAVE_UNAMBIGUOUS) == 0) {
+        if (!NvHTTP.isPyroWaveAdvertised(serverInfo, codecModes)) {
             throw fail("This host does not support PyroWave.");
         }
         if (!versionIs1(serverInfo, "PyroWaveUdpProbeVersion") ||
