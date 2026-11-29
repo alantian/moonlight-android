@@ -61,6 +61,11 @@ import okhttp3.ResponseBody;
 
 
 public class NvHTTP {
+    // Use a placeholder UID for GFE to allow Moonlight clients to quit games for each other.
+    // It's also used until we've identified the host software from its serverinfo response.
+    private static final String PLACEHOLDER_UNIQUE_ID = "0123456789ABCDEF";
+
+    private final String clientUniqueId;
     private String uniqueId;
     private PairingManager pm;
 
@@ -201,9 +206,10 @@ public class NvHTTP {
     }
     
     public NvHTTP(ComputerDetails.AddressTuple address, int httpsPort, String uniqueId, X509Certificate serverCert, LimelightCryptoProvider cryptoProvider) throws IOException {
-        // Use the same UID for all Moonlight clients so we can quit games
-        // started by other Moonlight clients.
-        this.uniqueId = "0123456789ABCDEF";
+        // Non-GFE hosts get our real UID once we know they are non-GFE (see getServerInfo()),
+        // which allows them to perform their own per-client session management.
+        this.clientUniqueId = uniqueId;
+        this.uniqueId = PLACEHOLDER_UNIQUE_ID;
 
         this.serverCert = serverCert;
 
@@ -300,6 +306,29 @@ public class NvHTTP {
     }
     
     public String getServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
+        String serverInfo = getServerInfoInternal(likelyOnline);
+        updateUniqueId(serverInfo);
+        return serverInfo;
+    }
+
+    private void updateUniqueId(String serverInfo) {
+        String state;
+        try {
+            state = getXmlString(serverInfo, "state", false);
+        } catch (XmlPullParserException | IOException e) {
+            return;
+        }
+
+        // The MJOLNIR codename was used by GFE but never by any third-party server
+        if (state != null && !state.contains("MJOLNIR") && clientUniqueId != null && !clientUniqueId.isEmpty()) {
+            uniqueId = clientUniqueId;
+        }
+        else {
+            uniqueId = PLACEHOLDER_UNIQUE_ID;
+        }
+    }
+
+    private String getServerInfoInternal(boolean likelyOnline) throws IOException, XmlPullParserException {
         String resp;
 
         // If we believe the PC is online, give it a little extra time to respond
