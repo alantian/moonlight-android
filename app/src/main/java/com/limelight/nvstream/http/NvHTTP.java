@@ -399,6 +399,14 @@ public class NvHTTP {
         details.sleepSupported = parseXmlBoolean(getXmlString(serverInfo, "SleepSupported", false));
         details.sleepAllowed = parseXmlBoolean(getXmlString(serverInfo, "SleepAllowed", false));
         details.hardwareMetricsVersion = parseXmlInt(getXmlString(serverInfo, "HardwareMetricsVersion", false));
+        // Frame limiter configuration (informational only)
+        details.frameLimiterSupported = parseXmlBoolean(getXmlString(serverInfo, "FrameLimiterSupported", false));
+        if (details.frameLimiterSupported) {
+            details.frameLimiterEnabled = parseXmlBoolean(getXmlString(serverInfo, "FrameLimiterEnabled", false));
+            details.virtualDisplayFrameLimiterEnabled =
+                    parseXmlBoolean(getXmlString(serverInfo, "VirtualDisplayFrameLimiterEnabled", false));
+            details.frameLimiterFpsLimitMilliHz = parseXmlUnsignedInt(getXmlString(serverInfo, "FrameLimiterFpsLimitMilliHz", false));
+        }
 
         details.pairState = getPairState(serverInfo);
         details.runningGameId = getCurrentGame(serverInfo);
@@ -517,6 +525,19 @@ public class NvHTTP {
         }
         try {
             return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    // Unsigned 32-bit value (0 if absent or invalid), as Qt's QString::toUInt()
+    private static long parseXmlUnsignedInt(String value) {
+        if (value == null) {
+            return 0;
+        }
+        try {
+            long parsed = Long.parseLong(value.trim());
+            return parsed >= 0 && parsed <= 0xFFFFFFFFL ? parsed : 0;
         } catch (NumberFormatException e) {
             return 0;
         }
