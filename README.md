@@ -46,6 +46,9 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Rumble sent only when its strength changes (fixes system restarts on some Android 14 devices) — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
 - Controller rumble intensity (0–200 %) and a "Haptic" rumble feel (default: rumble exactly as the host sends it) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android)
 
+**Links**
+- `moonlight://stream?host=<name|uuid|address>&app=<app>` links start a stream on an already paired host after a Yes/No confirmation; pair/quit links are rejected, unknown hosts never contacted — same rules and wording as our Qt/iOS clients (from [MrOz59/Hestia](https://github.com/MrOz59/Hestia))
+
 ## Builds, branches, provenance
 
 - **Builds:** each `v<upstream>-vibe.<n>` tag (e.g. `v12.2-vibe.1`) is published automatically as a [GitHub Release](https://github.com/alantian/moonlight-android/releases) with the CI-built binaries. CI mirrors upstream's AppVeyor checks (`gradlew build connectedCheck`, lint).
