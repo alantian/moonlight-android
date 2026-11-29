@@ -408,6 +408,12 @@
     <string name="title_edit_client_name">Client name</string>
     <string name="summary_edit_client_name">Name this device reports to the host (shown by Vibeshine/Apollo for sessions and virtual displays). Leave empty to use the device name.</string>
     <string name="title_checkbox_client_vrr">Request VRR capture</string>
+    <string name="title_checkbox_auto_reconnect">Reconnect automatically if the connection drops</string>
+    <string name="summary_checkbox_auto_reconnect">If the network connection to the host is lost mid-stream, retry resuming the game a few times before giving up. Quitting the stream or the host ending it never triggers a reconnect.</string>
+    <string name="reconnect_title">Reconnecting</string>
+    <string name="reconnect_attempt">Connection lost. Reconnecting (attempt %1$d of %2$d)…</string>
+    <string name="reconnect_countdown">Connection lost. Retrying in %1$d s (attempt %2$d of %3$d)…</string>
+    <string name="reconnect_cancel_hint">Press Back or controller B to cancel</string>
     <string name="summary_checkbox_client_vrr">Ask the host to capture its virtual display with variable-refresh timing for lower latency (Vibeshine). Best with a display that supports adaptive refresh. Ignored by other hosts.</string>
     <!-- Vibeshine remote-session host controls -->
     <string name="host_control_running_game">Join %1$s</string>

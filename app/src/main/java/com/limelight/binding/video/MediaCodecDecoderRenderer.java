@@ -71,6 +71,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private int videoFormat;
     private SurfaceHolder renderTarget;
     private volatile boolean stopping;
+    // The connection delivered video (auto-reconnect only reconnects a stream that was up)
+    private volatile boolean receivedVideo;
     private CrashListener crashListener;
     private boolean reportedCrash;
     private int consecutiveCrashCount;
@@ -1335,6 +1337,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         startChoreographerThread();
     }
 
+    /** True once this decoder got a frame from the host. */
+    public boolean hasReceivedVideo() {
+        return receivedVideo;
+    }
+
     // !!! May be called even if setup()/start() fails !!!
     public void prepareForStop() {
         // Let the decoding code know to ignore codec exceptions now
@@ -1535,6 +1542,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         if (stopping) {
             // Don't bother if we're stopping
             return MoonBridge.DR_OK;
+        }
+
+        if (!receivedVideo) {
+            receivedVideo = true;
         }
 
         if (lastFrameNumber == 0) {
