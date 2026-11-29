@@ -1,0 +1,45 @@
+name: Build
+permissions:
+  contents: read
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install SDK components (versions read from app/build.gradle)
+        shell: bash
+        run: |
+          NDK=$(grep -oP 'ndkVersion\s+"\K[^"]+' app/build.gradle)
+          SDK=$(grep -oP 'compileSdk\s+\K[0-9]+' app/build.gradle)
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "ndk;$NDK" "platforms;android-$SDK" > /dev/null
+
+      - name: Build debug APK (nonRoot)
+        run: ./gradlew --no-daemon assembleNonRootDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moonlight-android-${{ github.sha }}
+          path: app/build/outputs/apk/nonRoot/debug/*.apk
+          if-no-files-found: error
