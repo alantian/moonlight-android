@@ -52,6 +52,7 @@ import com.limelight.nvstream.ConnectionContext;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.PairingManager.PairState;
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.utils.DebugLogs;
 
 import okhttp3.Call;
 import okhttp3.ConnectionPool;
@@ -79,7 +80,12 @@ public class NvHTTP {
     public static final int READ_TIMEOUT = 7000;
 
     // Print URL and content to logcat on debug builds
-    private static boolean verbose = BuildConfig.DEBUG;
+    private static final boolean verbose = BuildConfig.DEBUG;
+
+    // Request/response logging: debug builds, or Settings > Debug logging (redacted by LimeLog)
+    private static boolean isVerbose() {
+        return verbose || DebugLogs.isEnabled();
+    }
 
     private HttpUrl baseUrlHttp;
 
@@ -540,13 +546,13 @@ public class NvHTTP {
             String respString = resp.string();
             resp.close();
 
-            if (verbose && !path.equals("serverinfo")) {
+            if (isVerbose() && !path.equals("serverinfo")) {
                 LimeLog.info(getLoggableUrl(baseUrl, path, query)+" -> "+respString);
             }
 
             return respString;
         } catch (IOException e) {
-            if (verbose && !path.equals("serverinfo")) {
+            if (isVerbose() && !path.equals("serverinfo")) {
                 LimeLog.warning(getLoggableUrl(baseUrl, path, query)+" -> "+e.getMessage());
                 e.printStackTrace();
             }
@@ -827,7 +833,7 @@ public class NvHTTP {
     }
     
     public LinkedList<NvApp> getAppList() throws HostHttpResponseException, IOException, XmlPullParserException {
-        if (verbose) {
+        if (isVerbose()) {
             // Use the raw function so the app list is printed
             return getAppListByReader(new StringReader(getAppListRaw()));
         }
@@ -1064,7 +1070,7 @@ public class NvHTTP {
         try (Response response = performAndroidTlsHack(client).newCall(builder.build()).execute()) {
             ResponseBody body = response.body();
             String bodyString = body != null ? body.string() : "";
-            if (verbose) {
+            if (isVerbose()) {
                 LimeLog.info(url.encodedPath()+" -> "+response.code()+" "+bodyString);
             }
             return new HttpsResponse(response.code(), bodyString);

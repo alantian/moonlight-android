@@ -452,6 +452,20 @@
             android:summary="@string/summary_enable_post_stream_toast"
             android:defaultValue="false"/>
     </PreferenceCategory>
+    <PreferenceCategory android:title="@string/category_debug_logging"
+        android:key="category_debug_logging">
+        <!-- Same key as our Qt client -->
+        <CheckBoxPreference
+            android:key="debuglogging"
+            android:title="@string/title_debug_logging"
+            android:summary="@string/summary_debug_logging"
+            android:defaultValue="false"/>
+        <Preference
+            android:key="debug_export_logs"
+            android:title="@string/title_debug_export_logs"
+            android:summary="@string/summary_debug_export_logs"
+            android:persistent="false"/>
+    </PreferenceCategory>
     <!--PreferenceCategory android:title="@string/category_help"
         android:key="category_help">
         <com.limelight.preferences.WebLauncherPreference

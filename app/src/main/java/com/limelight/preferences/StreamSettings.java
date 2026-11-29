@@ -33,6 +33,7 @@ import com.limelight.R;
 import com.limelight.binding.input.driver.ble.SteamControllerBleManager;
 import com.limelight.binding.video.MediaCodecHelper;
 import com.limelight.utils.Dialog;
+import com.limelight.utils.DebugLogs;
 import com.limelight.utils.UiHelper;
 
 import java.lang.reflect.Method;
@@ -277,6 +278,12 @@ public class StreamSettings extends Activity {
 
             addPreferencesFromResource(R.xml.preferences);
             PreferenceScreen screen = getPreferenceScreen();
+
+            // Settings > Debug logging: the toggle applies itself (DebugLogs listens to the preference)
+            findPreference("debug_export_logs").setOnPreferenceClickListener(preference -> {
+                DebugLogs.exportLogs(getActivity());
+                return true;
+            });
 
             // hide on-screen controls category on non touch screen devices
             if (!getActivity().getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
