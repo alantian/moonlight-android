@@ -304,6 +304,11 @@ Java_com_limelight_nvstream_jni_MoonBridge_getHostPyroWaveBitstreamId(JNIEnv *en
     return (*env)->NewStringUTF(env, LiGetHostPyroWaveBitstreamId());
 }
 
+JNIEXPORT jint JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_getNegotiatedVideoFormat(JNIEnv *env, jclass clazz) {
+    return LiGetNegotiatedVideoFormat();
+}
+
 JNIEXPORT jbyte JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_guessControllerType(JNIEnv *env, jclass clazz, jint vendorId, jint productId) {
     unsigned int unDeviceID = MAKE_CONTROLLER_ID(vendorId, productId);
