@@ -2251,6 +2251,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             LimeLog.warning(stall + " after a key frame request; flushing it");
             codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_FLUSH);
         }
+        else if (codecRecoveryAttempts >= CR_MAX_TRIES) {
+            // Keep the recovery budget for real codec exceptions
+            LimeLog.warning(stall + "; recovery budget used up, requesting a key frame instead of a restart");
+            MoonBridge.requestIdrFrame();
+        }
         else {
             LimeLog.warning(stall + " after a flush; restarting it");
             if (!codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART)) {
