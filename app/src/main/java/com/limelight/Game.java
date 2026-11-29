@@ -250,9 +250,18 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     public static final String EXTRA_SERVER_CERT = "ServerCert";
     public static final String EXTRA_VDISPLAY = "VirtualDisplay";
 
+    // Number of live Game activities (main thread only). Lets moonlight:// links
+    // refuse to start a stream while another one is running.
+    private static int activeInstances = 0;
+
+    public static boolean isStreamActive() {
+        return activeInstances > 0;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        activeInstances++;
 
         UiHelper.setLocale(this);
 
@@ -1249,6 +1258,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        activeInstances--;
 
         if (steamControllerBle != null) {
             steamControllerBle.stop();
