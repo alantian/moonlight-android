@@ -736,6 +736,12 @@ public class NvConnection {
         return MoonBridge.sendControllerArrivalEvent(controllerNumber, activeGamepadMask, type, supportedButtonFlags, capabilities);
     }
 
+    public int sendControllerSpeakerArrivalEvent(byte controllerNumber, short activeGamepadMask, byte type,
+                                                 int supportedButtonFlags, short capabilities, long speakerOwner) {
+        return MoonBridge.sendControllerSpeakerArrivalEvent(controllerNumber, activeGamepadMask, type,
+                supportedButtonFlags, capabilities, speakerOwner);
+    }
+
     public int sendControllerTouchEvent(byte controllerNumber, byte eventType, int pointerId,
                                         float x, float y, float pressure) {
         if (!isMonkey) {

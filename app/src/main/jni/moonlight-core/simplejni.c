@@ -73,6 +73,18 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendControllerArrivalEvent(JNIEnv *en
     return LiSendControllerArrivalEvent(controllerNumber, activeGamepadMask, type, supportedButtonFlags, capabilities);
 }
 
+JNIEXPORT jint JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_sendControllerSpeakerArrivalEvent(JNIEnv *env, jclass clazz,
+                                                                             jbyte controllerNumber,
+                                                                             jshort activeGamepadMask,
+                                                                             jbyte type,
+                                                                             jint supportedButtonFlags,
+                                                                             jshort capabilities,
+                                                                             jlong speakerOwner) {
+    return LiSendControllerSpeakerArrivalEvent(controllerNumber, activeGamepadMask, type, supportedButtonFlags,
+                                               capabilities, (uint64_t)speakerOwner);
+}
+
 // Copies a Java string into a fixed NUL-padded attribute field; common-c sanitises it again.
 static void copyAttributeString(JNIEnv *env, jstring source, char *dst, size_t dstSize) {
     const char *utf;
