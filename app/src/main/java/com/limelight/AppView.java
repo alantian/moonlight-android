@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 
 import com.limelight.binding.PlatformBinding;
+import com.limelight.binding.video.VulkanRendererBridge;
 import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.grid.AppGridAdapter;
@@ -323,6 +324,15 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
         label.setText(computerName);
 
         this.prefConfig = PreferenceConfiguration.readPreferences(this);
+
+        // The PyroWave probes set up a Vulkan device, which takes a moment. Starting a stream
+        // needs their results, so begin them while an app is being picked rather than on the
+        // stream's UI thread. Not before (PcView), so a driver that can't take them doesn't stop
+        // the app from reaching its settings.
+        if (prefConfig.videoFormat == PreferenceConfiguration.FormatOption.FORCE_PYROWAVE &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            VulkanRendererBridge.probePyrowaveInBackground();
+        }
 
         // Bind to the computer manager service
         bindService(new Intent(this, ComputerManagerService.class), serviceConnection,

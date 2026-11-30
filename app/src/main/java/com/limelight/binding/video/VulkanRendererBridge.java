@@ -16,8 +16,13 @@ import com.limelight.LimeLog;
  */
 public class VulkanRendererBridge {
     private static Boolean supported;
-    private static Boolean pyrowaveSupported;
-    private static Boolean pyrowave444Supported;
+    // PYROWAVE_PROBE_* bits, or null before the probe
+    private static Integer pyrowaveSupport;
+
+    // What nativeProbePyrowave() found (matches VulkanRenderer::PyrowaveSupport)
+    private static final int PYROWAVE_PROBE_420 = 1;
+    private static final int PYROWAVE_PROBE_444 = 2;
+    private static final int PYROWAVE_PROBE_10BIT = 4;
 
     private long handle;
     private Surface decoderSurface;
@@ -47,31 +52,52 @@ public class VulkanRendererBridge {
     }
 
     /**
-     * Whether the renderer can decode PyroWave here: libpyrowave-shared.so is packaged for this
-     * ABI, and the GPU can run it (Vulkan 1.1 and the extensions PyroWave needs). Tried once, by
-     * making a decoder, which takes a moment.
+     * Probes what PyroWave the renderer can decode here, once: libpyrowave-shared.so is packaged
+     * for this ABI, and the GPU can run it (Vulkan 1.1 and the extensions PyroWave needs). It
+     * sets up one device and makes 8-bit 4:2:0, 8-bit 4:4:4 and 10-bit 4:2:0 decoders there,
+     * which takes a moment.
      */
-    public static synchronized boolean isPyrowaveSupported() {
-        if (pyrowaveSupported == null) {
-            boolean result = isSupported() && nativeProbePyrowave(false);
-            LimeLog.info("PyroWave decoding supported: " + result);
-            pyrowaveSupported = result;
+    private static synchronized int getPyrowaveSupport() {
+        if (pyrowaveSupport == null) {
+            int result = isSupported() ? nativeProbePyrowave() : 0;
+            if ((result & PYROWAVE_PROBE_420) == 0) {
+                result = 0;
+            }
+            LimeLog.info("PyroWave decoding supported: " + ((result & PYROWAVE_PROBE_420) != 0) +
+                    ", 4:4:4: " + ((result & PYROWAVE_PROBE_444) != 0) +
+                    ", 10-bit: " + ((result & PYROWAVE_PROBE_10BIT) != 0));
+            pyrowaveSupport = result;
         }
-        return pyrowaveSupported;
+        return pyrowaveSupport;
     }
 
     /**
-     * Whether the renderer can also decode PyroWave 4:4:4 here (VIDEO_FORMAT_PYROWAVE_444 and
-     * _10BIT_444). Probed only when first asked (the "YUV 4:4:4 (PyroWave)" setting is on), by
-     * making a 4:4:4 decoder, so streams without it don't pay for a second probe.
+     * Starts the probes on a background thread, so a stream that asks for PyroWave later finds
+     * their results ready. Who asks before they finish waits for them.
      */
-    public static synchronized boolean isPyrowave444Supported() {
-        if (pyrowave444Supported == null) {
-            boolean result = isPyrowaveSupported() && nativeProbePyrowave(true);
-            LimeLog.info("PyroWave 4:4:4 decoding supported: " + result);
-            pyrowave444Supported = result;
-        }
-        return pyrowave444Supported;
+    public static void probePyrowaveInBackground() {
+        Thread thread = new Thread(VulkanRendererBridge::getPyrowaveSupport, "PyroWave probe");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    /** Whether the renderer can decode PyroWave (4:2:0, 8-bit) here */
+    public static boolean isPyrowaveSupported() {
+        return (getPyrowaveSupport() & PYROWAVE_PROBE_420) != 0;
+    }
+
+    /** Whether the renderer can also decode PyroWave 4:4:4 here (VIDEO_FORMAT_PYROWAVE_444) */
+    public static boolean isPyrowave444Supported() {
+        return (getPyrowaveSupport() & PYROWAVE_PROBE_444) != 0;
+    }
+
+    /**
+     * Whether the renderer can also decode 10-bit PyroWave here (VIDEO_FORMAT_PYROWAVE_10BIT,
+     * and _10BIT_444 with {@link #isPyrowave444Supported()}): its R16_UNORM planes can be
+     * sampled and decoded into
+     */
+    public static boolean isPyrowave10BitSupported() {
+        return (getPyrowaveSupport() & PYROWAVE_PROBE_10BIT) != 0;
     }
 
     /**
@@ -98,7 +124,8 @@ public class VulkanRendererBridge {
                                               boolean pyrowaveCenterChroma, boolean pyrowave444, int pyrowaveLateFrames,
                                               boolean pyrowaveHoldLastFrame, float displayRefreshHz, String traceDirectory,
                                               boolean pyrowaveGpuBoost) {
-        if (!isSupported() || (pyrowave && !isPyrowaveSupported()) || (pyrowave444 && !isPyrowave444Supported())) {
+        if (!isSupported() || (pyrowave && !isPyrowaveSupported()) || (pyrowave444 && !isPyrowave444Supported()) ||
+                (pyrowave && tenBit && !isPyrowave10BitSupported())) {
             return null;
         }
 
@@ -222,8 +249,8 @@ public class VulkanRendererBridge {
     }
 
     private static native boolean nativeProbe();
-    // Whether PyroWave decodes here, with 4:4:4 chroma if chroma444
-    private static native boolean nativeProbePyrowave(boolean chroma444);
+    // What PyroWave decodes here, as PYROWAVE_PROBE_* bits (one device, every chroma and depth)
+    private static native int nativeProbePyrowave();
     private static native long nativeCreate(Surface output, int streamWidth, int streamHeight, int streamFps,
                                             int framePacing, int jitterBuffer, int ditherMode, int colorspace,
                                             boolean fullRange, boolean tenBit, boolean pyrowave,
