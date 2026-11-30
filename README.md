@@ -13,7 +13,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 ## What this fork adds over upstream
 
 **Vibeshine host features**
-- Virtual display and host display scale — from [Artemis](https://github.com/ClassicOldSong/moonlight-android) (sent only to hosts that support them) ([how to use](adds-doc.md#virtual-display-and-host-display-scale))
+- "Use a virtual display on the host" (Automatic / Always / Never) and "Host display scale" (50–300 %) in Host Settings, same choices as our Qt/iOS clients — from [Artemis](https://github.com/ClassicOldSong/moonlight-android) (sent only to hosts that support them) ([how to use](adds-doc.md#virtual-display-and-host-display-scale))
 - Request VRR from host, host warnings, PlayStation controller hint — ported from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt) ([how to use](adds-doc.md#request-vrr-from-host))
 - Client name; box-art cache keyed on the host's art version ([how to use](adds-doc.md#client-name))
 - Sleep Host from the PC menu ([how to use](adds-doc.md#sleep-host))
@@ -34,8 +34,8 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - "Hold Last Good PyroWave Frame" (off by default): briefly keeps the last complete frame instead of a damaged one, ≤100 ms — idea from [aixile/moonlight-ios](https://github.com/aixile/moonlight-ios), same setting as the Qt and iOS forks ([how to use](adds-doc.md#hold-last-good-pyrowave-frame))
 - "PyroWave GPU boost" (off by default; more battery use): light GPU work between PyroWave decodes so the GPU keeps its clock up, for faster, steadier decodes on phones whose GPU clocks down — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android) ([how to use](adds-doc.md#pyrowave-gpu-boost))
 - Severe packet-loss warning ("Reduce bitrate to prevent shimmering", same thresholds and wording as Qt) — from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)
-- One "Video bitrate" slider for every codec, as our Qt/iOS clients: it widens to 5–3000 Mbps while PyroWave is the codec, and warns below 200 Mbps
-- "Bitrate" and "PyroWave frames with missing packets" lines in the performance overlay, as our Qt/iOS clients
+- One "Video bitrate" slider for every codec, as our Qt/iOS clients: it widens to 5–3000 Mbps while PyroWave is the codec, and warns below 200 Mbps ([how to use](adds-doc.md#pyrowave-codec))
+- "Bitrate" and "PyroWave frames with missing packets" lines in the performance overlay, as our Qt/iOS clients ([how to use](adds-doc.md#performance-overlay-host-metrics-and-latency))
 
 **Audio**
 - Dolby AC-3 / E-AC-3 passthrough to receivers (off by default, Android 10+) ([how to use](adds-doc.md#dolby-audio-passthrough))
@@ -49,7 +49,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 
 **Controllers**
 - Steam Controller (2026) over USB and Bluetooth (Bluetooth off by default) — from [jlobue10/moonlight-android](https://github.com/jlobue10/moonlight-android) ([how to use](adds-doc.md#steam-controller-2026))
-- DualSense haptics on the voice coils (USB) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#dualsense-haptics-over-usb))
+- DualSense haptics on the voice coils (USB, off by default) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#dualsense-haptics-over-usb))
 - Rumble sent only when its strength changes (fixes system restarts on some Android 14 devices) — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
 - Controller rumble intensity (0–200 %) and a "Haptic" rumble feel (default: rumble exactly as the host sends it) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#rumble-feel-and-intensity))
 
