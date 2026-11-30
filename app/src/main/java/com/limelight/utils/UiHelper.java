@@ -293,8 +293,10 @@ public class UiHelper {
     }
 
     // Whether the display can show a frame rate without judder: its current mode fits, or (M+)
-    // it has a mode at the current resolution with a refresh rate at or above the frame rate
-    // that fits, which the stream switches to (Game.prepareDisplayForRendering).
+    // it has a mode with a refresh rate at or above the frame rate that fits, which the stream
+    // switches to (Game.prepareDisplayForRendering). Up to 60 FPS only modes at the current
+    // resolution count; above 60 FPS the stream may also change resolution, so any mode counts
+    // (this can miss a warning, but never gives a false one).
     public static boolean canDisplayFitFrameRate(Context context, int fps) {
         WindowManager windowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
         if (windowManager == null) {
@@ -307,8 +309,9 @@ public class UiHelper {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             Display.Mode current = display.getMode();
             for (Display.Mode mode : display.getSupportedModes()) {
-                if (mode.getPhysicalWidth() == current.getPhysicalWidth() &&
-                        mode.getPhysicalHeight() == current.getPhysicalHeight() &&
+                boolean sameResolution = mode.getPhysicalWidth() == current.getPhysicalWidth() &&
+                        mode.getPhysicalHeight() == current.getPhysicalHeight();
+                if ((fps > 60 || sameResolution) &&
                         mode.getRefreshRate() >= fps &&
                         isFrameRateMatched(fps, mode.getRefreshRate())) {
                     return true;

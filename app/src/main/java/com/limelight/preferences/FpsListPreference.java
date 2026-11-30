@@ -9,7 +9,8 @@ import com.limelight.utils.UiHelper;
 
 // The Video frame rate list. Its title shows the display's refresh rate when the chosen
 // frame rate doesn't fit it (neither is a whole multiple of the other), which judders, and the
-// display has no mode at its current resolution that fits either.
+// display has no mode the stream could switch to that fits either (at the current resolution up
+// to 60 FPS, at any resolution above 60 FPS).
 public class FpsListPreference extends ListPreference {
     public FpsListPreference(Context context, AttributeSet attrs) {
         super(context, attrs);
