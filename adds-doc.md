@@ -495,6 +495,14 @@ offer the controller's 4-channel audio output, you get normal rumble instead.
 - Settings > Gamepad Settings > **Rumble feel**: **Original** (default) plays rumble exactly as the
   host sends it. **Haptic** lifts quiet detail and keeps short pulses crisp, for a DualSense-like
   feel.
+- With **Haptic** and a DualSense or DualSense Edge connected by USB cable, that controller plays
+  ordinary game rumble on its haptic actuators instead of its motors: the strong motor as an 80 Hz
+  vibration on the left, the weak motor as 160 Hz on the right, at the same strength the motors
+  would have. Connect exactly one DualSense by USB; other controllers keep motor rumble. When a
+  Vibeshine host sends native DualSense haptics (**Native DualSense haptics and speaker audio**
+  on), those take the actuators over and rumble goes back to the motors for the rest of the stream.
+  Over Bluetooth, or when Android does not offer the controller's 4-channel audio output, the
+  motors rumble as usual.
 - Settings > Gamepad Settings > **Controller rumble intensity**: 0% to 200% in steps of 5% (default
   100%). It scales controller and trigger rumble after **Rumble feel**. 0% turns rumble off. It does
   not change the vibration of the device itself.
