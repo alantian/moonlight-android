@@ -2708,14 +2708,35 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             return;
         }
 
+        // Vibeshine answers RTSP 503 (Service Unavailable) when the host refuses to start the
+        // stream, e.g. a startup request was canceled or expired while waiting for lifecycle
+        // ownership. The RTSP server answered, so a port test can't explain it and would wrongly
+        // suggest a firewall problem. Stock Sunshine/GFE don't send 503 here.
+        final boolean hostRefused = errorCode == 503 && "RTSP handshake".equals(stage);
+
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
-        final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
+        final int portTestResult = hostRefused ? MoonBridge.ML_TEST_RESULT_INCONCLUSIVE :
+                MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
 
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
                 if (generation != connectionGeneration) {
+                    return;
+                }
+
+                if (hostRefused) {
+                    if (spinner != null) {
+                        spinner.dismiss();
+                        spinner = null;
+                    }
+                    if (!displayedFailureDialog) {
+                        displayedFailureDialog = true;
+                        LimeLog.severe(stage + " failed: " + errorCode + " (host could not start the stream)");
+                        Dialog.displayDialog(Game.this, getResources().getString(R.string.conn_error_title),
+                                getResources().getString(R.string.conn_error_rtsp_503), true);
+                    }
                     return;
                 }
 
