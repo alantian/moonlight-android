@@ -3896,7 +3896,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     // Same presets as the Qt and iOS stream menus, offered up to the host's bitrate ceiling
-    private static final int[] BITRATE_PRESETS_MBPS = {5, 10, 20, 30, 50, 80, 100, 150, 200, 300, 500, 800, 1000};
+    private static final int[] BITRATE_PRESETS_MBPS = {5, 10, 20, 30, 50, 80, 100, 150, 200, 300, 500, 800, 1000, 1500, 2000};
 
     private void showBitratePicker() {
         final int current = hostRuntimeControl.getCurrentBitrateKbps();

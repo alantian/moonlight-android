@@ -259,9 +259,9 @@ public class StreamSettings extends Activity {
             return isPyroWave(prefs.getString(PreferenceConfiguration.VIDEO_FORMAT_PREF_STRING, "auto"));
         }
 
-        // One Video bitrate slider for every codec, as Moonlight Qt: 5-3000 Mbps in 5 Mbps steps (25 with
-        // a D-pad or keyboard)
-        // while PyroWave is the codec, the stock 0.5-150 Mbps otherwise. The summary warns about
+        // One Video bitrate slider for every codec, as Moonlight Qt: 5-3000 Mbps in 5 Mbps steps while
+        // PyroWave is the codec, 0.5-2000 Mbps in 0.5 Mbps steps otherwise; a D-pad or keyboard press
+        // moves 25 Mbps, or 1 Mbps (PyroWave: 5) below 100 Mbps. The summary warns about
         // a PyroWave bitrate below 200 Mbps.
         private void updateBitrateSlider(boolean pyroWave, int bitrateKbps) {
             SeekBarPreference bitratePref = (SeekBarPreference) findPreference(PreferenceConfiguration.BITRATE_PREF_STRING);
@@ -272,7 +272,7 @@ public class StreamSettings extends Activity {
                 bitratePref.setRange(PreferenceConfiguration.PYROWAVE_MIN_BITRATE_KBPS,
                         PreferenceConfiguration.PYROWAVE_MAX_BITRATE_KBPS,
                         PreferenceConfiguration.PYROWAVE_BITRATE_STEP_KBPS,
-                        PreferenceConfiguration.PYROWAVE_BITRATE_KEY_STEP_KBPS);
+                        PreferenceConfiguration.BITRATE_KEY_STEP_KBPS);
                 String summary = getString(R.string.summary_seekbar_bitrate_pyrowave);
                 if (PreferenceConfiguration.isPyroWaveBitrateLow(bitrateKbps)) {
                     summary = getString(R.string.hint_pyrowave_low_bitrate) + "\n" + summary;
@@ -280,9 +280,12 @@ public class StreamSettings extends Activity {
                 bitratePref.setSummary(summary);
             }
             else {
-                bitratePref.setRange(500, PreferenceConfiguration.STOCK_MAX_BITRATE_KBPS, 500, 1000);
+                bitratePref.setRange(500, PreferenceConfiguration.STOCK_MAX_BITRATE_KBPS, 500,
+                        PreferenceConfiguration.BITRATE_KEY_STEP_KBPS);
                 bitratePref.setSummary(R.string.summary_seekbar_bitrate);
             }
+            bitratePref.setFineKeyStep(PreferenceConfiguration.BITRATE_FINE_KEY_STEP_KBPS,
+                    PreferenceConfiguration.BITRATE_FINE_KEY_STEP_BELOW_KBPS);
             bitratePref.setProgress(bitrateKbps);
         }
 

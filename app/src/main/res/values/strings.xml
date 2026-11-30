@@ -176,7 +176,7 @@
     <string name="summary_fps_list">Increase for a smoother video stream. Decrease for better performance on lower end devices.</string>
     <string name="title_seekbar_bitrate">Video bitrate</string>
     <string name="summary_seekbar_bitrate">Increase for better image quality. Decrease to improve performance on slower connections.</string>
-    <string name="summary_seekbar_bitrate_pyrowave">With PyroWave the bitrate goes up to 3000 Mbps. PyroWave needs a wired LAN with this much bandwidth to spare; run Calibrate PyroWave Link (host menu) to check it.</string>
+    <string name="summary_seekbar_bitrate_pyrowave">PyroWave needs a wired LAN with hundreds of Mbps to spare; run Calibrate PyroWave Link (host menu) to check it.</string>
     <string name="hint_pyrowave_low_bitrate">PyroWave needs at least 200 Mbps; below that the picture loses detail.</string>
     <string name="warning_pyrowave_low_bitrate">PyroWave is set to %1$d Mbps. It needs at least 200 Mbps; below that the picture loses detail.</string>
     <string name="suffix_seekbar_bitrate_mbps">Mbps</string>
