@@ -28,7 +28,7 @@ Contents:
   [late frames](#pyrowave-late-frames) · [Hold Last Good PyroWave Frame](#hold-last-good-pyrowave-frame) ·
   [YUV 4:4:4](#yuv-444-pyrowave) · [GPU boost](#pyrowave-gpu-boost)
 - Audio: [Dolby passthrough](#dolby-audio-passthrough) · [AAudio output](#aaudio-low-latency-audio-output)
-- Video: [Ultra Low Latency](#ultra-low-latency-decoder-options) ·
+- Video: [Video bitrate range](#video-bitrate-range) · [Ultra Low Latency](#ultra-low-latency-decoder-options) ·
   [Vulkan renderer, host frame timing and dithering](#vulkan-renderer-host-frame-timing-and-dithering)
 - Controllers: [Steam Controller (2026)](#steam-controller-2026) ·
   [DualSense haptics over USB](#dualsense-haptics-over-usb) ·
@@ -115,7 +115,7 @@ disconnects as usual and the shortcut keys are passed to the host.*
 | Entry | What it does |
 |---|---|
 | **Increase Bitrate** / **Decrease Bitrate** | Changes the video bitrate by about 10% (at least 1 Mbps). |
-| **Set Bitrate…** | Lets you pick a bitrate from a list (5 to 500 Mbps; 800 and 1000 Mbps appear once the host has accepted more than 500 Mbps: use **Increase Bitrate** at 500 Mbps to try). |
+| **Set Bitrate…** | Lets you pick a bitrate from a list (5 to 500 Mbps; 800 to 3000 Mbps appear once the host has accepted more than 500 Mbps: use **Increase Bitrate** at 500 Mbps to try). |
 | **Resolution…** / **Frame Rate…** | See [below](#changing-resolution-or-frame-rate-during-a-stream). |
 | **Toggle keyboard** | Shows or hides the on-screen keyboard. |
 | **Disconnect** | Ends the stream (what Back does on other hosts). |
@@ -214,8 +214,8 @@ covers it in depth for all clients; this section lists the Android settings.
 
 1. Settings > Advanced Settings > **Change codec settings** > **PyroWave (wired LAN, experimental)**.
 2. Settings > Basic Settings > **Video bitrate**. There is one bitrate setting for every codec.
-   While PyroWave is the chosen codec the slider goes from 5 to 3000 Mbps (in 5 Mbps steps; 25 Mbps
-   per press with a D-pad or keyboard). Choosing PyroWave raises the bitrate to at least 200 Mbps.
+   While PyroWave is the chosen codec the slider goes from 5 to 3000 Mbps in 5 Mbps steps (25 Mbps
+   per press with a D-pad or keyboard, as for every codec: see [Video bitrate range](#video-bitrate-range)). Choosing PyroWave raises the bitrate to at least 200 Mbps.
    Choosing another codec again sets it back to the default for your resolution and frame rate.
 3. Run [Calibrate PyroWave Link](#pyrowave-link-calibration) once for the host.
 4. Start a stream.
@@ -359,6 +359,17 @@ Settings > Audio Settings > **Audio output**:
 If AAudio cannot be opened, Moonlight falls back to AudioTrack without any message.
 [Dolby passthrough](#dolby-audio-passthrough) always uses AudioTrack. With **AAudio (low latency)**
 selected, the system equalizer does not affect the stream.
+
+## Video bitrate range
+
+*Any host. The host may apply less than you choose.*
+
+Settings > Basic Settings > **Video bitrate** goes up to 3000 Mbps for every codec, from 0.5 Mbps
+(5 Mbps with PyroWave). With a D-pad or keyboard each press moves it by 25 Mbps; drag the slider for
+finer values. The default for your resolution and frame rate is unchanged.
+
+Only choose a high bitrate on a wired network that can carry it. GeForce Experience hosts never
+stream above 100 Mbps. A Sunshine or Vibeshine host can apply a lower limit that is set on the host.
 
 ## Ultra Low Latency decoder options
 

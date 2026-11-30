@@ -149,12 +149,13 @@ public class PreferenceConfiguration {
     public static final int PYROWAVE_MIN_BITRATE_KBPS = 5000;
     public static final int PYROWAVE_MAX_BITRATE_KBPS = 3000000;
     public static final int PYROWAVE_BITRATE_STEP_KBPS = 5000;
-    // D-pad / keyboard step: 5 Mbps steps would take 160 presses from 200 to 1000 Mbps
-    public static final int PYROWAVE_BITRATE_KEY_STEP_KBPS = 25000;
+    // D-pad / keyboard step for every codec: 5 Mbps steps would take 160 presses from 200 to 1000 Mbps
+    public static final int BITRATE_KEY_STEP_KBPS = 25000;
     // Below this PyroWave looks poor at common resolutions: the settings and the stream start warn
     public static final int PYROWAVE_LOW_BITRATE_KBPS = 200000;
-    // The stock slider's range (the other codecs)
-    public static final int STOCK_MAX_BITRATE_KBPS = 150000;
+    // The other codecs: no client-side cap either (owner decision 10), the same 3000 Mbps maximum as
+    // PyroWave; the host may still apply less. Their minimum and fine step stay 0.5 Mbps.
+    public static final int STOCK_MAX_BITRATE_KBPS = PYROWAVE_MAX_BITRATE_KBPS;
 
     static final String DEFAULT_RESOLUTION = "1280x720";
     static final String DEFAULT_FPS = "60";
