@@ -1129,6 +1129,10 @@ std::string VulkanRenderer::pyrowaveGeometryError() const {
     return pyrowave_ ? pyrowave_->geometryError() : std::string();
 }
 
+bool VulkanRenderer::pyrowavePlanesUnavailable() const {
+    return pyrowave_ && pyrowave_->planesUnavailable();
+}
+
 void VulkanRenderer::enqueueFrame(FramePtr frame) {
     std::deque<FramePtr> dropped;
     {

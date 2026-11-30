@@ -165,6 +165,11 @@ public:
     GeometryEvent takeGeometryEvent();
     const std::string& geometryError() const { return geometryError_; }
 
+    // Whether planes to decode into couldn't be made (usually out of GPU memory, most likely
+    // with full-size 4:4:4 planes at a high resolution) for at least 10 frames in a row over at
+    // least a second, so the picture is frozen. Stays set. Same thread as decode().
+    bool planesUnavailable() const { return planesUnavailable_; }
+
 private:
     PyrowaveDecoder(const VkApi& vk, const DeviceInfo& info);
 
@@ -175,6 +180,8 @@ private:
     bool followGeometry(const PyroWaveFraming::StreamGeometry& announced);
     PyrowavePlanes* acquirePlanes();
     bool createPlanes(PyrowavePlanes& planes);
+    // Counts a frame that got no planes because they couldn't be made
+    void notePlaneFailure();
     void destroyPlanes(PyrowavePlanes& planes);
     // Size of a plane of planes made at width x height
     uint32_t planeWidth(int plane, uint32_t width) const { return plane == 0 || chroma444_ ? width : width / 2; }
@@ -226,6 +233,12 @@ private:
 
     bool loggedFailure_ = false;
     int64_t lastStatsNs_ = 0;
+
+    // Frames in a row that got no planes because they couldn't be made, when the first of them
+    // did, and whether the run got long enough to stop the stream (notePlaneFailure())
+    uint32_t planeFailures_ = 0;
+    int64_t firstPlaneFailureNs_ = 0;
+    bool planesUnavailable_ = false;
 
     // The last frame parsed; kept to reuse its allocations
     PyroWaveFraming::Frame parsed_;

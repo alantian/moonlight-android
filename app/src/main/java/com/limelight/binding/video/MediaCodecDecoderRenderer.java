@@ -167,6 +167,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private long pyrowaveDecodeNs;
     // The host's PyroWave stream size couldn't be followed, and the user was told
     private boolean reportedPyrowaveGeometry;
+    private boolean reportedPyrowavePlanes;
 
     // Direct renderer in the host frame timing pacing mode
     private HostFrameTimeline hostFrameTimeline;
@@ -2080,7 +2081,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // Decoding is queued on the GPU, so this is the CPU's share of it: parsing the frame
         // and recording the decode. Kept in nanoseconds, since frames take well under 1 ms.
         long startNs = System.nanoTime();
-        vulkan.submitPyrowaveFrame(decodeUnitData, decodeUnitLength, presentationTimeUs, enqueueTimeUs,
+        boolean submitted = vulkan.submitPyrowaveFrame(decodeUnitData, decodeUnitLength, presentationTimeUs, enqueueTimeUs,
                 pyrowavePackets, pyrowaveCriticalPackets, partialKind);
         pyrowaveDecodeNs += System.nanoTime() - startNs;
         // The frame's GPU decode and presentation are queued: as on iOS, that is its display
@@ -2113,6 +2114,15 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 return MoonBridge.DR_OK;
             default:
                 break;
+        }
+
+        // Frames that keep getting no planes (usually out of GPU memory) would leave the picture
+        // frozen without a word, so stop the stream and say why instead
+        if (!submitted && !reportedPyrowavePlanes && vulkan.isPyrowavePlanesUnavailable()) {
+            reportedPyrowavePlanes = true;
+            LimeLog.severe("PyroWave: decoded-frame planes couldn't be created");
+            crashListener.notifyStreamFailure(activity.getString(R.string.pyrowave_planes_unavailable));
+            return MoonBridge.DR_OK;
         }
 
         // Every frame decodes on its own, so a frame that couldn't be decoded needs no IDR
