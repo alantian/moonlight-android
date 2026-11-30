@@ -2317,8 +2317,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         boolean foundMatchingDevice = false;
         boolean vibrated = false;
 
-        boolean joyConPair = isJoyConPair(controllerNumber);
         // Control-stream callback thread: use the snapshot (see inputDeviceContextSnapshot).
+        // The pair mix applies after RumbleShaper's feel and intensity, so both halves get the
+        // stronger of the motors the user would otherwise have felt; the device fallback keeps
+        // the unmixed values.
+        boolean joyConPair = isJoyConPair(controllerNumber);
         for (InputDeviceContext deviceContext : inputDeviceContextSnapshot) {
             if (deviceContext.controllerNumber == controllerNumber) {
                 foundMatchingDevice = true;
@@ -2393,12 +2396,14 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
     }
 
-    /** A left and a right Joy-Con share this controller number, so they play as one controller ({@link JoyConRumble}). */
+    /**
+     * A left and a right Joy-Con share this controller number, so they play as one controller ({@link JoyConRumble}).
+     * Runs on the control-stream and rumble-boost threads, so it reads the snapshot (see inputDeviceContextSnapshot).
+     */
     private boolean isJoyConPair(short controllerNumber) {
         boolean left = false;
         boolean right = false;
-        for (int i = 0; i < inputDeviceContexts.size(); i++) {
-            InputDeviceContext context = inputDeviceContexts.valueAt(i);
+        for (InputDeviceContext context : inputDeviceContextSnapshot) {
             if (!context.assignedControllerNumber || context.controllerNumber != controllerNumber) continue;
             left |= JoyConRumble.isLeft(context.vendorId, context.productId);
             right |= JoyConRumble.isRight(context.vendorId, context.productId);
