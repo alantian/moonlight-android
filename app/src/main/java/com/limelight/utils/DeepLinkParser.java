@@ -24,9 +24,9 @@ import java.util.regex.Pattern;
 public final class DeepLinkParser {
     public static final String SCHEME = "moonlight";
 
-    // Host names, IPv4/IPv6 literals (optionally bracketed, with zone id) and
-    // UUIDs only. Notably no leading '-', whitespace or shell/option syntax.
-    private static final Pattern HOST_PATTERN = Pattern.compile("^[A-Za-z0-9\\[][A-Za-z0-9._:%\\-\\[\\]]*$");
+    // Address rule for long DNS names (see isValidHost): starts with a letter, digit or '[',
+    // then only letters, digits and . _ : % - [ ].
+    private static final Pattern ADDRESS_PATTERN = Pattern.compile("^[A-Za-z0-9\\[][A-Za-z0-9._:%\\-\\[\\]]*$");
 
     public static final class StreamLink {
         public final String host;
@@ -111,8 +111,35 @@ public final class DeepLinkParser {
         return new StreamLink(host, app);
     }
 
+    /**
+     * The host is only ever matched against the locally paired PCs (UUID, then name, then
+     * address; DeepLinkActivity.findPairedComputers), never contacted as a new address. Same
+     * rule as the Qt and iOS clients (deeplinkparser.cpp, MainFrameViewController.m):
+     * <ul>
+     * <li>a paired PC's name: 1-64 characters (code points), no control characters
+     *     (U+0000-U+001F, U+007F) and none of / \ ? # @ (spaces and non-ASCII are fine),</li>
+     * <li>or, for long DNS names, {@link #ADDRESS_PATTERN}, up to 253 characters.</li>
+     * </ul>
+     */
     static boolean isValidHost(String host) {
-        return host != null && !host.isEmpty() && host.length() <= 253 && HOST_PATTERN.matcher(host).matches();
+        if (host == null || host.isEmpty() || host.length() > 253) {
+            return false;
+        }
+        return isValidPcName(host) || ADDRESS_PATTERN.matcher(host).matches();
+    }
+
+    static boolean isValidPcName(String host) {
+        int count = host.codePointCount(0, host.length());
+        if (count < 1 || count > 64) {
+            return false;
+        }
+        for (int i = 0; i < host.length(); i++) {
+            char c = host.charAt(i);
+            if (c < 0x20 || c == 0x7F || c == '/' || c == '\\' || c == '?' || c == '#' || c == '@') {
+                return false;
+            }
+        }
+        return true;
     }
 
     // App names are free text, but reject control characters and absurd lengths

@@ -63,7 +63,7 @@ public class DeepLinkActivity extends Activity {
         DeepLinkParser.StreamLink request = DeepLinkParser.parse(link);
         if (request == null) {
             // Malformed, missing/invalid host or app, or an unsupported action (pair, quit, ...)
-            showError(getString(R.string.deeplink_invalid));
+            showError(getString(R.string.deeplink_invalid) + "\n\n" + getString(R.string.deeplink_host_rule));
             return;
         }
 
