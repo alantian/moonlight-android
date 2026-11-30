@@ -241,7 +241,7 @@
             android:key="checkbox_dualsense_haptics"
             android:title="@string/title_checkbox_dualsense_haptics"
             android:summary="@string/summary_checkbox_dualsense_haptics"
-            android:defaultValue="true" />
+            android:defaultValue="false" />
         <CheckBoxPreference
             android:key="checkbox_flip_face_buttons"
             android:title="@string/title_checkbox_flip_face_buttons"

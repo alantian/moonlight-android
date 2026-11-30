@@ -837,7 +837,8 @@ public class PreferenceConfiguration {
         config.unlockFps = prefs.getBoolean(UNLOCK_FPS_STRING, DEFAULT_UNLOCK_FPS);
         config.vibrateOsc = prefs.getBoolean(VIBRATE_OSC_PREF_STRING, DEFAULT_VIBRATE_OSC);
         config.vibrateFallbackToDevice = prefs.getBoolean(VIBRATE_FALLBACK_PREF_STRING, DEFAULT_VIBRATE_FALLBACK);
-        config.dualSenseHaptics = prefs.getBoolean(DUALSENSE_HAPTICS_PREF_STRING, true);
+        // Default off (owner decision 2026-11-30, as Qt): behaviour-changing features are opt-in
+        config.dualSenseHaptics = prefs.getBoolean(DUALSENSE_HAPTICS_PREF_STRING, false);
         config.vibrateFallbackToDeviceStrength = prefs.getInt(VIBRATE_FALLBACK_STRENGTH_PREF_STRING, DEFAULT_VIBRATE_FALLBACK_STRENGTH);
         config.rumbleFeel = prefs.getString(RUMBLE_FEEL_PREF_STRING, RumbleShaper.FEEL_ORIGINAL);
         config.controllerRumbleIntensity = RumbleShaper.clampIntensity(
