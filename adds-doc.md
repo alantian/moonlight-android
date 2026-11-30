@@ -518,9 +518,13 @@ moonlight://stream?host=<name, UUID or address>&app=<app name>
 ```
 
 For example `moonlight://stream?host=GamingPC&app=Desktop`. In the app name, spaces and
-special characters must be percent-encoded (a space is `%20`; `+` is not a space). The host value
-may only contain letters, digits and `. _ : - [ ]`. If the PC's name contains spaces or other
-characters, use its UUID (PC menu > **View Details**, line "UUID") or its address instead.
+special characters must be percent-encoded (a space is `%20`; `+` is not a space). A PC name may
+have up to 64 characters, including spaces and accented or other letters, but no control or
+formatting characters (such as line breaks or invisible text-direction marks) and none of
+`/ \ ? # @`, and it can't be only spaces. It must match the name of a paired PC exactly (apart from upper/lower case).
+Encode it the same way, for example `host=Gaming%20PC`, or `host=B%C3%BCro` for "Büro". A host that
+breaks this rule gives "Invalid moonlight:// link", followed by the rule. If two paired PCs share the
+name, use the PC's UUID (PC menu > **View Details**, line "UUID") or its address instead.
 
 **Before it works.** The host must already be paired in Moonlight, and you must have opened its app
 list at least once so Moonlight knows the app. Names are matched without regard to upper and lower
