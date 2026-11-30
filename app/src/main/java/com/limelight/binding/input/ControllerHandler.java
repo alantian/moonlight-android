@@ -368,7 +368,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
      * as they are for the next session.
      */
     public void connectionLost() {
-        arrivalsPending = true;
+        synchronized (controllerMaskLock) {
+            arrivalsPending = true;
+        }
         for (short i = 0; i < 16; i++) {
             handleRumble(i, (short) 0, (short) 0);
             handleRumbleTriggers(i, (short) 0, (short) 0);
@@ -409,6 +411,13 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 if (context.assignedControllerNumber) {
                     sendControllerInputPacket(context);
                 }
+            }
+            // On-screen controller / device-less input: only if something is held, since a
+            // neutral one never announced itself to the host before either
+            if (defaultContext.inputMap != 0 || defaultContext.leftTrigger != 0 || defaultContext.rightTrigger != 0 ||
+                    defaultContext.leftStickX != 0 || defaultContext.leftStickY != 0 ||
+                    defaultContext.rightStickX != 0 || defaultContext.rightStickY != 0) {
+                sendControllerInputPacket(defaultContext);
             }
         }
     }
@@ -3459,10 +3468,15 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             if (stopped) {
                 return;
             }
-            GenericControllerContext context = usbDeviceContexts.get(controllerId);
+            UsbDeviceContext context = usbDeviceContexts.get(controllerId);
             if (context == null) {
                 return;
             }
+
+            // Kept for a repeated arrival (auto-reconnect): the driver reports only changes
+            context.batteryKnown = true;
+            context.lastBatteryState = batteryState;
+            context.lastBatteryPercentage = batteryPercentage;
 
             assignControllerNumberIfNeeded(context);
             conn.sendControllerBatteryEvent((byte)context.controllerNumber, batteryState, batteryPercentage);
@@ -3975,6 +3989,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         // Driver-fed deadlines are guarded by this context.
         public long nextGyroReportNs, nextAccelReportNs;
 
+        // Last battery report of the driver (guarded by controllerMaskLock)
+        public boolean batteryKnown;
+        public byte lastBatteryState, lastBatteryPercentage;
+
         @Override
         public void destroy() {
             super.destroy();
@@ -4002,6 +4020,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             SteamControllerAttributes attributes = device.getSteamAttributes();
             if (attributes != null && (device.getCapabilities() & MoonBridge.LI_CCAP_STEAM_ATTRIBUTES) != 0) {
                 conn.sendSteamControllerAttributesEvent((byte)controllerNumber, attributes);
+            }
+
+            // A repeated arrival (auto-reconnect): the new host session gets the battery again
+            if (batteryKnown) {
+                conn.sendControllerBatteryEvent((byte)controllerNumber, lastBatteryState, lastBatteryPercentage);
             }
         }
     }
