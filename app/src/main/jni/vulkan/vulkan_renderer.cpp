@@ -336,22 +336,24 @@ bool VulkanRenderer::probe() {
     return suitable;
 }
 
-bool VulkanRenderer::probePyrowave(bool chroma444) {
+VulkanRenderer::PyrowaveSupport VulkanRenderer::probePyrowave() {
+    PyrowaveSupport support;
     VkApi vk;
     if (!loadNdkApi() || !PyrowaveDecoder::loadLibrary() || !vk.loadGlobal()) {
-        return false;
+        return support;
     }
 
     bool hasColorspaceExt = false;
     InstanceSetup instanceSetup;
     VkInstance instance = createVkInstance(vk, true, &hasColorspaceExt, instanceSetup);
     if (instance == VK_NULL_HANDLE) {
-        return false;
+        return support;
     }
 
     // Set PyroWave up on a device made as the renderer would make it, and have it make a
-    // decoder there. That's the only sure way to know it can run.
-    bool supported = false;
+    // decoder there, 4:2:0 and then 4:4:4. That's the only sure way to know it can run. 10-bit
+    // decodes the same way into R16_UNORM planes instead of R8_UNORM ones, so the format check
+    // PyrowaveDecoder::create() makes for it is enough there.
     if (vk.loadInstance(instance)) {
         uint32_t count = 0;
         vk.vkEnumeratePhysicalDevices(instance, &count, nullptr);
@@ -391,7 +393,11 @@ bool VulkanRenderer::probePyrowave(bool chroma444) {
                 vk.vkGetDeviceQueue(device, family, 0, &info.queue);
                 info.queueFamily = family;
                 info.queueMutex = &queueMutex;
-                supported = PyrowaveDecoder::create(vk, info, 64, 64, false, chroma444) != nullptr;
+                support.chroma420 = PyrowaveDecoder::create(vk, info, 64, 64, false, false) != nullptr;
+                if (support.chroma420) {
+                    support.chroma444 = PyrowaveDecoder::create(vk, info, 64, 64, false, true) != nullptr;
+                    support.tenBit = PyrowaveDecoder::planeFormatUsable(vk, physicalDevice, true);
+                }
                 vk.vkDeviceWaitIdle(device);
                 vk.vkDestroyDevice(device, nullptr);
             }
@@ -402,14 +408,18 @@ bool VulkanRenderer::probePyrowave(bool chroma444) {
                     destroyDevice(device, nullptr);
                 }
             }
-            if (supported) {
+            if (support.chroma420) {
                 break;
             }
         }
     }
 
     vk.vkDestroyInstance(instance, nullptr);
-    return supported;
+    if (support.chroma420) {
+        ALOGI("PyroWave probe: 4:2:0 yes, 4:4:4 %s, 10-bit %s", support.chroma444 ? "yes" : "no",
+              support.tenBit ? "yes" : "no (R16_UNORM can't be sampled and decoded into)");
+    }
+    return support;
 }
 
 std::unique_ptr<VulkanRenderer> VulkanRenderer::create(ANativeWindow* output, const RendererConfig& config) {

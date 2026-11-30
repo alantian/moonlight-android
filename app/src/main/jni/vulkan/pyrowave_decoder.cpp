@@ -251,6 +251,15 @@ std::unique_ptr<PyrowaveDecoder> PyrowaveDecoder::create(const VkApi& vk, const 
     return decoder;
 }
 
+bool PyrowaveDecoder::planeFormatUsable(const VkApi& vk, VkPhysicalDevice physicalDevice, bool tenBit) {
+    VkFormatProperties formatProps {};
+    vk.vkGetPhysicalDeviceFormatProperties(physicalDevice, tenBit ? VK_FORMAT_R16_UNORM : VK_FORMAT_R8_UNORM,
+                                           &formatProps);
+    const VkFormatFeatureFlags features = formatProps.optimalTilingFeatures;
+    return (features & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) &&
+           (features & (VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT));
+}
+
 PyrowaveDecoder::PyrowaveDecoder(const VkApi& vk, const DeviceInfo& info) : vk_(vk), info_(info) {
 }
 
@@ -295,7 +304,7 @@ bool PyrowaveDecoder::init(int width, int height, bool tenBit, bool chroma444) {
     const VkFormatFeatureFlags features = formatProps.optimalTilingFeatures;
     const bool canFragment = (features & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) != 0;
     const bool canCompute = (features & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0;
-    if (!(features & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) || (!canFragment && !canCompute)) {
+    if (!planeFormatUsable(vk_, info_.physicalDevice, tenBit)) {
         ALOGE("Format %d can't be decoded into and sampled", format_);
         return false;
     }

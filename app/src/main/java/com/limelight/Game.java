@@ -519,7 +519,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // Preferred over the others when the host has it. Otherwise HEVC or H.264 is used.
         if (usePyrowave) {
             supportedVideoFormats |= MoonBridge.VIDEO_FORMAT_PYROWAVE;
-            if (willStreamHdr) {
+            // 10-bit needs R16_UNORM planes the GPU can decode into. Without them HDR streams
+            // 8-bit PyroWave, and NvConnection drops the other 10-bit formats to match (SDR).
+            final boolean pyrowave10Bit = willStreamHdr && decoderRenderer.isPyrowave10BitSupported();
+            if (willStreamHdr && !pyrowave10Bit) {
+                Toast.makeText(this, "This device can't decode 10-bit PyroWave, so PyroWave streams will be SDR.", Toast.LENGTH_LONG).show();
+            }
+            if (pyrowave10Bit) {
                 supportedVideoFormats |= MoonBridge.VIDEO_FORMAT_PYROWAVE_10BIT;
             }
             // 4:4:4 only when asked for and this device decodes it, as Moonlight Qt. 4:2:0 stays
@@ -528,7 +534,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             if (prefConfig.enableYuv444) {
                 if (decoderRenderer.isPyrowave444Supported()) {
                     supportedVideoFormats |= MoonBridge.VIDEO_FORMAT_PYROWAVE_444;
-                    if (willStreamHdr) {
+                    if (pyrowave10Bit) {
                         supportedVideoFormats |= MoonBridge.VIDEO_FORMAT_PYROWAVE_10BIT_444;
                     }
                 }

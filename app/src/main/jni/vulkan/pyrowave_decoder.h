@@ -98,6 +98,10 @@ public:
     static std::unique_ptr<PyrowaveDecoder> create(const VkApi& vk, const DeviceInfo& info, int width, int height,
                                                    bool tenBit, bool chroma444);
 
+    // Whether planes in the format a decoder with tenBit uses (R16_UNORM, else R8_UNORM) can be
+    // sampled and decoded into, as color attachments or storage images. create() fails without.
+    static bool planeFormatUsable(const VkApi& vk, VkPhysicalDevice physicalDevice, bool tenBit);
+
     // The GPU must be done with the planes
     ~PyrowaveDecoder();
 

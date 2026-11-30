@@ -236,6 +236,9 @@ value was moved into **Video bitrate** (the old 150 Mbps default became 200 Mbps
   Vibeshine). The stream will use another codec."
 - On a device that cannot decode PyroWave, Moonlight shows "This device can't decode PyroWave…" and
   streams with another codec.
+- With **Enable HDR (Experimental)** on, on a device whose GPU cannot decode 10-bit PyroWave,
+  Moonlight shows "This device can't decode 10-bit PyroWave, so PyroWave streams will be SDR." and
+  streams 8-bit PyroWave.
 - Whenever a stream uses another codec while PyroWave is chosen, it runs at the default bitrate for
   its resolution and frame rate, not at the (much higher) **Video bitrate** you set for PyroWave.
 - To check that PyroWave is in use, turn on **Show performance stats while streaming**: the

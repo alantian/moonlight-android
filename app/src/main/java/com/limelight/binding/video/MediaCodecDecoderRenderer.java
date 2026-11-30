@@ -470,6 +470,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && VulkanRendererBridge.isPyrowave444Supported();
     }
 
+    // 10-bit PyroWave (4:2:0, and 4:4:4 where that decodes) decodes in the Vulkan renderer here
+    public boolean isPyrowave10BitSupported() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && VulkanRendererBridge.isPyrowave10BitSupported();
+    }
+
     public boolean isAv1Main10Supported() {
         if (av1Decoder == null) {
             return false;

@@ -24,9 +24,11 @@ Java_com_limelight_binding_video_VulkanRendererBridge_nativeProbe(JNIEnv*, jclas
     return VulkanRenderer::probe() ? JNI_TRUE : JNI_FALSE;
 }
 
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_limelight_binding_video_VulkanRendererBridge_nativeProbePyrowave(JNIEnv*, jclass, jboolean chroma444) {
-    return VulkanRenderer::probePyrowave(chroma444) ? JNI_TRUE : JNI_FALSE;
+// VulkanRendererBridge.PYROWAVE_PROBE_* bits
+extern "C" JNIEXPORT jint JNICALL
+Java_com_limelight_binding_video_VulkanRendererBridge_nativeProbePyrowave(JNIEnv*, jclass) {
+    const VulkanRenderer::PyrowaveSupport support = VulkanRenderer::probePyrowave();
+    return (support.chroma420 ? 1 : 0) | (support.chroma444 ? 2 : 0) | (support.tenBit ? 4 : 0);
 }
 
 extern "C" JNIEXPORT jlong JNICALL

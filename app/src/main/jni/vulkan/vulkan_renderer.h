@@ -88,9 +88,15 @@ public:
     // Whether this device can run the renderer at all
     static bool probe();
 
-    // Whether the renderer can decode PyroWave here: the library loads, and the GPU can run it,
-    // with 4:4:4 chroma if chroma444 (probed separately, only when 4:4:4 is asked for)
-    static bool probePyrowave(bool chroma444);
+    // What PyroWave the renderer can decode here, found on one device in one go: 4:2:0 (the
+    // library loads and the GPU can run it), 4:4:4 too, and 10-bit (R16_UNORM planes can be
+    // sampled and decoded into). 4:4:4 and 10-bit are only set when 4:2:0 is.
+    struct PyrowaveSupport {
+        bool chroma420 = false;
+        bool chroma444 = false;
+        bool tenBit = false;
+    };
+    static PyrowaveSupport probePyrowave();
 
     // Returns null if the renderer can't run on this device or surface
     static std::unique_ptr<VulkanRenderer> create(ANativeWindow* output, const RendererConfig& config);
