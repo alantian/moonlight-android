@@ -478,9 +478,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // One Video bitrate setting, as Moonlight Qt: while PyroWave is the chosen codec it is the
         // PyroWave bitrate (up to 3000 Mbps), and any other codec this launch ends up with (no
         // PyroWave decoder here, a host without PyroWave, the host picking a standard codec)
-        // gets the stock default bitrate instead
+        // gets the stock default bitrate instead: the default for the resolution and frame rate
+        // this launch streams at (as Qt and iOS), which a native resolution or a display cutout
+        // makes differ from the stored settings
         final int stockBitrate = prefConfig.videoFormat == PreferenceConfiguration.FormatOption.FORCE_PYROWAVE ?
-                PreferenceConfiguration.getDefaultBitrate(this) : prefConfig.bitrate;
+                PreferenceConfiguration.getDefaultBitrate(prefConfig.width, prefConfig.height, prefConfig.fps) :
+                prefConfig.bitrate;
 
         // Don't stream HDR if the decoder can't support it
         if (willStreamHdr && !decoderRenderer.isHevcMain10Hdr10Supported() && !decoderRenderer.isAv1Main10Supported() &&

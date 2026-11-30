@@ -47,10 +47,13 @@ public final class PyroWaveCalibrationDialog {
 
         PreferenceConfiguration prefs = PreferenceConfiguration.readPreferences(activity);
         final int fps = prefs.fps;
-        // The Video bitrate while PyroWave is the codec: it's what PyroWave streams use
+        // The Video bitrate while PyroWave is the codec (it's what PyroWave streams use), else 200 Mbps
         final int bitrateKbps = prefs.getPyroWaveBitrate();
         String saved = PyroWaveLinkCalibrator.calibrationSummary(activity, host.uuid);
         String message = activity.getString(R.string.pyrowave_calibration_intro, host.name, bitrateKbps / 1000, fps) +
+                "\n\n" + activity.getString(prefs.videoFormat == PreferenceConfiguration.FormatOption.FORCE_PYROWAVE ?
+                        R.string.pyrowave_calibration_bitrate_setting : R.string.pyrowave_calibration_bitrate_other_codec,
+                        bitrateKbps / 1000) +
                 (saved != null ? "\n\n" + saved : "");
         AlertDialog.Builder intro = new AlertDialog.Builder(activity)
                 .setTitle(title)

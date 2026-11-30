@@ -137,14 +137,16 @@ public class PreferenceConfiguration {
     // One bitrate setting for every codec, as Moonlight Qt: while PyroWave is the chosen codec the
     // Video bitrate slider widens to 5-3000 Mbps and its value is the PyroWave bitrate. The old
     // separate PyroWave bitrate (a Kbps string under this key, as iOS; default 150 Mbps) is
-    // migrated into it once, which the "merged" key records (as iOS's key of the same name): a
-    // PyroWave user who never changed the old setting has no old key to go by.
+    // migrated into it once, which the "merged" key records (as iOS's key of the same name): the
+    // old key alone can't tell, since an install from before the setting existed never stored it.
     static final String LEGACY_PYROWAVE_BITRATE_PREF_STRING = "pyroWaveBitrate";
     static final int LEGACY_DEFAULT_PYROWAVE_BITRATE_KBPS = 150000;
     static final String PYROWAVE_BITRATE_MERGED_PREF_STRING = "pyroWaveBitrateMerged";
     public static final int PYROWAVE_MIN_BITRATE_KBPS = 5000;
     public static final int PYROWAVE_MAX_BITRATE_KBPS = 3000000;
     public static final int PYROWAVE_BITRATE_STEP_KBPS = 5000;
+    // D-pad / keyboard step: 5 Mbps steps would take 160 presses from 200 to 1000 Mbps
+    public static final int PYROWAVE_BITRATE_KEY_STEP_KBPS = 25000;
     // Below this PyroWave looks poor at common resolutions: the settings and the stream start warn
     public static final int PYROWAVE_LOW_BITRATE_KBPS = 200000;
     // The stock slider's range (the other codecs)
@@ -400,10 +402,11 @@ public class PreferenceConfiguration {
     }
 
     public static int getDefaultBitrate(String resString, String fpsString) {
-        int width = getWidthFromResolutionString(resString);
-        int height = getHeightFromResolutionString(resString);
-        int fps = Integer.parseInt(fpsString);
+        return getDefaultBitrate(getWidthFromResolutionString(resString),
+                getHeightFromResolutionString(resString), Integer.parseInt(fpsString));
+    }
 
+    public static int getDefaultBitrate(int width, int height, int fps) {
         // This logic is shamelessly stolen from Moonlight Qt:
         // https://github.com/moonlight-stream/moonlight-qt/blob/master/app/settings/streamingpreferences.cpp
 
@@ -598,13 +601,15 @@ public class PreferenceConfiguration {
                 editor = prefs.edit();
             }
             // Only a PyroWave user's PyroWave bitrate becomes the Video bitrate; for anyone else
-            // the Video bitrate already is what they stream with. An unset or unreadable old
-            // setting meant its default.
+            // the Video bitrate already is what they stream with. The old default (150 Mbps:
+            // unset, unreadable, or stored as the default by the first start) was not a choice
+            // and is below the low-bitrate warning, so it becomes 200 Mbps. Any other value is
+            // kept, also below 200 Mbps (which then warns).
             if ("forcepyrowave".equals(prefs.getString(VIDEO_FORMAT_PREF_STRING, DEFAULT_VIDEO_FORMAT))) {
-                int kbps = LEGACY_DEFAULT_PYROWAVE_BITRATE_KBPS;
+                int kbps = PYROWAVE_LOW_BITRATE_KBPS;
                 try {
                     int stored = Integer.parseInt(prefs.getString(LEGACY_PYROWAVE_BITRATE_PREF_STRING, ""));
-                    if (stored > 0) {
+                    if (stored > 0 && stored != LEGACY_DEFAULT_PYROWAVE_BITRATE_KBPS) {
                         kbps = stored;
                     }
                 } catch (NumberFormatException | ClassCastException ignored) {

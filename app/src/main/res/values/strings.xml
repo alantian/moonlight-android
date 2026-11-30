@@ -472,7 +472,9 @@
     <string name="sleep_host_failed">The host refused the sleep request</string>
     <string name="sleep_host_unknown">Sleep request outcome unknown; the host may already be asleep</string>
     <string name="pcview_menu_calibrate_pyrowave">Calibrate PyroWave Link</string>
-    <string name="pyrowave_calibration_intro">Measures UDP delivery from %1$s to this device at your PyroWave bitrate (%2$d Mbps: the video bitrate while PyroWave is the video codec) and %3$d FPS, then finds the fastest frame pacing without packet loss. PyroWave streams to this host then ask it to pace frames at that speed.\n\nTakes about a minute and briefly uses the full link. End any stream on the host first.</string>
+    <string name="pyrowave_calibration_intro">Measures UDP delivery from %1$s to this device at %2$d Mbps and %3$d FPS, then finds the fastest frame pacing without packet loss. PyroWave streams to this host then ask it to pace frames at that speed.\n\nTakes about a minute and briefly uses the full link. End any stream on the host first.</string>
+    <string name="pyrowave_calibration_bitrate_setting">%1$d Mbps is your Video bitrate setting, which PyroWave streams use.</string>
+    <string name="pyrowave_calibration_bitrate_other_codec">PyroWave is not the video codec in Settings, so the test uses %1$d Mbps. To test another bitrate, choose PyroWave and set Video bitrate first.</string>
     <string name="pyrowave_calibration_unsupported">PyroWave streaming is available on %1$s. To calibrate, use a host version that supports UDP bandwidth testing.</string>
     <string name="pyrowave_calibration_busy">The host is busy. Finish the active stream before calibrating.</string>
     <string name="pyrowave_calibration_start">Start</string>

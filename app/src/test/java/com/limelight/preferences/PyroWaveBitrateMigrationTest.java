@@ -40,18 +40,33 @@ public class PyroWaveBitrateMigrationTest {
     }
 
     @Test
-    public void unsetPyroWaveBitrateWasItsDefault() {
-        // The old setting was only stored once changed: PyroWave streamed at its 150 Mbps default
+    public void oldDefaultBecomesTheWarningThreshold() {
+        // An install from before the old setting existed has nothing stored for it; a newer one
+        // had the 150 Mbps default stored by its first start. Neither is a choice, and 150 Mbps
+        // would warn on every stream: both become 200 Mbps
         FakeSharedPreferences prefs = migrated(pyroWaveUser());
-        assertEquals(150000, prefs.getInt(BITRATE, 0));
+        assertEquals(200000, prefs.getInt(BITRATE, 0));
+        assertTrue(prefs.getBoolean(MERGED, false));
+
+        prefs = migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, "150000"));
+        assertEquals(200000, prefs.getInt(BITRATE, 0));
+        assertFalse(prefs.contains(OLD_PYROWAVE_BITRATE));
         assertTrue(prefs.getBoolean(MERGED, false));
     }
 
     @Test
-    public void unreadablePyroWaveBitrateWasItsDefault() {
-        assertEquals(150000, migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, "fast")).getInt(BITRATE, 0));
-        assertEquals(150000, migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, "0")).getInt(BITRATE, 0));
-        assertEquals(150000, migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, 300000)).getInt(BITRATE, 0));
+    public void chosenLowPyroWaveBitrateIsKept() {
+        // A value the user picked stays, also below the warning threshold
+        assertEquals(100000, migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, "100000")).getInt(BITRATE, 0));
+        assertTrue(PreferenceConfiguration.isPyroWaveBitrateLow(100000));
+        assertFalse(PreferenceConfiguration.isPyroWaveBitrateLow(200000));
+    }
+
+    @Test
+    public void unreadablePyroWaveBitrateCountsAsTheOldDefault() {
+        assertEquals(200000, migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, "fast")).getInt(BITRATE, 0));
+        assertEquals(200000, migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, "0")).getInt(BITRATE, 0));
+        assertEquals(200000, migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, 300000)).getInt(BITRATE, 0));
     }
 
     @Test
@@ -82,7 +97,7 @@ public class PyroWaveBitrateMigrationTest {
     @Test
     public void runsOnlyOnce() {
         FakeSharedPreferences prefs = migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, "300000"));
-        // The user then lowers the single slider; later starts must not bring 300 or 150 Mbps back
+        // The user then lowers the single slider; later starts must not bring 300 or 200 Mbps back
         prefs.with(BITRATE, 50000);
         migrated(prefs);
         assertEquals(50000, prefs.getInt(BITRATE, 0));
