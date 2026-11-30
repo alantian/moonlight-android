@@ -404,18 +404,25 @@ public final class DualSenseHaptics {
                         long now = System.nanoTime();
                         actuators.updateStarted(now);
                         speaker.updateStarted(now);
-                        // Synthesized rumble has no backlog: it is always ready for a slice
-                        boolean synth = !actuators.started && rumble.isActive();
-                        int ready = Math.max(actuators.started ? actuators.size : 0,
-                                speaker.started ? speaker.size : 0);
-                        if (synth) {
-                            ready = SLICE_FRAMES;
-                        }
                         int queued = writtenFrames - track.getPlaybackHeadPosition();
                         if (queued > BUFFER_BYTES / (CHANNELS * 2)) {
                             // More than the track can hold: the head was reset under us, rebase
                             writtenFrames = track.getPlaybackHeadPosition();
                             queued = 0;
+                        }
+                        boolean synth = !actuators.started && rumble.isActive();
+                        int ready = Math.max(actuators.started ? actuators.size : 0,
+                                speaker.started ? speaker.size : 0);
+                        if (synth) {
+                            // Synthesized rumble has no backlog: it is always ready for a slice.
+                            // With speaker audio playing it follows the speaker's pace while the
+                            // track still holds a cushion, so packet jitter doesn't cut silent
+                            // gaps into the speaker audio; it fills in only when the track
+                            // would otherwise run low.
+                            if (!speaker.started || speaker.size >= SLICE_FRAMES ||
+                                    queued < PREBUFFER_FRAMES) {
+                                ready = SLICE_FRAMES;
+                            }
                         }
                         int room = TARGET_QUEUED_FRAMES - Math.max(queued, 0);
                         if (ready == 0 || room <= 0) {
