@@ -475,6 +475,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
         }
 
+        // One Video bitrate setting, as Moonlight Qt: while PyroWave is the chosen codec it is the
+        // PyroWave bitrate (up to 3000 Mbps), and any other codec this launch ends up with (no
+        // PyroWave decoder here, a host without PyroWave, the host picking a standard codec)
+        // gets the stock default bitrate instead: the default for the resolution and frame rate
+        // this launch streams at (as Qt and iOS), which a native resolution or a display cutout
+        // makes differ from the stored settings
+        final int stockBitrate = prefConfig.videoFormat == PreferenceConfiguration.FormatOption.FORCE_PYROWAVE ?
+                PreferenceConfiguration.getDefaultBitrate(prefConfig.width, prefConfig.height, prefConfig.fps) :
+                prefConfig.bitrate;
+
         // Don't stream HDR if the decoder can't support it
         if (willStreamHdr && !decoderRenderer.isHevcMain10Hdr10Supported() && !decoderRenderer.isAv1Main10Supported() &&
                 !usePyrowave) {
@@ -570,7 +580,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setResolutionScaleFactor(prefConfig.resolutionScaleFactor)
                 .setApp(app)
                 .setEnableUltraLowLatency(prefConfig.enableUltraLowLatency)
-                .setBitrate(prefConfig.bitrate)
+                .setBitrate(stockBitrate)
                 .setEnableSops(prefConfig.enableSops)
                 .enableLocalAudioPlayback(prefConfig.playHostAudio)
                 .setMaxPacketSize(1392)
@@ -588,8 +598,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setClientName(PreferenceConfiguration.getClientName(this, prefConfig))
                 .setClientVrrRequested(prefConfig.clientVrrRequested)
                 .setControllerHapticsPcm(dualSenseHapticsPcm)
-                // The "PyroWave bitrate" setting; NvConnection uses it only for a PyroWave host
-                .setPyrowaveBitrate(usePyrowave ? prefConfig.pyroWaveBitrate : 0)
+                // The Video bitrate while PyroWave is chosen; NvConnection uses it only for a PyroWave host
+                .setPyrowaveBitrate(usePyrowave ? prefConfig.bitrate : 0)
                 // Only a pace calibrated against this host (Calibrate PyroWave Link); 0 is not sent
                 .setPyrowavePaceMbps(usePyrowave ? PyroWaveLinkCalibrator.calibratedPaceMbps(this,
                         getIntent().getStringExtra(EXTRA_PC_UUID)) : 0)
@@ -602,7 +612,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 PlatformBinding.getCryptoProvider(this), serverCert);
         hostRuntimeControl = new HostRuntimeControl(hostRuntimeListener,
                 new ComputerDetails.AddressTuple(host, port), httpsPort, uniqueId, serverCert,
-                PlatformBinding.getCryptoProvider(this), prefConfig.bitrate, prefConfig.enablePerfOverlay);
+                PlatformBinding.getCryptoProvider(this), usePyrowave ? prefConfig.bitrate : stockBitrate, prefConfig.enablePerfOverlay);
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         controllerHandler.setWaveformHapticsEnabled(dualSenseHapticsPcm);
         keyboardTranslator = new KeyboardTranslator();
@@ -3288,6 +3298,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 }
 
                 hideSystemUi(1000);
+
+                // Same threshold and wording as Moonlight Qt and iOS. Only for a stream that
+                // really is PyroWave (never on a stock host), once per stream start.
+                if (!reconnected && PreferenceConfiguration.isPyroWaveBitrateLow(prefConfig.bitrate) &&
+                        (MoonBridge.getNegotiatedVideoFormat() & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) != 0) {
+                    Toast.makeText(Game.this, getString(R.string.warning_pyrowave_low_bitrate,
+                            prefConfig.bitrate / 1000), Toast.LENGTH_LONG).show();
+                }
 
                 if (reconnected) {
                     reconnectSucceeded();

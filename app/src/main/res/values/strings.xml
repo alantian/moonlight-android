@@ -124,6 +124,8 @@
     <string name="perf_overlay_renderingfps">Rendering frame rate: %1$.2f FPS</string>
     <string name="perf_overlay_hostprocessinglatency">Host processing latency min/max/average: %1$.1f/%2$.1f/%3$.1f ms</string>
     <string name="perf_overlay_netdrops">Frames dropped by your network connection: %1$.2f%%</string>
+    <string name="perf_overlay_bitrate">Bitrate: %1$.1f Mbps</string>
+    <string name="perf_overlay_pyrowave_missing_packets">PyroWave frames with missing packets: %1$d/%2$d</string>
     <string name="perf_overlay_netlatency">Average network latency: %1$d ms (variance: %2$d ms)</string>
     <string name="perf_overlay_dectime">Average decoding time: %1$.2f ms</string>
     <string name="perf_overlay_pacing">Frame pacing: %1$s</string>
@@ -174,9 +176,12 @@
     <string name="summary_fps_list">Increase for a smoother video stream. Decrease for better performance on lower end devices.</string>
     <string name="title_seekbar_bitrate">Video bitrate</string>
     <string name="summary_seekbar_bitrate">Increase for better image quality. Decrease to improve performance on slower connections.</string>
+    <string name="summary_seekbar_bitrate_pyrowave">With PyroWave the bitrate goes up to 3000 Mbps. PyroWave needs a wired LAN with this much bandwidth to spare; run Calibrate PyroWave Link (host menu) to check it.</string>
+    <string name="hint_pyrowave_low_bitrate">PyroWave needs at least 200 Mbps; below that the picture loses detail.</string>
+    <string name="warning_pyrowave_low_bitrate">PyroWave is set to %1$d Mbps. It needs at least 200 Mbps; below that the picture loses detail.</string>
     <string name="suffix_seekbar_bitrate_mbps">Mbps</string>
     <string name="title_resolution_scale_factor">Host display scale</string>
-    <string name="summary_resolution_scale_factor">The host-side display resolution is multiplied by this factor. The streaming resolution is not affected.\ne.g. 120% will make 2000x1000 become 2400x1200.\nSetting a higher scale factor can improve image quality in some games.\nOnly sent to hosts with virtual display support (Vibeshine or Apollo).</string>
+    <string name="summary_resolution_scale_factor">The host-side display resolution is multiplied by this factor. The streaming resolution is not affected.\ne.g. 125% will make 2000x1000 become 2500x1250.\nSetting a higher scale factor can improve image quality in some games.\nOnly sent to hosts with virtual display support (Vibeshine or Apollo).</string>
     <string name="title_checkbox_stretch_video">Stretch video to full-screen</string>
     <string name="resolution_prefix_native">Native</string>
     <string name="resolution_prefix_native_fullscreen">Native Full-Screen</string>
@@ -322,8 +327,6 @@
     <string name="title_disable_frame_drop">Never drop frames</string>
     <string name="summary_disable_frame_drop">May reduce micro-stuttering on some devices, but can increase latency</string>
     <string name="title_video_format">Change codec settings</string>
-    <string name="title_pyrowave_bitrate">PyroWave bitrate</string>
-    <string name="summary_pyrowave_bitrate">Used instead of the video bitrate when PyroWave is the video codec and the host supports it (Vibeshine). PyroWave needs a wired LAN with this much bandwidth to spare. Run Calibrate PyroWave Link (host menu) to check it.</string>
     <string name="title_pyrowave_late_frames">PyroWave late frames</string>
     <string name="summary_pyrowave_late_frames">Only used with PyroWave and host frame timing pacing: a frame still arriving when it should be ready is cut short and shown with what has arrived, a little blurred, rather than shown a refresh late. Cutting more frames means fewer stutters on a busy network, but more blur.</string>
     <string name="title_pyrowave_hold_last_frame">Hold Last Good PyroWave Frame</string>
@@ -333,7 +336,7 @@
     <string name="pyrowave_late_frames_balanced">Balanced (Recommended)</string>
     <string name="pyrowave_late_frames_smooth">Smoother (cut more frames, more blur)</string>
     <string name="title_checkbox_enable_yuv444">YUV 4:4:4 (PyroWave)</string>
-    <string name="summary_checkbox_enable_yuv444">Only used with the PyroWave codec: streams color at full resolution, for sharper text and colored edges, when the host and this device support it. Needs a higher PyroWave bitrate for the same quality. Otherwise the stream uses 4:2:0</string>
+    <string name="summary_checkbox_enable_yuv444">Only used with the PyroWave codec: streams color at full resolution, for sharper text and colored edges, when the host and this device support it. Needs a higher video bitrate for the same quality. Otherwise the stream uses 4:2:0</string>
     <string name="title_pyrowave_gpu_boost">PyroWave GPU boost</string>
     <string name="summary_pyrowave_gpu_boost">Only used with the PyroWave codec: gives the GPU light work between frames so it keeps its clock up, making decoding faster and steadier where the GPU would otherwise slow down between frames. Uses more power and runs warmer, so drains the battery faster</string>
     <string name="summary_video_format">Newer codecs can lower video bandwidth requirements if your device supports them. Codec selections may be ignored if not supported by the host software or GPU.</string>
@@ -424,8 +427,12 @@
     <string name="analogscroll_none">None (both sticks move the mouse)</string>
     <string name="analogscroll_right">Right analog stick</string>
     <string name="analogscroll_left">Left analog stick</string>
-    <string name="title_checkbox_use_virtual_display">Use a virtual display on the host</string>
-    <string name="summary_checkbox_use_virtual_display">Always ask the host for a virtual display. When off, the host decides. The app menu can override this for one launch.\nVirtual Display can automatically match your client side resolution and frame rate settings, giving you a seamless streaming experience.\nRequires a host with virtual display support (Vibeshine or Apollo); ignored by other hosts.</string>
+    <string name="title_list_virtual_display">Use a virtual display on the host</string>
+    <string name="summary_list_virtual_display">Automatic lets the host decide. Always asks for a virtual display, Never for the host\'s existing display. The app menu can override this for one launch.\nA virtual display can match your resolution and frame rate settings.\nOnly sent to hosts with virtual display support (Vibeshine or Apollo); ignored by other hosts.</string>
+    <string name="virtual_display_automatic">Automatic (host decides)</string>
+    <string name="virtual_display_always">Always</string>
+    <string name="virtual_display_never">Never</string>
+    <string name="host_display_scale_default">100% (Default)</string>
     <string name="vdisplay_not_ready">The virtual display driver isn\'t ready on the host. Make sure the host\'s virtual display driver (e.g. SudoVDA) is installed and enabled. The stream will use the host\'s default display.</string>
     <string name="vdisplay_not_supported"><![CDATA[This host doesn\'t report virtual display support. Use a host such as <a href=\"https://github.com/Nonary/vibeshine\">Vibeshine</a> or <a href=\"https://github.com/ClassicOldSong/Apollo\">Apollo</a>. The stream will use the host\'s default display.]]></string>
     <string name="proceed">Proceed</string>
@@ -467,7 +474,9 @@
     <string name="sleep_host_failed">The host refused the sleep request</string>
     <string name="sleep_host_unknown">Sleep request outcome unknown; the host may already be asleep</string>
     <string name="pcview_menu_calibrate_pyrowave">Calibrate PyroWave Link</string>
-    <string name="pyrowave_calibration_intro">Measures UDP delivery from %1$s to this device at your PyroWave bitrate (%2$d Mbps) and %3$d FPS, then finds the fastest frame pacing without packet loss. PyroWave streams to this host then ask it to pace frames at that speed.\n\nTakes about a minute and briefly uses the full link. End any stream on the host first.</string>
+    <string name="pyrowave_calibration_intro">Measures UDP delivery from %1$s to this device at %2$d Mbps and %3$d FPS, then finds the fastest frame pacing without packet loss. PyroWave streams to this host then ask it to pace frames at that speed.\n\nTakes about a minute and briefly uses the full link. End any stream on the host first.</string>
+    <string name="pyrowave_calibration_bitrate_setting">%1$d Mbps is your Video bitrate setting, which PyroWave streams use.</string>
+    <string name="pyrowave_calibration_bitrate_other_codec">PyroWave is not the video codec in Settings, so the test uses %1$d Mbps. To test another bitrate, choose PyroWave and set Video bitrate first.</string>
     <string name="pyrowave_calibration_unsupported">PyroWave streaming is available on %1$s. To calibrate, use a host version that supports UDP bandwidth testing.</string>
     <string name="pyrowave_calibration_busy">The host is busy. Finish the active stream before calibrating.</string>
     <string name="pyrowave_calibration_start">Start</string>

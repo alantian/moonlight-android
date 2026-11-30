@@ -251,7 +251,51 @@ public class StreamSettings extends Activity {
             pref.setEntryValues(entryValues);
         }
 
+        private static boolean isPyroWave(String videoFormat) {
+            return "forcepyrowave".equals(videoFormat);
+        }
+
+        private boolean isPyroWaveChosen(SharedPreferences prefs) {
+            return isPyroWave(prefs.getString(PreferenceConfiguration.VIDEO_FORMAT_PREF_STRING, "auto"));
+        }
+
+        // One Video bitrate slider for every codec, as Moonlight Qt: 5-3000 Mbps in 5 Mbps steps (25 with
+        // a D-pad or keyboard)
+        // while PyroWave is the codec, the stock 0.5-150 Mbps otherwise. The summary warns about
+        // a PyroWave bitrate below 200 Mbps.
+        private void updateBitrateSlider(boolean pyroWave, int bitrateKbps) {
+            SeekBarPreference bitratePref = (SeekBarPreference) findPreference(PreferenceConfiguration.BITRATE_PREF_STRING);
+            if (bitratePref == null) {
+                return;
+            }
+            if (pyroWave) {
+                bitratePref.setRange(PreferenceConfiguration.PYROWAVE_MIN_BITRATE_KBPS,
+                        PreferenceConfiguration.PYROWAVE_MAX_BITRATE_KBPS,
+                        PreferenceConfiguration.PYROWAVE_BITRATE_STEP_KBPS,
+                        PreferenceConfiguration.PYROWAVE_BITRATE_KEY_STEP_KBPS);
+                String summary = getString(R.string.summary_seekbar_bitrate_pyrowave);
+                if (PreferenceConfiguration.isPyroWaveBitrateLow(bitrateKbps)) {
+                    summary = getString(R.string.hint_pyrowave_low_bitrate) + "\n" + summary;
+                }
+                bitratePref.setSummary(summary);
+            }
+            else {
+                bitratePref.setRange(500, PreferenceConfiguration.STOCK_MAX_BITRATE_KBPS, 500, 1000);
+                bitratePref.setSummary(R.string.summary_seekbar_bitrate);
+            }
+            bitratePref.setProgress(bitrateKbps);
+        }
+
+        private int storedBitrate(SharedPreferences prefs) {
+            return prefs.getInt(PreferenceConfiguration.BITRATE_PREF_STRING,
+                    PreferenceConfiguration.getDefaultBitrate(getActivity()));
+        }
+
         private void resetBitrateToDefault(SharedPreferences prefs, String res, String fps) {
+            // PyroWave's bitrate is sized to the link, not to the resolution: keep it
+            if (isPyroWaveChosen(prefs)) {
+                return;
+            }
             if (res == null) {
                 res = prefs.getString(PreferenceConfiguration.RESOLUTION_PREF_STRING, PreferenceConfiguration.DEFAULT_RESOLUTION);
             }
@@ -263,6 +307,7 @@ public class StreamSettings extends Activity {
                     .putInt(PreferenceConfiguration.BITRATE_PREF_STRING,
                             PreferenceConfiguration.getDefaultBitrate(res, fps))
                     .apply();
+            updateBitrateSlider(false, PreferenceConfiguration.getDefaultBitrate(res, fps));
         }
 
         @Override
@@ -276,8 +321,42 @@ public class StreamSettings extends Activity {
         public void onCreate(Bundle savedInstanceState) {
             super.onCreate(savedInstanceState);
 
+            // Before binding: the new list keys would otherwise be stored with their defaults
+            PreferenceConfiguration.migrateOwnerSettings(
+                    PreferenceManager.getDefaultSharedPreferences(getActivity()));
+
             addPreferencesFromResource(R.xml.preferences);
             PreferenceScreen screen = getPreferenceScreen();
+
+            {
+                SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(getActivity());
+                updateBitrateSlider(isPyroWaveChosen(prefs), storedBitrate(prefs));
+            }
+            findPreference(PreferenceConfiguration.BITRATE_PREF_STRING).setOnPreferenceChangeListener((preference, newValue) -> {
+                SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(getActivity());
+                updateBitrateSlider(isPyroWaveChosen(prefs), (Integer) newValue);
+                return true;
+            });
+            findPreference(PreferenceConfiguration.VIDEO_FORMAT_PREF_STRING).setOnPreferenceChangeListener((preference, newValue) -> {
+                SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(getActivity());
+                boolean wasPyroWave = isPyroWaveChosen(prefs);
+                boolean pyroWave = isPyroWave((String) newValue);
+                int bitrate = storedBitrate(prefs);
+                if (pyroWave && !wasPyroWave) {
+                    // PyroWave's useful bitrates are an order of magnitude above the other
+                    // codecs': start it at the low-bitrate warning threshold at least
+                    bitrate = Math.max(bitrate, PreferenceConfiguration.PYROWAVE_LOW_BITRATE_KBPS);
+                }
+                else if (!pyroWave && wasPyroWave) {
+                    // Back to the stock default, as Qt (the PyroWave value would be far too high)
+                    bitrate = PreferenceConfiguration.getDefaultBitrate(getActivity());
+                }
+                if (pyroWave != wasPyroWave) {
+                    prefs.edit().putInt(PreferenceConfiguration.BITRATE_PREF_STRING, bitrate).apply();
+                }
+                updateBitrateSlider(pyroWave, bitrate);
+                return true;
+            });
 
             // Settings > Debug logging: the toggle applies itself (DebugLogs listens to the preference)
             findPreference("debug_export_logs").setOnPreferenceClickListener(preference -> {

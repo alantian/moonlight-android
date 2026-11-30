@@ -9,6 +9,7 @@ import android.provider.Settings;
 import android.view.Display;
 
 import com.limelight.binding.input.RumbleShaper;
+import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.jni.MoonBridge;
 
 public class PreferenceConfiguration {
@@ -47,8 +48,20 @@ public class PreferenceConfiguration {
     private static final String ENABLE_ULTRA_LOW_LATENCY_PREF_STRING = "checkbox_ultra_low_latency";
     private static final String BITRATE_PREF_OLD_STRING = "seekbar_bitrate";
     private static final String STRETCH_PREF_STRING = "checkbox_stretch_video";
-    private static final String USE_VIRTUAL_DISPLAY_PREF_STRING = "checkbox_use_virtual_display";
-    private static final String RESOLUTION_SCALE_FACTOR_PREF_STRING = "seekbar_resolution_scale_factor";
+    // "Use a virtual display on the host": Automatic / Always / Never, as Qt (virtualdisplay) and
+    // iOS (virtualDisplayMode). Replaces the checkbox below (on = Always, off = Automatic).
+    static final String VIRTUAL_DISPLAY_PREF_STRING = "list_virtual_display";
+    static final String LEGACY_USE_VIRTUAL_DISPLAY_PREF_STRING = "checkbox_use_virtual_display";
+    static final String VIRTUAL_DISPLAY_AUTOMATIC = "auto";
+    static final String VIRTUAL_DISPLAY_ALWAYS = "always";
+    static final String VIRTUAL_DISPLAY_NEVER = "never";
+    // "Host display scale": 50-300% in 25% steps (list), as Qt and iOS. Replaces the 20-200% slider
+    // (an int under the old key; the list stores a string, hence the new key).
+    static final String HOST_DISPLAY_SCALE_PREF_STRING = "list_host_display_scale";
+    static final String LEGACY_RESOLUTION_SCALE_FACTOR_PREF_STRING = "seekbar_resolution_scale_factor";
+    static final int MIN_HOST_DISPLAY_SCALE = 50;
+    static final int MAX_HOST_DISPLAY_SCALE = 300;
+    static final int HOST_DISPLAY_SCALE_STEP = 25;
     private static final String CLIENT_NAME_PREF_STRING = "edit_client_name";
     private static final String CLIENT_VRR_PREF_STRING = "checkbox_client_vrr";
     private static final String SOPS_PREF_STRING = "checkbox_enable_sops";
@@ -72,7 +85,7 @@ public class PreferenceConfiguration {
     private static final String STEAM_CONTROLLER_HAPTIC_MASTER_GAIN_PREF_STRING = "steam_controller_haptic_master_gain";
     private static final String STEAM_CONTROLLER_HAPTIC_SELF_TEST_PREF_STRING = "checkbox_steam_controller_haptic_self_test";
     private static final String STEAM_CONTROLLER_STICK_RIM_PREF_STRING = "checkbox_steam_controller_stick_stretch";
-    private static final String VIDEO_FORMAT_PREF_STRING = "video_format";
+    static final String VIDEO_FORMAT_PREF_STRING = "video_format";
     private static final String ONSCREEN_CONTROLLER_PREF_STRING = "checkbox_show_onscreen_controls";
     private static final String ONLY_L3_R3_PREF_STRING = "checkbox_only_show_L3R3";
     private static final String SHOW_GUIDE_BUTTON_PREF_STRING = "checkbox_show_guide_button";
@@ -90,7 +103,11 @@ public class PreferenceConfiguration {
     static final String UNLOCK_FPS_STRING = "checkbox_unlock_fps";
     private static final String VIBRATE_OSC_PREF_STRING = "checkbox_vibrate_osc";
     private static final String VIBRATE_FALLBACK_PREF_STRING = "checkbox_vibrate_fallback";
-    private static final String DUALSENSE_HAPTICS_PREF_STRING = "checkbox_dualsense_haptics";
+    static final String DUALSENSE_HAPTICS_PREF_STRING = "checkbox_dualsense_haptics";
+    // The default became off on 2026-11-30: a value stored before that (mostly the old default,
+    // which the first start stores) is dropped once, as Qt (dualsensehapticsrevision)
+    static final String DUALSENSE_HAPTICS_REVISION_PREF_STRING = "dualsense_haptics_revision";
+    static final int CURRENT_DUALSENSE_HAPTICS_REVISION = 1;
     private static final String VIBRATE_FALLBACK_STRENGTH_PREF_STRING = "seekbar_vibrate_fallback_strength";
     // Same keys and values as DELOS-STREAM/DELOS-android (and DELOS for Apple)
     private static final String RUMBLE_FEEL_PREF_STRING = "list_rumble_feel";
@@ -121,18 +138,29 @@ public class PreferenceConfiguration {
     // core/pyrowaveholdlastframe.h, PyroWaveHoldLastFrame::SettingKey)
     static final String PYROWAVE_HOLD_LAST_FRAME_PREF_STRING = "pyroWaveHoldLastFrame";
     static final boolean DEFAULT_PYROWAVE_HOLD_LAST_FRAME = false;
-    // PyroWave has its own bitrate, as on iOS/tvOS (same key, values and default): an
-    // intra-only codec needs far more than H.264/HEVC/AV1, so the Video bitrate slider stays
-    // stock. Stored in Kbps as a string (ListPreference).
-    static final String PYROWAVE_BITRATE_PREF_STRING = "pyroWaveBitrate";
-    static final int DEFAULT_PYROWAVE_BITRATE_KBPS = 150000;
+    // One bitrate setting for every codec, as Moonlight Qt: while PyroWave is the chosen codec the
+    // Video bitrate slider widens to 5-3000 Mbps and its value is the PyroWave bitrate. The old
+    // separate PyroWave bitrate (a Kbps string under this key, as iOS; default 150 Mbps) is
+    // migrated into it once, which the "merged" key records (as iOS's key of the same name): the
+    // old key alone can't tell, since an install from before the setting existed never stored it.
+    static final String LEGACY_PYROWAVE_BITRATE_PREF_STRING = "pyroWaveBitrate";
+    static final int LEGACY_DEFAULT_PYROWAVE_BITRATE_KBPS = 150000;
+    static final String PYROWAVE_BITRATE_MERGED_PREF_STRING = "pyroWaveBitrateMerged";
+    public static final int PYROWAVE_MIN_BITRATE_KBPS = 5000;
+    public static final int PYROWAVE_MAX_BITRATE_KBPS = 3000000;
+    public static final int PYROWAVE_BITRATE_STEP_KBPS = 5000;
+    // D-pad / keyboard step: 5 Mbps steps would take 160 presses from 200 to 1000 Mbps
+    public static final int PYROWAVE_BITRATE_KEY_STEP_KBPS = 25000;
+    // Below this PyroWave looks poor at common resolutions: the settings and the stream start warn
+    public static final int PYROWAVE_LOW_BITRATE_KBPS = 200000;
+    // The stock slider's range (the other codecs)
+    public static final int STOCK_MAX_BITRATE_KBPS = 150000;
 
     static final String DEFAULT_RESOLUTION = "1280x720";
     static final String DEFAULT_FPS = "60";
     private static final boolean DEFAULT_ENABLE_ULTRA_LOW_LATENCY = false;
     private static final boolean DEFAULT_PYROWAVE_GPU_BOOST = false;
     private static final boolean DEFAULT_STRETCH = false;
-    private static final boolean DEFAULT_USE_VIRTUAL_DISPLAY = false;
     private static final int DEFAULT_RESOLUTION_SCALE_FACTOR = 100;
     private static final boolean DEFAULT_SOPS = true;
     private static final boolean DEFAULT_DISABLE_TOASTS = false;
@@ -213,6 +241,8 @@ public class PreferenceConfiguration {
     public int deadzonePercentage;
     public int oscOpacity;
     public boolean stretchVideo, useVirtualDisplay, enableSops, playHostAudio, disableWarnings;
+    // StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT (Automatic), _ON (Always) or _OFF (Never)
+    public int virtualDisplayMode;
     public int resolutionScaleFactor;
     public String clientNameOverride;
     public boolean clientVrrRequested;
@@ -255,7 +285,6 @@ public class PreferenceConfiguration {
     public int jitterBuffer;
     public int pyrowaveLateFrames;
     public boolean pyrowaveHoldLastFrame;
-    public int pyroWaveBitrate; // Kbps, used instead of bitrate only when PyroWave is offered to a PyroWave host
     public boolean absoluteMouseMode;
     public boolean enableAudioFx;
     public boolean dolbyPassthrough;
@@ -379,10 +408,11 @@ public class PreferenceConfiguration {
     }
 
     public static int getDefaultBitrate(String resString, String fpsString) {
-        int width = getWidthFromResolutionString(resString);
-        int height = getHeightFromResolutionString(resString);
-        int fps = Integer.parseInt(fpsString);
+        return getDefaultBitrate(getWidthFromResolutionString(resString),
+                getHeightFromResolutionString(resString), Integer.parseInt(fpsString));
+    }
 
+    public static int getDefaultBitrate(int width, int height, int fps) {
         // This logic is shamelessly stolen from Moonlight Qt:
         // https://github.com/moonlight-stream/moonlight-qt/blob/master/app/settings/streamingpreferences.cpp
 
@@ -523,16 +553,97 @@ public class PreferenceConfiguration {
         }
     }
 
-    private static int getPyroWaveBitrateValue(SharedPreferences prefs) {
-        try {
-            int kbps = Integer.parseInt(prefs.getString(PYROWAVE_BITRATE_PREF_STRING,
-                    Integer.toString(DEFAULT_PYROWAVE_BITRATE_KBPS)));
-            if (kbps > 0) {
-                return kbps;
+    // The bitrate a PyroWave stream would use: the Video bitrate while PyroWave is the chosen
+    // codec, otherwise the warning threshold (for calibrating before switching codec)
+    public int getPyroWaveBitrate() {
+        return videoFormat == FormatOption.FORCE_PYROWAVE ? bitrate : PYROWAVE_LOW_BITRATE_KBPS;
+    }
+
+    public static boolean isPyroWaveBitrateLow(int bitrateKbps) {
+        return bitrateKbps < PYROWAVE_LOW_BITRATE_KBPS;
+    }
+
+    // Host display scale from any stored value: 50-300%, rounded to the nearest 25%
+    static int normalizeHostDisplayScale(int percent) {
+        int rounded = Math.round(percent / (float) HOST_DISPLAY_SCALE_STEP) * HOST_DISPLAY_SCALE_STEP;
+        return Math.max(MIN_HOST_DISPLAY_SCALE, Math.min(MAX_HOST_DISPLAY_SCALE, rounded));
+    }
+
+    // One-time migrations of the 2026-11-30 settings changes. Only older versions write the old
+    // keys, so a present old key always wins; it is removed once read, so later calls do nothing
+    // (the PyroWave bitrate has a "merged" key instead, see above; the DualSense haptics reset a
+    // revision key).
+    // Must run before the settings screen binds (it would store the new keys' defaults).
+    public static void migrateOwnerSettings(SharedPreferences prefs) {
+        SharedPreferences.Editor editor = null;
+
+        if (prefs.contains(LEGACY_USE_VIRTUAL_DISPLAY_PREF_STRING)) {
+            boolean on = false;
+            try {
+                on = prefs.getBoolean(LEGACY_USE_VIRTUAL_DISPLAY_PREF_STRING, false);
+            } catch (ClassCastException ignored) {
             }
-        } catch (NumberFormatException | ClassCastException ignored) {
+            editor = prefs.edit();
+            editor.putString(VIRTUAL_DISPLAY_PREF_STRING, on ? VIRTUAL_DISPLAY_ALWAYS : VIRTUAL_DISPLAY_AUTOMATIC);
+            editor.remove(LEGACY_USE_VIRTUAL_DISPLAY_PREF_STRING);
         }
-        return DEFAULT_PYROWAVE_BITRATE_KBPS;
+
+        if (prefs.contains(LEGACY_RESOLUTION_SCALE_FACTOR_PREF_STRING)) {
+            int percent = DEFAULT_RESOLUTION_SCALE_FACTOR;
+            try {
+                percent = prefs.getInt(LEGACY_RESOLUTION_SCALE_FACTOR_PREF_STRING, DEFAULT_RESOLUTION_SCALE_FACTOR);
+            } catch (ClassCastException ignored) {
+            }
+            if (editor == null) {
+                editor = prefs.edit();
+            }
+            editor.putString(HOST_DISPLAY_SCALE_PREF_STRING,
+                    Integer.toString(normalizeHostDisplayScale(percent)));
+            editor.remove(LEGACY_RESOLUTION_SCALE_FACTOR_PREF_STRING);
+        }
+
+        if (!prefs.getBoolean(PYROWAVE_BITRATE_MERGED_PREF_STRING, false)) {
+            if (editor == null) {
+                editor = prefs.edit();
+            }
+            // Only a PyroWave user's PyroWave bitrate becomes the Video bitrate; for anyone else
+            // the Video bitrate already is what they stream with. The old default (150 Mbps:
+            // unset, unreadable, or stored as the default by the first start) was not a choice
+            // and is below the low-bitrate warning, so it becomes 200 Mbps. Any other value is
+            // kept, also below 200 Mbps (which then warns).
+            if ("forcepyrowave".equals(prefs.getString(VIDEO_FORMAT_PREF_STRING, DEFAULT_VIDEO_FORMAT))) {
+                int kbps = PYROWAVE_LOW_BITRATE_KBPS;
+                try {
+                    int stored = Integer.parseInt(prefs.getString(LEGACY_PYROWAVE_BITRATE_PREF_STRING, ""));
+                    if (stored > 0 && stored != LEGACY_DEFAULT_PYROWAVE_BITRATE_KBPS) {
+                        kbps = stored;
+                    }
+                } catch (NumberFormatException | ClassCastException ignored) {
+                }
+                editor.putInt(BITRATE_PREF_STRING, Math.max(PYROWAVE_MIN_BITRATE_KBPS,
+                        Math.min(PYROWAVE_MAX_BITRATE_KBPS, kbps)));
+            }
+            editor.remove(LEGACY_PYROWAVE_BITRATE_PREF_STRING);
+            editor.putBoolean(PYROWAVE_BITRATE_MERGED_PREF_STRING, true);
+        }
+
+        int hapticsRevision = 0;
+        try {
+            hapticsRevision = prefs.getInt(DUALSENSE_HAPTICS_REVISION_PREF_STRING, 0);
+        } catch (ClassCastException ignored) {
+        }
+        if (hapticsRevision < CURRENT_DUALSENSE_HAPTICS_REVISION) {
+            if (editor == null) {
+                editor = prefs.edit();
+            }
+            // One-time reset to the new default (off); later choices stick
+            editor.remove(DUALSENSE_HAPTICS_PREF_STRING);
+            editor.putInt(DUALSENSE_HAPTICS_REVISION_PREF_STRING, CURRENT_DUALSENSE_HAPTICS_REVISION);
+        }
+
+        if (editor != null) {
+            editor.apply();
+        }
     }
 
     private static int getPyrowaveLateFramesValue(Context context) {
@@ -770,6 +881,8 @@ public class PreferenceConfiguration {
             prefs.edit().putBoolean(GAMEPAD_MOTION_SENSORS_PREF_STRING, false).apply();
         }
 
+        migrateOwnerSettings(prefs);
+
         // This must happen after the preferences migration to ensure the preferences are populated
         config.bitrate = prefs.getInt(BITRATE_PREF_STRING, prefs.getInt(BITRATE_PREF_OLD_STRING, 0) * 1000);
         if (config.bitrate == 0) {
@@ -795,7 +908,6 @@ public class PreferenceConfiguration {
         config.pyrowaveLateFrames = getPyrowaveLateFramesValue(context);
         config.pyrowaveHoldLastFrame = prefs.getBoolean(PYROWAVE_HOLD_LAST_FRAME_PREF_STRING,
                 DEFAULT_PYROWAVE_HOLD_LAST_FRAME);
-        config.pyroWaveBitrate = getPyroWaveBitrateValue(prefs);
 
         config.analogStickForScrolling = getAnalogStickForScrollingValue(context);
 
@@ -807,8 +919,24 @@ public class PreferenceConfiguration {
 
         // Checkbox preferences
         config.disableWarnings = prefs.getBoolean(DISABLE_TOASTS_PREF_STRING, DEFAULT_DISABLE_TOASTS);
-        config.useVirtualDisplay = prefs.getBoolean(USE_VIRTUAL_DISPLAY_PREF_STRING, DEFAULT_USE_VIRTUAL_DISPLAY);
-        config.resolutionScaleFactor = prefs.getInt(RESOLUTION_SCALE_FACTOR_PREF_STRING, DEFAULT_RESOLUTION_SCALE_FACTOR);
+        switch (prefs.getString(VIRTUAL_DISPLAY_PREF_STRING, VIRTUAL_DISPLAY_AUTOMATIC)) {
+            case VIRTUAL_DISPLAY_ALWAYS:
+                config.virtualDisplayMode = StreamConfiguration.VIRTUAL_DISPLAY_ON;
+                break;
+            case VIRTUAL_DISPLAY_NEVER:
+                config.virtualDisplayMode = StreamConfiguration.VIRTUAL_DISPLAY_OFF;
+                break;
+            default:
+                config.virtualDisplayMode = StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT;
+                break;
+        }
+        config.useVirtualDisplay = config.virtualDisplayMode == StreamConfiguration.VIRTUAL_DISPLAY_ON;
+        try {
+            config.resolutionScaleFactor = normalizeHostDisplayScale(Integer.parseInt(
+                    prefs.getString(HOST_DISPLAY_SCALE_PREF_STRING, Integer.toString(DEFAULT_RESOLUTION_SCALE_FACTOR))));
+        } catch (NumberFormatException e) {
+            config.resolutionScaleFactor = DEFAULT_RESOLUTION_SCALE_FACTOR;
+        }
         config.enableUltraLowLatency = prefs.getBoolean(ENABLE_ULTRA_LOW_LATENCY_PREF_STRING, DEFAULT_ENABLE_ULTRA_LOW_LATENCY);
         config.enableSops = prefs.getBoolean(SOPS_PREF_STRING, DEFAULT_SOPS);
         config.clientNameOverride = prefs.getString(CLIENT_NAME_PREF_STRING, "").trim();
@@ -843,7 +971,8 @@ public class PreferenceConfiguration {
         config.unlockFps = prefs.getBoolean(UNLOCK_FPS_STRING, DEFAULT_UNLOCK_FPS);
         config.vibrateOsc = prefs.getBoolean(VIBRATE_OSC_PREF_STRING, DEFAULT_VIBRATE_OSC);
         config.vibrateFallbackToDevice = prefs.getBoolean(VIBRATE_FALLBACK_PREF_STRING, DEFAULT_VIBRATE_FALLBACK);
-        config.dualSenseHaptics = prefs.getBoolean(DUALSENSE_HAPTICS_PREF_STRING, true);
+        // Default off (owner decision 2026-11-30, as Qt): behaviour-changing features are opt-in
+        config.dualSenseHaptics = prefs.getBoolean(DUALSENSE_HAPTICS_PREF_STRING, false);
         config.vibrateFallbackToDeviceStrength = prefs.getInt(VIBRATE_FALLBACK_STRENGTH_PREF_STRING, DEFAULT_VIBRATE_FALLBACK_STRENGTH);
         config.rumbleFeel = prefs.getString(RUMBLE_FEEL_PREF_STRING, RumbleShaper.FEEL_ORIGINAL);
         config.controllerRumbleIntensity = RumbleShaper.clampIntensity(

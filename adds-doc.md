@@ -45,22 +45,30 @@ Contents:
 A virtual display is a display the host creates just for your stream, at your stream's resolution
 and frame rate, instead of capturing its real monitor.
 
-**Setting.** Settings > Basic Settings > **Use a virtual display on the host** (off by default).
+**Setting.** Settings > Host Settings > **Use a virtual display on the host**. Choose one of:
 
-- Off: Moonlight sends nothing and the host decides which display to use.
-- On: Moonlight always asks the host for a virtual display.
+- **Automatic (host decides)** (the default): Moonlight sends nothing and the host decides which
+  display to use.
+- **Always**: Moonlight always asks the host for a virtual display.
+- **Never**: Moonlight always asks the host to use its existing display.
 
 **For one launch only.** Open the app menu:
 
-- With nothing running on the host and the setting off, the menu has **Start in Virtual Display**.
-- With nothing running on the host and the setting on, the menu has **Start in Primary Display**.
+- With nothing running on the host and the setting on **Automatic (host decides)** or **Never**,
+  the menu has **Start in Virtual Display**.
+- With nothing running on the host and the setting on **Always**, the menu has **Start in Primary
+  Display**.
 - If another app is already running on the host, the entries are **Quit Current Game and Start in
   Virtual Display** or **Quit Current Game and Start in Primary Display**.
 
-**Host display scale.** Settings > Basic Settings > **Host display scale** (20% to 200%, default
-100%). The host multiplies the size of its virtual display by this factor; the stream resolution
-stays the same. For example, 120% turns a 2000x1000 display into 2400x1200, which can make some
-games look sharper.
+**Host display scale.** Settings > Host Settings > **Host display scale**: 50% to 300% in steps of
+25%, default "100% (Default)". The host multiplies the size of its virtual display by this factor;
+the stream resolution stays the same. For example, 125% turns a 2000x1000 display into 2500x1250,
+which can make some games look sharper.
+
+If you set these in an earlier version, your choices are carried over: a checked virtual display
+box becomes **Always**, an unchecked one **Automatic (host decides)**, and the scale is rounded to
+the nearest step (values below 50% become 50%).
 
 **What to expect.** If you ask for a virtual display on a host that does not report support, or
 whose virtual display driver is not ready, Moonlight shows a message with **Proceed** and
@@ -171,8 +179,10 @@ data:
 | **Host frame limiter** | Hosts that report their frame-limiter setting. The same information is in the PC menu > **View Details** as "Host Frame Limiter". |
 | **Glass to Glass Latency (estimate): median / 95th percentile / ± bound** in milliseconds, "(to display submit)" | Hosts that send capture timestamps (Vibeshine). It estimates the time from capture on the host to the frame being handed to your display. It shows "N/A" until enough frames have been measured. |
 | **Frame pacing** | Streams using the [Vulkan renderer](#vulkan-renderer-host-frame-timing-and-dithering). |
+| **Bitrate: N Mbps** | Always (any host). The video data actually received, which is usually below your **Video bitrate** setting. |
+| **PyroWave frames with missing packets: n/m** | [PyroWave](#pyrowave-codec) streams. Of the last m frames received, n arrived with packets missing and were shown with less detail. |
 
-On other hosts these lines are simply absent.
+Apart from **Bitrate**, these lines are simply absent on other hosts.
 
 ## Remote Monitor and Remote Input tiles
 
@@ -203,23 +213,35 @@ megabits per second, so it is meant for a wired (Ethernet) connection between ho
 covers it in depth for all clients; this section lists the Android settings.
 
 1. Settings > Advanced Settings > **Change codec settings** > **PyroWave (wired LAN, experimental)**.
-2. Settings > Advanced Settings > **PyroWave bitrate**: 100, 150, 200, 300, 450, 600 or 800 Mbps
-   (default 150 Mbps). PyroWave streams use this instead of **Video bitrate**.
+2. Settings > Basic Settings > **Video bitrate**. There is one bitrate setting for every codec.
+   While PyroWave is the chosen codec the slider goes from 5 to 3000 Mbps (in 5 Mbps steps; 25 Mbps
+   per press with a D-pad or keyboard). Choosing PyroWave raises the bitrate to at least 200 Mbps.
+   Choosing another codec again sets it back to the default for your resolution and frame rate.
 3. Run [Calibrate PyroWave Link](#pyrowave-link-calibration) once for the host.
 4. Start a stream.
 
 You do not have to change **Video renderer**: PyroWave streams use the Vulkan renderer on their own.
 
+PyroWave needs at least 200 Mbps. With a lower **Video bitrate**, the setting shows "PyroWave needs
+at least 200 Mbps; below that the picture loses detail." and each PyroWave stream starts with the
+message "PyroWave is set to N Mbps. It needs at least 200 Mbps; below that the picture loses
+detail."
+
+If you used PyroWave in an earlier version, its separate **PyroWave bitrate** setting is gone: your
+value was moved into **Video bitrate** (the old 150 Mbps default became 200 Mbps).
+
 **What to expect.**
 
 - On a host without PyroWave, Moonlight shows "Your host PC doesn't support PyroWave (it needs
-  Vibeshine). The stream will use another codec." and streams normally with your **Video bitrate**.
+  Vibeshine). The stream will use another codec."
 - On a device that cannot decode PyroWave, Moonlight shows "This device can't decode PyroWave…" and
   streams with another codec.
+- Whenever a stream uses another codec while PyroWave is chosen, it runs at the default bitrate for
+  its resolution and frame rate, not at the (much higher) **Video bitrate** you set for PyroWave.
 - To check that PyroWave is in use, turn on **Show performance stats while streaming**: the
   "Decoder" line then reads "PyroWave".
 - If many packets are lost, a warning ending in "Reduce bitrate to prevent shimmering" appears.
-  Lower **PyroWave bitrate**, or run the calibration again.
+  Lower **Video bitrate**, or run the calibration again.
 
 ### PyroWave link calibration
 
@@ -229,15 +251,16 @@ The calibration measures how much data the network between the host and this dev
 without losing packets, and how fast the host should send each frame. The result is remembered
 for that host and used by every later PyroWave stream to it.
 
-1. Set **Video frame rate** and **PyroWave bitrate** to the values you want to stream with. The test
-   uses both.
+1. Choose PyroWave as the codec and set **Video frame rate** and **Video bitrate** to the values you
+   want to stream with. The test uses both. If PyroWave is not the chosen codec, the test runs at
+   200 Mbps instead; the explanation in the dialog says which bitrate is used.
 2. End any stream on the host.
 3. Open the PC menu and choose **Calibrate PyroWave Link**.
 4. Read the explanation and press **Start**. The test takes about a minute and briefly uses the
    full link. **Stop** cancels it.
 
 **What to expect.** A dialog titled "PyroWave Link Calibrated" reports the confirmed speed and the
-frame pacing that was saved. If your **PyroWave bitrate** is above what the link can carry, the
+frame pacing that was saved. If your **Video bitrate** is above what the link can carry, the
 result tells you which value to lower it to. If no speed met all loss limits, the result is saved as
 "best available" with a warning that visible damage may remain.
 
@@ -281,7 +304,8 @@ Frames cut short by **PyroWave late frames** are not held.
 Settings > Advanced Settings > **YUV 4:4:4 (PyroWave)** (off by default).
 
 It streams color at full resolution instead of 4:2:0, which makes small text and colored edges
-sharper. 4:4:4 needs more data for the same quality: raise the bitrate if the picture gets softer.
+sharper. 4:4:4 needs more data for the same quality: raise **Video bitrate** if the picture gets
+softer.
 The setting does nothing with H.264, HEVC or AV1.
 
 **What to expect.**
@@ -424,8 +448,9 @@ controller connected directly to a PC running Steam.
 *Vibeshine hosts only. Needs a DualSense or DualSense Edge connected to the Android device with a
 USB cable.*
 
-Settings > Gamepad Settings > **Native DualSense haptics and speaker audio (Vibeshine hosts)** (on
-by default).
+Settings > Gamepad Settings > **Native DualSense haptics and speaker audio (Vibeshine hosts)** (off
+by default). Turn it on first. It used to be on by default: updating from such a version turns it
+off once, and your choice is kept from then on.
 
 1. Connect exactly one DualSense by USB before starting the stream. With two DualSense controllers
    on USB the feature is not used.
