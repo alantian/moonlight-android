@@ -1630,7 +1630,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 } else if ((videoFormat & MoonBridge.VIDEO_FORMAT_MASK_AV1) != 0) {
                     decoder = av1Decoder.getName();
                 } else if (pyrowave) {
-                    decoder = "PyroWave";
+                    // As Moonlight Qt's codec name, so the user can see 4:4:4 was negotiated
+                    decoder = (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_YUV444) != 0 ? "PyroWave 4:4:4" : "PyroWave";
                 } else {
                     decoder = "(unknown)";
                 }
