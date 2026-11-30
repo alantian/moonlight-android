@@ -11,11 +11,11 @@
     <string name="deeplink_error_title">Cannot Open Link</string>
     <string name="deeplink_confirm_title">Start streaming?</string>
     <string name="deeplink_confirm_msg">A link wants to start streaming \"%1$s\" from host \"%2$s\". Start streaming?</string>
-    <string name="deeplink_not_paired">Computer %1$s has not been paired. Please open Moonlight to pair before streaming.</string>
-    <string name="deeplink_host_ambiguous">More than one paired computer matches %1$s. Use the computer\'s UUID in the link instead.</string>
+    <string name="deeplink_not_paired">Computer \"%1$s\" has not been paired. Please open Moonlight to pair before streaming.</string>
+    <string name="deeplink_host_ambiguous">More than one paired computer matches \"%1$s\". Use the computer\'s UUID in the link instead.</string>
     <string name="deeplink_app_not_found">Failed to find application %1$s</string>
     <string name="deeplink_invalid">Invalid moonlight:// link. Only moonlight://stream?host=…&amp;app=… links are supported.</string>
-    <string name="deeplink_host_rule" formatted="false">The host must be the name, UUID or address of a paired PC. A name may be up to 64 characters long and may contain spaces and non-English letters, but no control characters or / \\ ? # @. Percent-encode it in the link, e.g. host=Gaming%20PC.</string>
+    <string name="deeplink_host_rule" formatted="false">The host must be the name, UUID or address of a paired PC. A name may be up to 64 characters long and may contain spaces and non-English letters, but no control or formatting characters and none of / \\ ? # @. Percent-encode it in the link, e.g. host=Gaming%20PC.</string>
     <string name="deeplink_stream_active">A stream is already running. End it before opening a moonlight:// link.</string>
 
     <!-- Help strings -->

@@ -47,7 +47,6 @@ public class DeepLinkParserTest {
         valid("%E5%AE%A2%E5%BB%B3", "客廳");
         valid("Tom's%20PC%20(2)", "Tom's PC (2)");
         valid("-leading-dash", "-leading-dash");
-        valid("%20", " ");
         valid(repeat("a", 64), repeat("a", 64));
         valid(repeat("a", 65), repeat("a", 65)); // DNS-name rule
     }
@@ -72,6 +71,23 @@ public class DeepLinkParserTest {
         invalid("a%3Fb");
         invalid("a%23b");
         invalid("user%40pc");
+    }
+
+    @Test
+    public void rejectedInvisibleAndMultiLineHosts() {
+        // The host is echoed in error dialogs
+        invalid("%20");
+        invalid("%20%20%20");
+        invalid("Gaming%E2%80%A8PC"); // U+2028
+        invalid("Gaming%E2%80%A9PC"); // U+2029
+        invalid("Gaming%E2%80%AEPC"); // U+202E
+        invalid("Gaming%C2%85PC");    // U+0085
+        invalid("Gaming%E2%80%8BPC"); // U+200B
+        invalid("%EF%BB%BFGaming");   // U+FEFF
+        // Invalid UTF-8
+        invalid("B%FCro");
+        invalid("Gaming%C3PC");
+        invalid("Gaming%EF%BF%BDPC"); // U+FFFD
     }
 
     @Test

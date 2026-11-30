@@ -16,6 +16,7 @@ import com.limelight.utils.DeepLinkParser;
 import com.limelight.utils.UiHelper;
 
 import java.io.StringReader;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -101,6 +102,9 @@ public class DeepLinkActivity extends Activity {
         ComputerDatabaseManager dbManager = new ComputerDatabaseManager(this);
         try {
             String value = host.toLowerCase(Locale.ROOT);
+            // Names are compared NFC-normalized ("Büro" with a precomposed or a combining
+            // umlaut), like iOS's NSString comparison and Qt's ComputerSeeker
+            String nameValue = Normalizer.normalize(host, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
             List<ComputerDetails> paired = new ArrayList<>();
             for (ComputerDetails details : dbManager.getAllComputers()) {
                 if (details.serverCert != null && details.uuid != null && !details.uuid.isEmpty()) {
@@ -114,7 +118,7 @@ public class DeepLinkActivity extends Activity {
                     boolean match;
                     switch (tier) {
                         case 0: match = details.uuid.toLowerCase(Locale.ROOT).equals(value); break;
-                        case 1: match = details.name != null && details.name.toLowerCase(Locale.ROOT).equals(value); break;
+                        case 1: match = details.name != null && Normalizer.normalize(details.name, Normalizer.Form.NFC).toLowerCase(Locale.ROOT).equals(nameValue); break;
                         default: match = matchesAddress(details, value); break;
                     }
                     if (match && !byUuid.containsKey(details.uuid.toLowerCase(Locale.ROOT))) {

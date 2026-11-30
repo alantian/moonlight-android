@@ -116,26 +116,37 @@ public final class DeepLinkParser {
      * address; DeepLinkActivity.findPairedComputers), never contacted as a new address. Same
      * rule as the Qt and iOS clients (deeplinkparser.cpp, MainFrameViewController.m):
      * <ul>
-     * <li>a paired PC's name: 1-64 characters (code points), no control characters
-     *     (U+0000-U+001F, U+007F) and none of / \ ? # @ (spaces and non-ASCII are fine),</li>
+     * <li>a paired PC's name: 1-64 characters (code points), not only whitespace, no control or
+     *     formatting characters (Unicode Cc, Cf, Zl, Zp: also bidi overrides, zero-width
+     *     characters, BOM, U+2028/2029) and none of / \ ? # @ (spaces and non-ASCII letters
+     *     are fine),</li>
      * <li>or, for long DNS names, {@link #ADDRESS_PATTERN}, up to 253 characters.</li>
      * </ul>
      */
     static boolean isValidHost(String host) {
-        if (host == null || host.isEmpty() || host.length() > 253) {
+        // U+FFFD: replacement for invalid UTF-8 (decode() already refuses that; same check as Qt and iOS)
+        if (host == null || host.isEmpty() || host.length() > 253 || host.indexOf('\uFFFD') >= 0) {
             return false;
         }
         return isValidPcName(host) || ADDRESS_PATTERN.matcher(host).matches();
     }
 
+    // The host is echoed in error dialogs, so these rules also keep a link from putting
+    // multi-line or reordered text into them.
     static boolean isValidPcName(String host) {
         int count = host.codePointCount(0, host.length());
-        if (count < 1 || count > 64) {
+        if (count < 1 || count > 64 || host.trim().isEmpty()) {
             return false;
         }
-        for (int i = 0; i < host.length(); i++) {
-            char c = host.charAt(i);
-            if (c < 0x20 || c == 0x7F || c == '/' || c == '\\' || c == '?' || c == '#' || c == '@') {
+        for (int i = 0; i < host.length(); ) {
+            int c = host.codePointAt(i);
+            i += Character.charCount(c);
+            int type = Character.getType(c);
+            if (type == Character.CONTROL || type == Character.FORMAT ||
+                    type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR) {
+                return false;
+            }
+            if (c == '/' || c == '\\' || c == '?' || c == '#' || c == '@') {
                 return false;
             }
         }
