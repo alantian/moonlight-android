@@ -2323,7 +2323,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             if (deviceContext.controllerNumber == controllerNumber) {
                 foundMatchingDevice = true;
 
-                if (joyConPair && JoyConRumble.isHalf(deviceContext.vendorId, deviceContext.productId)) {
+                if ((joyConPair && JoyConRumble.isHalf(deviceContext.vendorId, deviceContext.productId))
+                        || JoyConRumble.isCombined(deviceContext.vendorId, deviceContext.productId)) {
                     short both = JoyConRumble.stronger(lowFreqMotor, highFreqMotor);
                     deviceContext.lowFreqMotor = both;
                     deviceContext.highFreqMotor = both;

@@ -33,4 +33,12 @@ public class JoyConRumbleTest {
         assertFalse(JoyConRumble.isHalf(0x054c, 0x2006)); // another vendor
         assertFalse(JoyConRumble.isLeft(0x057e, 0x2007));
     }
+
+    @Test
+    public void aMergedPairIsRecognised() {
+        // Switchroot's joycond merges both halves into one device
+        assertTrue(JoyConRumble.isCombined(0x057e, 0x2008));
+        assertFalse(JoyConRumble.isCombined(0x057e, 0x2006));
+        assertFalse(JoyConRumble.isCombined(0x054c, 0x2008));
+    }
 }
