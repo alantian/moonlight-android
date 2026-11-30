@@ -103,7 +103,11 @@ public class PreferenceConfiguration {
     static final String UNLOCK_FPS_STRING = "checkbox_unlock_fps";
     private static final String VIBRATE_OSC_PREF_STRING = "checkbox_vibrate_osc";
     private static final String VIBRATE_FALLBACK_PREF_STRING = "checkbox_vibrate_fallback";
-    private static final String DUALSENSE_HAPTICS_PREF_STRING = "checkbox_dualsense_haptics";
+    static final String DUALSENSE_HAPTICS_PREF_STRING = "checkbox_dualsense_haptics";
+    // The default became off on 2026-11-30: a value stored before that (mostly the old default,
+    // which the first start stores) is dropped once, as Qt (dualsensehapticsrevision)
+    static final String DUALSENSE_HAPTICS_REVISION_PREF_STRING = "dualsense_haptics_revision";
+    static final int CURRENT_DUALSENSE_HAPTICS_REVISION = 1;
     private static final String VIBRATE_FALLBACK_STRENGTH_PREF_STRING = "seekbar_vibrate_fallback_strength";
     // Same keys and values as DELOS-STREAM/DELOS-android (and DELOS for Apple)
     private static final String RUMBLE_FEEL_PREF_STRING = "list_rumble_feel";
@@ -558,7 +562,8 @@ public class PreferenceConfiguration {
 
     // One-time migrations of the 2026-11-30 settings changes. Only older versions write the old
     // keys, so a present old key always wins; it is removed once read, so later calls do nothing
-    // (the PyroWave bitrate has a "merged" key instead, see above).
+    // (the PyroWave bitrate has a "merged" key instead, see above; the DualSense haptics reset a
+    // revision key).
     // Must run before the settings screen binds (it would store the new keys' defaults).
     public static void migrateOwnerSettings(SharedPreferences prefs) {
         SharedPreferences.Editor editor = null;
@@ -609,6 +614,20 @@ public class PreferenceConfiguration {
             }
             editor.remove(LEGACY_PYROWAVE_BITRATE_PREF_STRING);
             editor.putBoolean(PYROWAVE_BITRATE_MERGED_PREF_STRING, true);
+        }
+
+        int hapticsRevision = 0;
+        try {
+            hapticsRevision = prefs.getInt(DUALSENSE_HAPTICS_REVISION_PREF_STRING, 0);
+        } catch (ClassCastException ignored) {
+        }
+        if (hapticsRevision < CURRENT_DUALSENSE_HAPTICS_REVISION) {
+            if (editor == null) {
+                editor = prefs.edit();
+            }
+            // One-time reset to the new default (off); later choices stick
+            editor.remove(DUALSENSE_HAPTICS_PREF_STRING);
+            editor.putInt(DUALSENSE_HAPTICS_REVISION_PREF_STRING, CURRENT_DUALSENSE_HAPTICS_REVISION);
         }
 
         if (editor != null) {
