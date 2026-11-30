@@ -336,8 +336,7 @@ bool VulkanRenderer::probe() {
     return suitable;
 }
 
-bool VulkanRenderer::probePyrowave(bool* chroma444) {
-    *chroma444 = false;
+bool VulkanRenderer::probePyrowave(bool chroma444) {
     VkApi vk;
     if (!loadNdkApi() || !PyrowaveDecoder::loadLibrary() || !vk.loadGlobal()) {
         return false;
@@ -392,9 +391,7 @@ bool VulkanRenderer::probePyrowave(bool* chroma444) {
                 vk.vkGetDeviceQueue(device, family, 0, &info.queue);
                 info.queueFamily = family;
                 info.queueMutex = &queueMutex;
-                supported = PyrowaveDecoder::create(vk, info, 64, 64, false, false) != nullptr;
-                // 4:4:4 takes its own decoder setup (and twice the chroma), so it's tried apart
-                *chroma444 = supported && PyrowaveDecoder::create(vk, info, 64, 64, false, true) != nullptr;
+                supported = PyrowaveDecoder::create(vk, info, 64, 64, false, chroma444) != nullptr;
                 vk.vkDeviceWaitIdle(device);
                 vk.vkDestroyDevice(device, nullptr);
             }

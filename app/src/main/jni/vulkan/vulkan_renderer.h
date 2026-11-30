@@ -88,9 +88,9 @@ public:
     // Whether this device can run the renderer at all
     static bool probe();
 
-    // Whether the renderer can decode PyroWave here: the library loads, and the GPU can run it.
-    // If so, *chroma444 says whether it can also decode 4:4:4.
-    static bool probePyrowave(bool* chroma444);
+    // Whether the renderer can decode PyroWave here: the library loads, and the GPU can run it,
+    // with 4:4:4 chroma if chroma444 (probed separately, only when 4:4:4 is asked for)
+    static bool probePyrowave(bool chroma444);
 
     // Returns null if the renderer can't run on this device or surface
     static std::unique_ptr<VulkanRenderer> create(ANativeWindow* output, const RendererConfig& config);

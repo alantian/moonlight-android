@@ -17,7 +17,7 @@ import com.limelight.LimeLog;
 public class VulkanRendererBridge {
     private static Boolean supported;
     private static Boolean pyrowaveSupported;
-    private static boolean pyrowave444Supported;
+    private static Boolean pyrowave444Supported;
 
     private long handle;
     private Surface decoderSurface;
@@ -53,20 +53,25 @@ public class VulkanRendererBridge {
      */
     public static synchronized boolean isPyrowaveSupported() {
         if (pyrowaveSupported == null) {
-            int result = isSupported() ? nativeProbePyrowave() : 0;
-            pyrowaveSupported = (result & 1) != 0;
-            pyrowave444Supported = (result & 2) != 0;
-            LimeLog.info("PyroWave decoding supported: " + pyrowaveSupported + " (4:4:4: " + pyrowave444Supported + ")");
+            boolean result = isSupported() && nativeProbePyrowave(false);
+            LimeLog.info("PyroWave decoding supported: " + result);
+            pyrowaveSupported = result;
         }
         return pyrowaveSupported;
     }
 
     /**
      * Whether the renderer can also decode PyroWave 4:4:4 here (VIDEO_FORMAT_PYROWAVE_444 and
-     * _10BIT_444). Tried along with {@link #isPyrowaveSupported()}, by making a 4:4:4 decoder.
+     * _10BIT_444). Probed only when first asked (the "YUV 4:4:4 (PyroWave)" setting is on), by
+     * making a 4:4:4 decoder, so streams without it don't pay for a second probe.
      */
     public static synchronized boolean isPyrowave444Supported() {
-        return isPyrowaveSupported() && pyrowave444Supported;
+        if (pyrowave444Supported == null) {
+            boolean result = isPyrowaveSupported() && nativeProbePyrowave(true);
+            LimeLog.info("PyroWave 4:4:4 decoding supported: " + result);
+            pyrowave444Supported = result;
+        }
+        return pyrowave444Supported;
     }
 
     /**
@@ -217,8 +222,8 @@ public class VulkanRendererBridge {
     }
 
     private static native boolean nativeProbe();
-    // Bit 0: PyroWave decodes here; bit 1: 4:4:4 too
-    private static native int nativeProbePyrowave();
+    // Whether PyroWave decodes here, with 4:4:4 chroma if chroma444
+    private static native boolean nativeProbePyrowave(boolean chroma444);
     private static native long nativeCreate(Surface output, int streamWidth, int streamHeight, int streamFps,
                                             int framePacing, int jitterBuffer, int ditherMode, int colorspace,
                                             boolean fullRange, boolean tenBit, boolean pyrowave,
