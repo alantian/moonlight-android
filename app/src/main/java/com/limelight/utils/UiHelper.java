@@ -284,4 +284,33 @@ public class UiHelper {
                 onNo
         );
     }
+
+    // The display's refresh rate in its current mode
+    public static float getDisplayRefreshRate(Context context) {
+        WindowManager windowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+        return windowManager != null ? windowManager.getDefaultDisplay().getRefreshRate() : 0;
+    }
+
+    // Whether a frame rate fits a refresh rate: one is a whole multiple of the other, within
+    // 1% so that rates like 59.94Hz count. Unknown rates count as fitting.
+    public static boolean isFrameRateMatched(int fps, double refreshHz) {
+        if (fps <= 0 || refreshHz <= 0) {
+            return true;
+        }
+        double ratio = refreshHz >= fps ? refreshHz / fps : fps / refreshHz;
+        long multiple = Math.round(ratio);
+        return Math.abs(ratio - multiple) <= multiple * 0.01;
+    }
+
+    // A refresh rate like "60Hz" or "59.94Hz" (at most 3 decimals, no trailing zeros)
+    public static String formatRefreshRate(double rate) {
+        double rounded = Math.round(rate * 1000.0) / 1000.0;
+        if (rounded == Math.floor(rounded)) {
+            return String.format(Locale.ROOT, "%dHz", (long) rounded);
+        }
+        String formatted = String.format(Locale.ROOT, "%.3f", rounded);
+        formatted = formatted.replaceAll("0+$", "");
+        formatted = formatted.replaceAll("\\.$", "");
+        return formatted + "Hz";
+    }
 }
