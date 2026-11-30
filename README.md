@@ -49,6 +49,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Opt-in vendor low-latency decoder settings (Qualcomm, MediaTek) — from [Artemis](https://github.com/ClassicOldSong/moonlight-android), [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android), [Artemide](https://github.com/derflacco/moonlight-android) ([how to use](adds-doc.md#ultra-low-latency-decoder-options))
 - Decoder-stall recovery: a key frame is requested when the decoder silently drops a frame, and a decoder that stops giving out frames is flushed, then restarted — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
 - HDR-capable display mode selection on Android 14+ — ported from [Moonlight V+](https://github.com/qiin2333/moonlight-vplus)
+- Judder hint: the "Video frame rate" setting shows the display's refresh rate in its title, like "Video frame rate (display is 90Hz)", when the frame rate doesn't fit any refresh rate the display can switch to for the stream — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
 
 **Controllers**
 - Steam Controller (2026) over USB and Bluetooth (Bluetooth off by default) — from [jlobue10/moonlight-android](https://github.com/jlobue10/moonlight-android) ([how to use](adds-doc.md#steam-controller-2026))

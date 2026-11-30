@@ -190,6 +190,9 @@
     <string name="resolution_prefix_native_landscape">(Landscape)</string>
     <string name="resolution_prefix_native_portrait">(Portrait)</string>
     <string name="fps_suffix_fps">FPS</string>
+    <!-- The frame rate setting's title when its value doesn't fit the display, like
+         "Video frame rate (display is 60Hz)" -->
+    <string name="fps_title_display_mismatch">%1$s (display is %2$s)</string>
     <string name="title_native_fps_dialog">Native FPS Warning</string>
 
     <string name="category_audio_settings">Audio Settings</string>
