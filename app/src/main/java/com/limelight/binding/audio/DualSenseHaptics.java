@@ -28,6 +28,10 @@ import java.util.Locale;
  * to channels 1-2, actuators to 3-4, silence where a stream has nothing) and keeps at most
  * 30 ms queued in the track.
  * <p>
+ * With the Haptic rumble feel the same output also plays ordinary rumble as voice-coil waveforms
+ * ({@link #setRumble}, {@link VoiceCoilRumbleSynth}) on channels 3-4 whenever no host actuator
+ * PCM is playing; the caller stops it ({@link #stopRumble}) before native PCM takes the coils.
+ * <p>
  * Only for a USB DualSense (054c:0ce6, 054c:0df2 Edge) whose audio output reports four channels;
  * Bluetooth DualSenses have no USB audio interface. {@link #open} returns null on any failure so
  * the caller keeps plain rumble. The play methods never block the control receive thread.
@@ -67,6 +71,11 @@ public final class DualSenseHaptics {
     private final Object lock = new Object();
     private final StereoFifo actuators = new StereoFifo();
     private final StereoFifo speaker = new StereoFifo();
+    private final VoiceCoilRumbleSynth rumble = new VoiceCoilRumbleSynth();
+    // Synthesized rumble reached the track since the last flush
+    private boolean rumbleWritten;
+    // The writer should drop what the track still holds (stale synthesized rumble)
+    private boolean flushRequested;
     private volatile boolean closed;
     private long speakerOwner;
     private int speakerGeneration;
@@ -323,6 +332,40 @@ public final class DualSenseHaptics {
         return true;
     }
 
+    /**
+     * Plays ordinary rumble on the voice coils: the motor strengths after the rumble feel and
+     * intensity (unsigned 16 bit), low motor on the left actuator (80 Hz), high motor on the right
+     * (160 Hz), until the next call. Never blocks. Returns false once the output was closed.
+     */
+    public boolean setRumble(short lowFreqMotor, short highFreqMotor) {
+        synchronized (lock) {
+            if (closed) {
+                return false;
+            }
+            rumble.setLevels(lowFreqMotor, highFreqMotor);
+            lock.notify();
+        }
+        return true;
+    }
+
+    /**
+     * Stops synthesized rumble at once and drops what of it the track still holds, so native
+     * actuator PCM (or nothing) follows without a tail of stale rumble.
+     */
+    public void stopRumble() {
+        synchronized (lock) {
+            if (closed) {
+                return;
+            }
+            rumble.reset();
+            if (rumbleWritten) {
+                rumbleWritten = false;
+                flushRequested = true;
+                lock.notify();
+            }
+        }
+    }
+
     /** Stops output; the writer thread drains nothing more and releases the track. */
     public void close() {
         synchronized (lock) {
@@ -344,34 +387,72 @@ public final class DualSenseHaptics {
         try {
             while (true) {
                 int frames;
+                boolean flush;
                 synchronized (lock) {
-                    while (!closed && actuators.size == 0 && speaker.size == 0) {
+                    while (!closed && !flushRequested && actuators.size == 0 && speaker.size == 0 &&
+                            !rumble.isActive()) {
                         recheckRoute = true;
                         lock.wait();
                     }
                     if (closed) {
                         break;
                     }
-                    long now = System.nanoTime();
-                    actuators.updateStarted(now);
-                    speaker.updateStarted(now);
-                    int ready = Math.max(actuators.started ? actuators.size : 0,
-                            speaker.started ? speaker.size : 0);
-                    int queued = writtenFrames - track.getPlaybackHeadPosition();
-                    int room = TARGET_QUEUED_FRAMES - Math.max(queued, 0);
-                    if (ready == 0 || room <= 0) {
-                        // Prebuffering, or the track holds enough: wait about a packet
-                        lock.wait(2);
-                        continue;
+                    flush = flushRequested;
+                    flushRequested = false;
+                    frames = 0;
+                    if (!flush) {
+                        long now = System.nanoTime();
+                        actuators.updateStarted(now);
+                        speaker.updateStarted(now);
+                        int queued = writtenFrames - track.getPlaybackHeadPosition();
+                        if (queued > BUFFER_BYTES / (CHANNELS * 2)) {
+                            // More than the track can hold: the head was reset under us, rebase
+                            writtenFrames = track.getPlaybackHeadPosition();
+                            queued = 0;
+                        }
+                        boolean synth = !actuators.started && rumble.isActive();
+                        int ready = Math.max(actuators.started ? actuators.size : 0,
+                                speaker.started ? speaker.size : 0);
+                        if (synth) {
+                            // Synthesized rumble has no backlog: it is always ready for a slice.
+                            // With speaker audio playing it follows the speaker's pace while the
+                            // track still holds a cushion, so packet jitter doesn't cut silent
+                            // gaps into the speaker audio; it fills in only when the track
+                            // would otherwise run low.
+                            if (!speaker.started || speaker.size >= SLICE_FRAMES ||
+                                    queued < PREBUFFER_FRAMES) {
+                                ready = SLICE_FRAMES;
+                            }
+                        }
+                        int room = TARGET_QUEUED_FRAMES - Math.max(queued, 0);
+                        if (ready == 0 || room <= 0) {
+                            // Prebuffering, or the track holds enough: wait about a packet
+                            lock.wait(2);
+                            continue;
+                        }
+                        frames = Math.min(Math.min(ready, room), SLICE_FRAMES);
+                        java.util.Arrays.fill(out, 0, frames * CHANNELS, (short) 0);
+                        if (speaker.started) {
+                            speaker.pop(out, 0, frames);
+                        }
+                        if (actuators.started) {
+                            actuators.pop(out, 2, frames);
+                        }
+                        else if (synth) {
+                            rumble.render(out, 2, CHANNELS, frames);
+                            rumbleWritten = true;
+                        }
                     }
-                    frames = Math.min(Math.min(ready, room), SLICE_FRAMES);
-                    java.util.Arrays.fill(out, 0, frames * CHANNELS, (short) 0);
-                    if (speaker.started) {
-                        speaker.pop(out, 0, frames);
-                    }
-                    if (actuators.started) {
-                        actuators.pop(out, 2, frames);
-                    }
+                }
+
+                if (flush) {
+                    // Drops the queued synthesized rumble (and up to 30 ms of speaker audio
+                    // with it); the head position restarts from zero
+                    track.pause();
+                    track.flush();
+                    track.play();
+                    writtenFrames = track.getPlaybackHeadPosition();
+                    continue;
                 }
 
                 boolean checkRoute = recheckRoute || ++slices % ROUTE_CHECK_SLICES == 0;
@@ -396,6 +477,7 @@ public final class DualSenseHaptics {
             closed = true;
             actuators.clear();
             speaker.clear();
+            rumble.reset();
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && routingListener != null) {
             try {

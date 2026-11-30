@@ -154,6 +154,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private final Handler mainThreadHandler;
     // Null unless the user changed Rumble feel or Controller rumble intensity (stock rumble)
     private final RumbleShaper rumbleShaper;
+    // Rumble feel = Haptic: a wired DualSense with 4-channel USB audio plays rumble on its voice coils
+    private final boolean voiceCoilRumbleEnabled;
     private final Object[] rumbleBoostTokens = new Object[16];
     private final HandlerThread backgroundHandlerThread;
     private final Handler backgroundThreadHandler;
@@ -193,6 +195,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         this.inputManager = (InputManager) activityContext.getSystemService(Context.INPUT_SERVICE);
         this.mainThreadHandler = new Handler(Looper.getMainLooper());
         this.rumbleShaper = RumbleShaper.create(prefConfig.rumbleFeel, prefConfig.controllerRumbleIntensity);
+        this.voiceCoilRumbleEnabled = RumbleShaper.FEEL_HAPTIC.equals(prefConfig.rumbleFeel) &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M;
         for (int i = 0; i < rumbleBoostTokens.length; i++) {
             rumbleBoostTokens[i] = new Object();
         }
@@ -292,6 +296,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             if (context != null) {
                 LimeLog.info("Removed controller: "+context.name+" ("+deviceId+")");
                 releaseWaveformHaptics(context);
+                releaseVoiceCoilRumble(context);
                 releaseControllerNumber(context);
                 context.destroy();
                 inputDeviceContexts.remove(deviceId);
@@ -354,6 +359,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         synchronized (waveformHapticsLock) {
+            // Closing the output also ends any synthesized rumble on it
+            voiceCoilOwner = null;
             if (waveformHaptics != null) {
                 waveformHaptics.close();
                 waveformHaptics = null;
@@ -2312,6 +2319,36 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }, token, now + delay);
     }
 
+    /** Sends the context's current motor values to its vibrators; false if it has none. */
+    private boolean rumbleMotors(InputDeviceContext deviceContext) {
+        // Prefer the documented Android 12 rumble API which can handle dual vibrators on PS/Xbox controllers
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && deviceContext.vibratorManager != null) {
+            if (!shouldSendRumble(deviceContext)) {
+                // Already rumbling at these amplitudes
+            }
+            else if (deviceContext.quadVibrators) {
+                rumbleQuadVibrators(deviceContext.vibratorManager,
+                        deviceContext.lowFreqMotor, deviceContext.highFreqMotor,
+                        deviceContext.leftTriggerMotor, deviceContext.rightTriggerMotor);
+            }
+            else {
+                rumbleDualVibrators(deviceContext.vibratorManager,
+                        deviceContext.lowFreqMotor, deviceContext.highFreqMotor);
+            }
+            return true;
+        }
+        // On Shield devices, we can use their special API to rumble Shield controllers
+        else if (sceManager.rumble(deviceContext.inputDevice, deviceContext.lowFreqMotor, deviceContext.highFreqMotor)) {
+            return true;
+        }
+        // If all else fails, we have to try the old Vibrator API
+        else if (deviceContext.vibrator != null) {
+            rumbleSingleVibrator(deviceContext.vibrator, deviceContext.lowFreqMotor, deviceContext.highFreqMotor);
+            return true;
+        }
+        return false;
+    }
+
     private void dispatchRumble(short controllerNumber, short lowFreqMotor, short highFreqMotor,
                                 short fallbackLowFreqMotor, short fallbackHighFreqMotor) {
         boolean foundMatchingDevice = false;
@@ -2325,30 +2362,19 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 deviceContext.lowFreqMotor = lowFreqMotor;
                 deviceContext.highFreqMotor = highFreqMotor;
 
-                // Prefer the documented Android 12 rumble API which can handle dual vibrators on PS/Xbox controllers
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && deviceContext.vibratorManager != null) {
-                    vibrated = true;
-                    if (!shouldSendRumble(deviceContext)) {
-                        // Already rumbling at these amplitudes
-                    }
-                    else if (deviceContext.quadVibrators) {
-                        rumbleQuadVibrators(deviceContext.vibratorManager,
-                                deviceContext.lowFreqMotor, deviceContext.highFreqMotor,
-                                deviceContext.leftTriggerMotor, deviceContext.rightTriggerMotor);
-                    }
-                    else {
-                        rumbleDualVibrators(deviceContext.vibratorManager,
-                                deviceContext.lowFreqMotor, deviceContext.highFreqMotor);
+                // Haptic feel on a wired DualSense: the voice coils play it instead of the motors
+                if (deviceContext.voiceCoilRumble) {
+                    // Motor fallback under the same lock, so an output that just opened (and
+                    // stopped the motors) can't be followed by a stale motor update
+                    synchronized (waveformHapticsLock) {
+                        if (rumbleOnVoiceCoils(deviceContext, lowFreqMotor, highFreqMotor) ||
+                                rumbleMotors(deviceContext)) {
+                            vibrated = true;
+                        }
                     }
                 }
-                // On Shield devices, we can use their special API to rumble Shield controllers
-                else if (sceManager.rumble(deviceContext.inputDevice, deviceContext.lowFreqMotor, deviceContext.highFreqMotor)) {
+                else if (rumbleMotors(deviceContext)) {
                     vibrated = true;
-                }
-                // If all else fails, we have to try the old Vibrator API
-                else if (deviceContext.vibrator != null) {
-                    vibrated = true;
-                    rumbleSingleVibrator(deviceContext.vibrator, deviceContext.lowFreqMotor, deviceContext.highFreqMotor);
                 }
             }
         }
@@ -2511,6 +2537,134 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
     }
 
+    // Rumble on the voice coils (Rumble feel = Haptic, after DELOS-STREAM/DELOS-android@7367a765 and
+    // @44b98b30): ordinary rumble for the claimed wired DualSense is synthesized into the same
+    // 4-channel output as the native haptics. Guarded by waveformHapticsLock.
+    // The context whose rumble is on the voice coils now (its motors were stopped), or null
+    private InputDeviceContext voiceCoilOwner;
+    // Native haptic PCM (0x5601) arrived: it owns the voice coils for the rest of the stream
+    private boolean nativeHapticsReceived;
+
+    /**
+     * Whether a DualSense arrival plays rumble on the voice coils: Rumble feel is Haptic, exactly
+     * one DualSense is on USB with its 4-channel audio, and no other context claimed them (the
+     * first DualSense to arrive, as for the native haptics). The others keep motor rumble.
+     */
+    private boolean claimVoiceCoilRumble(InputDeviceContext context) {
+        boolean claim = voiceCoilRumbleEnabled &&
+                DualSenseHaptics.isDualSense(context.vendorId, context.productId);
+        if (claim) {
+            for (InputDeviceContext other : inputDeviceContextSnapshot) {
+                if (other != context && other.voiceCoilRumble) {
+                    claim = false;
+                    break;
+                }
+            }
+        }
+        if (claim) {
+            claim = DualSenseHaptics.isAvailable(activityContext);
+        }
+        context.voiceCoilRumble = claim;
+        if (!claim) {
+            synchronized (waveformHapticsLock) {
+                if (voiceCoilOwner == context) {
+                    stopVoiceCoilRumble(true);
+                }
+            }
+        }
+        return claim;
+    }
+
+    /**
+     * The voice-coil rumble controller left: stop the synthesis and close the output (its USB
+     * audio device is gone), so a re-plugged DualSense claims and opens it again.
+     */
+    private void releaseVoiceCoilRumble(InputDeviceContext context) {
+        if (!context.voiceCoilRumble) {
+            return;
+        }
+        context.voiceCoilRumble = false;
+        synchronized (waveformHapticsLock) {
+            if (voiceCoilOwner == context) {
+                voiceCoilOwner = null;
+            }
+            if (waveformHaptics != null) {
+                waveformHaptics.close();
+                waveformHaptics = null;
+            }
+            waveformHapticsTried = false;
+            waveformHapticsEpoch++;
+        }
+    }
+
+    /**
+     * Plays the context's (shaped, intensity-scaled) motor values on the voice coils. False when
+     * the motors must play them instead: native haptics took over, the output isn't open (yet;
+     * the first nonzero rumble starts opening it), or it failed.
+     */
+    private boolean rumbleOnVoiceCoils(InputDeviceContext context, short lowFreqMotor, short highFreqMotor) {
+        synchronized (waveformHapticsLock) {
+            if (stopped || nativeHapticsReceived || !context.voiceCoilRumble) {
+                return false;
+            }
+            if (voiceCoilOwner != null && voiceCoilOwner != context) {
+                // One pad owns the voice coils
+                return false;
+            }
+            if (waveformHaptics == null) {
+                if (!waveformHapticsTried && (lowFreqMotor != 0 || highFreqMotor != 0)) {
+                    openWaveformHaptics(context.controllerNumber);
+                }
+                voiceCoilOwner = null;
+                return false;
+            }
+            if (voiceCoilOwner == null) {
+                // Taking over: motors still running would otherwise keep going
+                voiceCoilOwner = context;
+                stopMotors(context);
+                LimeLog.info("DualSense rumble on the voice coils for controller " + context.controllerNumber);
+            }
+            if (!waveformHaptics.setRumble(lowFreqMotor, highFreqMotor)) {
+                // Output closed (rerouted or failed): back to the motors for good
+                waveformHaptics = null;
+                voiceCoilOwner = null;
+                return false;
+            }
+            return true;
+        }
+    }
+
+    /**
+     * Stops and flushes synthesized rumble. With {@code replayOnMotors}, the owner's current
+     * rumble continues on its motors. Call with waveformHapticsLock held.
+     */
+    private void stopVoiceCoilRumble(boolean replayOnMotors) {
+        InputDeviceContext owner = voiceCoilOwner;
+        if (owner == null) {
+            return;
+        }
+        voiceCoilOwner = null;
+        if (waveformHaptics != null) {
+            waveformHaptics.stopRumble();
+        }
+        LimeLog.info("DualSense rumble back on the motors for controller " + owner.controllerNumber);
+        if (replayOnMotors && (owner.lowFreqMotor != 0 || owner.highFreqMotor != 0)) {
+            owner.lastSentRumbleState = -1;
+            rumbleMotors(owner);
+        }
+    }
+
+    private void stopMotors(InputDeviceContext context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && context.vibratorManager != null) {
+            context.vibratorManager.cancel();
+        }
+        else if (context.vibrator != null) {
+            context.vibrator.cancel();
+        }
+        // Motors are off now; switching back must send the values again
+        context.lastSentRumbleState = 0;
+    }
+
     /**
      * Speaker audio rides on the endpoint the haptics claim found: for a context that just
      * claimed it and reports as LI_CTYPE_PS, returns a fresh nonzero speaker owner for its
@@ -2562,6 +2716,13 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                     return;
                 }
                 waveformHaptics = output;
+                // Rumble that started while the output was opening moves to the voice coils now
+                // rather than at the host's next rumble change
+                for (InputDeviceContext context : inputDeviceContextSnapshot) {
+                    if (context.voiceCoilRumble && (context.lowFreqMotor != 0 || context.highFreqMotor != 0)) {
+                        rumbleOnVoiceCoils(context, context.lowFreqMotor, context.highFreqMotor);
+                    }
+                }
             }
         });
     }
@@ -2593,6 +2754,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         synchronized (waveformHapticsLock) {
             if (stopped) {
                 return;
+            }
+            if (!nativeHapticsReceived && !DualSenseHaptics.isSilent(pcm, frames)) {
+                // Native waveforms own the voice coils for the rest of the stream: synthesized
+                // rumble stops at once and rumble goes back to the motors
+                nativeHapticsReceived = true;
+                stopVoiceCoilRumble(true);
             }
             if (waveformHaptics == null) {
                 // Idle silence doesn't open the endpoint; PCM is dropped until it is open
@@ -3630,6 +3797,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         // The motor amplitudes last sent to the vibratorManager (-1 = none yet), and when
         public long lastSentRumbleState = -1;
+        // Claimed the voice coils for rumble (Rumble feel = Haptic, wired DualSense)
+        public volatile boolean voiceCoilRumble;
         public long lastSentRumbleTimeMs;
 
         public SensorManager sensorManager;
@@ -3900,6 +4069,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             if (claimWaveformHaptics(this)) {
                 capabilities |= MoonBridge.LI_CCAP_HAPTICS_PCM;
             }
+            claimVoiceCoilRumble(this);
 
             sendArrival(this, reportedType, supportedButtonFlags, capabilities);
 
@@ -3932,6 +4102,14 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             this.controllerNumber = oldContext.controllerNumber;
             this.advertisedHapticsPcm = oldContext.advertisedHapticsPcm;
             this.speakerOwner = oldContext.speakerOwner;
+            this.voiceCoilRumble = oldContext.voiceCoilRumble;
+            oldContext.voiceCoilRumble = false;
+            synchronized (waveformHapticsLock) {
+                if (voiceCoilOwner == oldContext) {
+                    // The old context's motors were stopped (destroy above); keep the coils
+                    voiceCoilOwner = this;
+                }
+            }
 
             // We may have set this device to use the built-in sensor manager. If so, do that again.
             if (oldContext.sensorManager == deviceSensorManager) {

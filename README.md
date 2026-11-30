@@ -55,6 +55,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - DualSense haptics on the voice coils (USB, off by default) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#dualsense-haptics-over-usb))
 - Rumble sent only when its strength changes (fixes system restarts on some Android 14 devices) — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
 - Controller rumble intensity (0–200 %) and a "Haptic" rumble feel (default: rumble exactly as the host sends it) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#rumble-feel-and-intensity))
+- With the "Haptic" rumble feel, ordinary rumble on a USB DualSense's voice coils (80/160 Hz waveforms) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#rumble-feel-and-intensity))
 
 **Links**
 - `moonlight://stream?host=<name|uuid|address>&app=<app>` links start a stream on an already paired host after a Yes/No confirmation; pair/quit links are rejected, unknown hosts never contacted — same rules and wording as our Qt/iOS clients (from [MrOz59/Hestia](https://github.com/MrOz59/Hestia)) ([how to use](adds-doc.md#moonlight-links))
