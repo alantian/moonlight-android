@@ -33,6 +33,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - "Hold Last Good PyroWave Frame" (off by default): briefly keeps the last complete frame instead of a damaged one, ≤100 ms — idea from [aixile/moonlight-ios](https://github.com/aixile/moonlight-ios), same setting as the Qt and iOS forks
 - "PyroWave GPU boost" (off by default; more battery use): light GPU work between PyroWave decodes so the GPU keeps its clock up, for faster, steadier decodes on phones whose GPU clocks down — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
 - Severe packet-loss warning ("Reduce bitrate to prevent shimmering", same thresholds and wording as Qt) — from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)
+- One "Video bitrate" slider for every codec, as our Qt/iOS clients: it widens to 5–3000 Mbps while PyroWave is the codec, and warns below 200 Mbps
 - "Bitrate" and "PyroWave frames with missing packets" lines in the performance overlay, as our Qt/iOS clients
 
 **Audio**

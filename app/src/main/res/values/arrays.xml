@@ -137,26 +137,6 @@
         <item>vulkan</item>
     </string-array>
 
-    <!-- Same values and default (150 Mbps) as the iOS/tvOS PyroWave Bitrate setting -->
-    <string-array name="pyrowave_bitrate_names" translatable="false">
-        <item>100 Mbps</item>
-        <item>150 Mbps</item>
-        <item>200 Mbps</item>
-        <item>300 Mbps</item>
-        <item>450 Mbps</item>
-        <item>600 Mbps</item>
-        <item>800 Mbps</item>
-    </string-array>
-    <string-array name="pyrowave_bitrate_values" translatable="false">
-        <item>100000</item>
-        <item>150000</item>
-        <item>200000</item>
-        <item>300000</item>
-        <item>450000</item>
-        <item>600000</item>
-        <item>800000</item>
-    </string-array>
-
     <!-- "Use a virtual display on the host", same choices as Qt and iOS -->
     <string-array name="virtual_display_names">
         <item>@string/virtual_display_automatic</item>

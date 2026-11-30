@@ -29,10 +29,10 @@ public class SeekBarPreference extends DialogPreference
     private final String dialogMessage;
     private final String suffix;
     private final int defaultValue;
-    private final int maxValue;
-    private final int minValue;
-    private final int stepSize;
-    private final int keyStepSize;
+    private int maxValue;
+    private int minValue;
+    private int stepSize;
+    private int keyStepSize;
     private final int divisor;
     private int currentValue;
 
@@ -159,6 +159,20 @@ public class SeekBarPreference extends DialogPreference
         }
         else {
             currentValue = (Integer) defaultValue;
+        }
+    }
+
+    // Changes the range, e.g. the Video bitrate slider while PyroWave is the codec (5-3000 Mbps)
+    public void setRange(int min, int max, int step, int keyStep) {
+        minValue = min;
+        maxValue = max;
+        stepSize = step;
+        keyStepSize = keyStep;
+        currentValue = Math.max(min, Math.min(max, currentValue));
+        if (seekBar != null) {
+            seekBar.setMax(maxValue);
+            seekBar.setKeyProgressIncrement(keyStepSize != 0 ? keyStepSize : 1);
+            seekBar.setProgress(currentValue);
         }
     }
 

@@ -176,6 +176,9 @@
     <string name="summary_fps_list">Increase for a smoother video stream. Decrease for better performance on lower end devices.</string>
     <string name="title_seekbar_bitrate">Video bitrate</string>
     <string name="summary_seekbar_bitrate">Increase for better image quality. Decrease to improve performance on slower connections.</string>
+    <string name="summary_seekbar_bitrate_pyrowave">With PyroWave the bitrate goes up to 3000 Mbps. PyroWave needs a wired LAN with this much bandwidth to spare; run Calibrate PyroWave Link (host menu) to check it.</string>
+    <string name="hint_pyrowave_low_bitrate">PyroWave needs at least 200 Mbps; below that the picture loses detail.</string>
+    <string name="warning_pyrowave_low_bitrate">PyroWave is set to %1$d Mbps. It needs at least 200 Mbps; below that the picture loses detail.</string>
     <string name="suffix_seekbar_bitrate_mbps">Mbps</string>
     <string name="title_resolution_scale_factor">Host display scale</string>
     <string name="summary_resolution_scale_factor">The host-side display resolution is multiplied by this factor. The streaming resolution is not affected.\ne.g. 125% will make 2000x1000 become 2500x1250.\nSetting a higher scale factor can improve image quality in some games.\nOnly sent to hosts with virtual display support (Vibeshine or Apollo).</string>
@@ -324,8 +327,6 @@
     <string name="title_disable_frame_drop">Never drop frames</string>
     <string name="summary_disable_frame_drop">May reduce micro-stuttering on some devices, but can increase latency</string>
     <string name="title_video_format">Change codec settings</string>
-    <string name="title_pyrowave_bitrate">PyroWave bitrate</string>
-    <string name="summary_pyrowave_bitrate">Used instead of the video bitrate when PyroWave is the video codec and the host supports it (Vibeshine). PyroWave needs a wired LAN with this much bandwidth to spare. Run Calibrate PyroWave Link (host menu) to check it.</string>
     <string name="title_pyrowave_late_frames">PyroWave late frames</string>
     <string name="summary_pyrowave_late_frames">Only used with PyroWave and host frame timing pacing: a frame still arriving when it should be ready is cut short and shown with what has arrived, a little blurred, rather than shown a refresh late. Cutting more frames means fewer stutters on a busy network, but more blur.</string>
     <string name="title_pyrowave_hold_last_frame">Hold Last Good PyroWave Frame</string>
@@ -471,7 +472,7 @@
     <string name="sleep_host_failed">The host refused the sleep request</string>
     <string name="sleep_host_unknown">Sleep request outcome unknown; the host may already be asleep</string>
     <string name="pcview_menu_calibrate_pyrowave">Calibrate PyroWave Link</string>
-    <string name="pyrowave_calibration_intro">Measures UDP delivery from %1$s to this device at your PyroWave bitrate (%2$d Mbps) and %3$d FPS, then finds the fastest frame pacing without packet loss. PyroWave streams to this host then ask it to pace frames at that speed.\n\nTakes about a minute and briefly uses the full link. End any stream on the host first.</string>
+    <string name="pyrowave_calibration_intro">Measures UDP delivery from %1$s to this device at your PyroWave bitrate (%2$d Mbps: the video bitrate while PyroWave is the video codec) and %3$d FPS, then finds the fastest frame pacing without packet loss. PyroWave streams to this host then ask it to pace frames at that speed.\n\nTakes about a minute and briefly uses the full link. End any stream on the host first.</string>
     <string name="pyrowave_calibration_unsupported">PyroWave streaming is available on %1$s. To calibrate, use a host version that supports UDP bandwidth testing.</string>
     <string name="pyrowave_calibration_busy">The host is busy. Finish the active stream before calibrating.</string>
     <string name="pyrowave_calibration_start">Start</string>

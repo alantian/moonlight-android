@@ -85,7 +85,7 @@ public class PreferenceConfiguration {
     private static final String STEAM_CONTROLLER_HAPTIC_MASTER_GAIN_PREF_STRING = "steam_controller_haptic_master_gain";
     private static final String STEAM_CONTROLLER_HAPTIC_SELF_TEST_PREF_STRING = "checkbox_steam_controller_haptic_self_test";
     private static final String STEAM_CONTROLLER_STICK_RIM_PREF_STRING = "checkbox_steam_controller_stick_stretch";
-    private static final String VIDEO_FORMAT_PREF_STRING = "video_format";
+    static final String VIDEO_FORMAT_PREF_STRING = "video_format";
     private static final String ONSCREEN_CONTROLLER_PREF_STRING = "checkbox_show_onscreen_controls";
     private static final String ONLY_L3_R3_PREF_STRING = "checkbox_only_show_L3R3";
     private static final String SHOW_GUIDE_BUTTON_PREF_STRING = "checkbox_show_guide_button";
@@ -130,11 +130,21 @@ public class PreferenceConfiguration {
     // core/pyrowaveholdlastframe.h, PyroWaveHoldLastFrame::SettingKey)
     static final String PYROWAVE_HOLD_LAST_FRAME_PREF_STRING = "pyroWaveHoldLastFrame";
     static final boolean DEFAULT_PYROWAVE_HOLD_LAST_FRAME = false;
-    // PyroWave has its own bitrate, as on iOS/tvOS (same key, values and default): an
-    // intra-only codec needs far more than H.264/HEVC/AV1, so the Video bitrate slider stays
-    // stock. Stored in Kbps as a string (ListPreference).
-    static final String PYROWAVE_BITRATE_PREF_STRING = "pyroWaveBitrate";
-    static final int DEFAULT_PYROWAVE_BITRATE_KBPS = 150000;
+    // One bitrate setting for every codec, as Moonlight Qt: while PyroWave is the chosen codec the
+    // Video bitrate slider widens to 5-3000 Mbps and its value is the PyroWave bitrate. The old
+    // separate PyroWave bitrate (a Kbps string under this key, as iOS; default 150 Mbps) is
+    // migrated into it once, which the "merged" key records (as iOS's key of the same name): a
+    // PyroWave user who never changed the old setting has no old key to go by.
+    static final String LEGACY_PYROWAVE_BITRATE_PREF_STRING = "pyroWaveBitrate";
+    static final int LEGACY_DEFAULT_PYROWAVE_BITRATE_KBPS = 150000;
+    static final String PYROWAVE_BITRATE_MERGED_PREF_STRING = "pyroWaveBitrateMerged";
+    public static final int PYROWAVE_MIN_BITRATE_KBPS = 5000;
+    public static final int PYROWAVE_MAX_BITRATE_KBPS = 3000000;
+    public static final int PYROWAVE_BITRATE_STEP_KBPS = 5000;
+    // Below this PyroWave looks poor at common resolutions: the settings and the stream start warn
+    public static final int PYROWAVE_LOW_BITRATE_KBPS = 200000;
+    // The stock slider's range (the other codecs)
+    public static final int STOCK_MAX_BITRATE_KBPS = 150000;
 
     static final String DEFAULT_RESOLUTION = "1280x720";
     static final String DEFAULT_FPS = "60";
@@ -265,7 +275,6 @@ public class PreferenceConfiguration {
     public int jitterBuffer;
     public int pyrowaveLateFrames;
     public boolean pyrowaveHoldLastFrame;
-    public int pyroWaveBitrate; // Kbps, used instead of bitrate only when PyroWave is offered to a PyroWave host
     public boolean absoluteMouseMode;
     public boolean enableAudioFx;
     public boolean dolbyPassthrough;
@@ -531,6 +540,16 @@ public class PreferenceConfiguration {
         }
     }
 
+    // The bitrate a PyroWave stream would use: the Video bitrate while PyroWave is the chosen
+    // codec, otherwise the warning threshold (for calibrating before switching codec)
+    public int getPyroWaveBitrate() {
+        return videoFormat == FormatOption.FORCE_PYROWAVE ? bitrate : PYROWAVE_LOW_BITRATE_KBPS;
+    }
+
+    public static boolean isPyroWaveBitrateLow(int bitrateKbps) {
+        return bitrateKbps < PYROWAVE_LOW_BITRATE_KBPS;
+    }
+
     // Host display scale from any stored value: 50-300%, rounded to the nearest 25%
     static int normalizeHostDisplayScale(int percent) {
         int rounded = Math.round(percent / (float) HOST_DISPLAY_SCALE_STEP) * HOST_DISPLAY_SCALE_STEP;
@@ -538,7 +557,8 @@ public class PreferenceConfiguration {
     }
 
     // One-time migrations of the 2026-11-30 settings changes. Only older versions write the old
-    // keys, so a present old key always wins; it is removed once read, so later calls do nothing.
+    // keys, so a present old key always wins; it is removed once read, so later calls do nothing
+    // (the PyroWave bitrate has a "merged" key instead, see above).
     // Must run before the settings screen binds (it would store the new keys' defaults).
     public static void migrateOwnerSettings(SharedPreferences prefs) {
         SharedPreferences.Editor editor = null;
@@ -568,21 +588,32 @@ public class PreferenceConfiguration {
             editor.remove(LEGACY_RESOLUTION_SCALE_FACTOR_PREF_STRING);
         }
 
+        if (!prefs.getBoolean(PYROWAVE_BITRATE_MERGED_PREF_STRING, false)) {
+            if (editor == null) {
+                editor = prefs.edit();
+            }
+            // Only a PyroWave user's PyroWave bitrate becomes the Video bitrate; for anyone else
+            // the Video bitrate already is what they stream with. An unset or unreadable old
+            // setting meant its default.
+            if ("forcepyrowave".equals(prefs.getString(VIDEO_FORMAT_PREF_STRING, DEFAULT_VIDEO_FORMAT))) {
+                int kbps = LEGACY_DEFAULT_PYROWAVE_BITRATE_KBPS;
+                try {
+                    int stored = Integer.parseInt(prefs.getString(LEGACY_PYROWAVE_BITRATE_PREF_STRING, ""));
+                    if (stored > 0) {
+                        kbps = stored;
+                    }
+                } catch (NumberFormatException | ClassCastException ignored) {
+                }
+                editor.putInt(BITRATE_PREF_STRING, Math.max(PYROWAVE_MIN_BITRATE_KBPS,
+                        Math.min(PYROWAVE_MAX_BITRATE_KBPS, kbps)));
+            }
+            editor.remove(LEGACY_PYROWAVE_BITRATE_PREF_STRING);
+            editor.putBoolean(PYROWAVE_BITRATE_MERGED_PREF_STRING, true);
+        }
+
         if (editor != null) {
             editor.apply();
         }
-    }
-
-    private static int getPyroWaveBitrateValue(SharedPreferences prefs) {
-        try {
-            int kbps = Integer.parseInt(prefs.getString(PYROWAVE_BITRATE_PREF_STRING,
-                    Integer.toString(DEFAULT_PYROWAVE_BITRATE_KBPS)));
-            if (kbps > 0) {
-                return kbps;
-            }
-        } catch (NumberFormatException | ClassCastException ignored) {
-        }
-        return DEFAULT_PYROWAVE_BITRATE_KBPS;
     }
 
     private static int getPyrowaveLateFramesValue(Context context) {
@@ -847,7 +878,6 @@ public class PreferenceConfiguration {
         config.pyrowaveLateFrames = getPyrowaveLateFramesValue(context);
         config.pyrowaveHoldLastFrame = prefs.getBoolean(PYROWAVE_HOLD_LAST_FRAME_PREF_STRING,
                 DEFAULT_PYROWAVE_HOLD_LAST_FRAME);
-        config.pyroWaveBitrate = getPyroWaveBitrateValue(prefs);
 
         config.analogStickForScrolling = getAnalogStickForScrollingValue(context);
 

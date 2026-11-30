@@ -47,8 +47,8 @@ public final class PyroWaveCalibrationDialog {
 
         PreferenceConfiguration prefs = PreferenceConfiguration.readPreferences(activity);
         final int fps = prefs.fps;
-        // The PyroWave bitrate setting, as on iOS: it's what PyroWave streams use
-        final int bitrateKbps = prefs.pyroWaveBitrate;
+        // The Video bitrate while PyroWave is the codec: it's what PyroWave streams use
+        final int bitrateKbps = prefs.getPyroWaveBitrate();
         String saved = PyroWaveLinkCalibrator.calibrationSummary(activity, host.uuid);
         String message = activity.getString(R.string.pyrowave_calibration_intro, host.name, bitrateKbps / 1000, fps) +
                 (saved != null ? "\n\n" + saved : "");

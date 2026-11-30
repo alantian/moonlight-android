@@ -1,0 +1,96 @@
+package com.limelight.preferences;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+// PreferenceConfiguration.migrateOwnerSettings: the separate "PyroWave bitrate" setting is merged
+// into the Video bitrate, once, and only for a user whose codec is PyroWave.
+public class PyroWaveBitrateMigrationTest {
+    private static final String BITRATE = "seekbar_bitrate_kbps";
+    private static final String OLD_PYROWAVE_BITRATE = "pyroWaveBitrate";
+    private static final String MERGED = "pyroWaveBitrateMerged";
+    private static final String VIDEO_FORMAT = "video_format";
+
+    private static FakeSharedPreferences migrated(FakeSharedPreferences prefs) {
+        PreferenceConfiguration.migrateOwnerSettings(prefs);
+        return prefs;
+    }
+
+    private static FakeSharedPreferences pyroWaveUser() {
+        return new FakeSharedPreferences().with(VIDEO_FORMAT, "forcepyrowave").with(BITRATE, 20000);
+    }
+
+    @Test
+    public void keysAreTheStoredOnes() {
+        assertEquals(BITRATE, PreferenceConfiguration.BITRATE_PREF_STRING);
+        assertEquals(OLD_PYROWAVE_BITRATE, PreferenceConfiguration.LEGACY_PYROWAVE_BITRATE_PREF_STRING);
+        assertEquals(MERGED, PreferenceConfiguration.PYROWAVE_BITRATE_MERGED_PREF_STRING);
+        assertEquals(VIDEO_FORMAT, PreferenceConfiguration.VIDEO_FORMAT_PREF_STRING);
+    }
+
+    @Test
+    public void pyroWaveBitrateBecomesTheVideoBitrate() {
+        FakeSharedPreferences prefs = migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, "300000"));
+        assertEquals(300000, prefs.getInt(BITRATE, 0));
+        assertFalse(prefs.contains(OLD_PYROWAVE_BITRATE));
+        assertTrue(prefs.getBoolean(MERGED, false));
+    }
+
+    @Test
+    public void unsetPyroWaveBitrateWasItsDefault() {
+        // The old setting was only stored once changed: PyroWave streamed at its 150 Mbps default
+        FakeSharedPreferences prefs = migrated(pyroWaveUser());
+        assertEquals(150000, prefs.getInt(BITRATE, 0));
+        assertTrue(prefs.getBoolean(MERGED, false));
+    }
+
+    @Test
+    public void unreadablePyroWaveBitrateWasItsDefault() {
+        assertEquals(150000, migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, "fast")).getInt(BITRATE, 0));
+        assertEquals(150000, migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, "0")).getInt(BITRATE, 0));
+        assertEquals(150000, migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, 300000)).getInt(BITRATE, 0));
+    }
+
+    @Test
+    public void pyroWaveBitrateIsClampedToTheSlider() {
+        assertEquals(3000000, migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, "9000000")).getInt(BITRATE, 0));
+        assertEquals(5000, migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, "100")).getInt(BITRATE, 0));
+    }
+
+    @Test
+    public void otherCodecsKeepTheirVideoBitrate() {
+        for (String format : new String[] {"auto", "forceav1", "forceh265", "neverh265"}) {
+            FakeSharedPreferences prefs = migrated(new FakeSharedPreferences()
+                    .with(VIDEO_FORMAT, format).with(BITRATE, 20000).with(OLD_PYROWAVE_BITRATE, "300000"));
+            assertEquals(format, 20000, prefs.getInt(BITRATE, 0));
+            assertFalse(format, prefs.contains(OLD_PYROWAVE_BITRATE));
+            assertTrue(format, prefs.getBoolean(MERGED, false));
+        }
+    }
+
+    @Test
+    public void newInstallGetsNoBitrate() {
+        // Nothing stored: the Video bitrate stays unset, so its resolution-based default applies
+        FakeSharedPreferences prefs = migrated(new FakeSharedPreferences());
+        assertFalse(prefs.contains(BITRATE));
+        assertTrue(prefs.getBoolean(MERGED, false));
+    }
+
+    @Test
+    public void runsOnlyOnce() {
+        FakeSharedPreferences prefs = migrated(pyroWaveUser().with(OLD_PYROWAVE_BITRATE, "300000"));
+        // The user then lowers the single slider; later starts must not bring 300 or 150 Mbps back
+        prefs.with(BITRATE, 50000);
+        migrated(prefs);
+        assertEquals(50000, prefs.getInt(BITRATE, 0));
+
+        // Nor does choosing PyroWave later count as an old PyroWave setup
+        prefs = migrated(new FakeSharedPreferences().with(VIDEO_FORMAT, "auto").with(BITRATE, 20000));
+        prefs.with(VIDEO_FORMAT, "forcepyrowave").with(BITRATE, 250000);
+        migrated(prefs);
+        assertEquals(250000, prefs.getInt(BITRATE, 0));
+    }
+}
