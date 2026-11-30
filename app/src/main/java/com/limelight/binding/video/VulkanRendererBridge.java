@@ -54,8 +54,8 @@ public class VulkanRendererBridge {
     /**
      * Probes what PyroWave the renderer can decode here, once: libpyrowave-shared.so is packaged
      * for this ABI, and the GPU can run it (Vulkan 1.1 and the extensions PyroWave needs). It
-     * sets up one device and makes a 4:2:0 and a 4:4:4 decoder there, and checks the 10-bit
-     * plane format, which takes a moment.
+     * sets up one device and makes 8-bit 4:2:0, 8-bit 4:4:4 and 10-bit 4:2:0 decoders there,
+     * which takes a moment.
      */
     private static synchronized int getPyrowaveSupport() {
         if (pyrowaveSupport == null) {
@@ -249,7 +249,7 @@ public class VulkanRendererBridge {
     }
 
     private static native boolean nativeProbe();
-    // Whether PyroWave decodes here, with 4:4:4 chroma if chroma444
+    // What PyroWave decodes here, as PYROWAVE_PROBE_* bits (one device, every chroma and depth)
     private static native int nativeProbePyrowave();
     private static native long nativeCreate(Surface output, int streamWidth, int streamHeight, int streamFps,
                                             int framePacing, int jitterBuffer, int ditherMode, int colorspace,

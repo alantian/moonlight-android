@@ -90,7 +90,8 @@ public:
 
     // What PyroWave the renderer can decode here, found on one device in one go: 4:2:0 (the
     // library loads and the GPU can run it), 4:4:4 too, and 10-bit (R16_UNORM planes can be
-    // sampled and decoded into). 4:4:4 and 10-bit are only set when 4:2:0 is.
+    // sampled and decoded into, and a 10-bit decoder can be made). 4:4:4 and 10-bit are only
+    // set when 4:2:0 is.
     struct PyrowaveSupport {
         bool chroma420 = false;
         bool chroma444 = false;

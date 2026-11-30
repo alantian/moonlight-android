@@ -350,10 +350,10 @@ VulkanRenderer::PyrowaveSupport VulkanRenderer::probePyrowave() {
         return support;
     }
 
-    // Set PyroWave up on a device made as the renderer would make it, and have it make a
-    // decoder there, 4:2:0 and then 4:4:4. That's the only sure way to know it can run. 10-bit
-    // decodes the same way into R16_UNORM planes instead of R8_UNORM ones, so the format check
-    // PyrowaveDecoder::create() makes for it is enough there.
+    // Set PyroWave up on a device made as the renderer would make it, and have it make
+    // decoders there: 8-bit 4:2:0, 8-bit 4:4:4 and 10-bit 4:2:0. That's the only sure way to
+    // know they can run. 10-bit decodes into R16_UNORM planes, so it also needs that format to
+    // be sampled and decoded into (which PyrowaveDecoder::create() checks too).
     if (vk.loadInstance(instance)) {
         uint32_t count = 0;
         vk.vkEnumeratePhysicalDevices(instance, &count, nullptr);
@@ -396,7 +396,8 @@ VulkanRenderer::PyrowaveSupport VulkanRenderer::probePyrowave() {
                 support.chroma420 = PyrowaveDecoder::create(vk, info, 64, 64, false, false) != nullptr;
                 if (support.chroma420) {
                     support.chroma444 = PyrowaveDecoder::create(vk, info, 64, 64, false, true) != nullptr;
-                    support.tenBit = PyrowaveDecoder::planeFormatUsable(vk, physicalDevice, true);
+                    support.tenBit = PyrowaveDecoder::planeFormatUsable(vk, physicalDevice, true) &&
+                                     PyrowaveDecoder::create(vk, info, 64, 64, true, false) != nullptr;
                 }
                 vk.vkDeviceWaitIdle(device);
                 vk.vkDestroyDevice(device, nullptr);
@@ -417,7 +418,7 @@ VulkanRenderer::PyrowaveSupport VulkanRenderer::probePyrowave() {
     vk.vkDestroyInstance(instance, nullptr);
     if (support.chroma420) {
         ALOGI("PyroWave probe: 4:2:0 yes, 4:4:4 %s, 10-bit %s", support.chroma444 ? "yes" : "no",
-              support.tenBit ? "yes" : "no (R16_UNORM can't be sampled and decoded into)");
+              support.tenBit ? "yes" : "no (no usable R16_UNORM planes, or no 10-bit decoder)");
     }
     return support;
 }
