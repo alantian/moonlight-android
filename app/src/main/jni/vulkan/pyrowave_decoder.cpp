@@ -239,13 +239,13 @@ bool PyrowaveDecoder::loadLibrary() {
 }
 
 std::unique_ptr<PyrowaveDecoder> PyrowaveDecoder::create(const VkApi& vk, const DeviceInfo& info, int width,
-                                                         int height, bool tenBit) {
+                                                         int height, bool tenBit, bool chroma444) {
     if (!loadLibrary()) {
         return nullptr;
     }
 
     std::unique_ptr<PyrowaveDecoder> decoder(new PyrowaveDecoder(vk, info));
-    if (!decoder->init(width, height, tenBit)) {
+    if (!decoder->init(width, height, tenBit, chroma444)) {
         return nullptr;
     }
     return decoder;
@@ -254,11 +254,12 @@ std::unique_ptr<PyrowaveDecoder> PyrowaveDecoder::create(const VkApi& vk, const 
 PyrowaveDecoder::PyrowaveDecoder(const VkApi& vk, const DeviceInfo& info) : vk_(vk), info_(info) {
 }
 
-bool PyrowaveDecoder::init(int width, int height, bool tenBit) {
-    if (width <= 0 || height <= 0 || (width & 1) || (height & 1)) {
-        ALOGE("4:2:0 needs an even width and height, not %dx%d", width, height);
+bool PyrowaveDecoder::init(int width, int height, bool tenBit, bool chroma444) {
+    if (width <= 0 || height <= 0 || (!chroma444 && ((width & 1) || (height & 1)))) {
+        ALOGE("%s can't decode %dx%d", chroma444 ? "4:4:4" : "4:2:0 (even sizes only)", width, height);
         return false;
     }
+    chroma444_ = chroma444;
     width_ = static_cast<uint32_t>(width);
     height_ = static_cast<uint32_t>(height);
     negotiatedWidth_ = width_;
@@ -388,8 +389,8 @@ bool PyrowaveDecoder::init(int width, int height, bool tenBit) {
         return false;
     }
 
-    ALOGI("Decoding %ux%u %s 4:2:0 on the %s path", width_, height_, tenBit_ ? "10-bit" : "8-bit",
-          fragmentPath_ ? "fragment" : "compute");
+    ALOGI("Decoding %ux%u %s %s on the %s path", width_, height_, tenBit_ ? "10-bit" : "8-bit",
+          chroma444_ ? "4:4:4" : "4:2:0", fragmentPath_ ? "fragment" : "compute");
     return true;
 }
 
@@ -398,11 +399,12 @@ bool PyrowaveDecoder::createDecoder() {
     decoderInfo.device = device_;
     decoderInfo.width = static_cast<int>(width_);
     decoderInfo.height = static_cast<int>(height_);
-    decoderInfo.chroma = PYROWAVE_CHROMA_SUBSAMPLING_420;
+    decoderInfo.chroma = chroma444_ ? PYROWAVE_CHROMA_SUBSAMPLING_444 : PYROWAVE_CHROMA_SUBSAMPLING_420;
     decoderInfo.fragment_path = fragmentPath_;
     const pyrowave_result result = api.decoderCreate(&decoderInfo, &decoder_);
     if (result != PYROWAVE_SUCCESS) {
-        ALOGE("pyrowave_decoder_create at %ux%u failed: %d", width_, height_, result);
+        ALOGE("pyrowave_decoder_create at %ux%u %s failed: %d", width_, height_, chroma444_ ? "4:4:4" : "4:2:0",
+              result);
         decoder_ = nullptr;
         return false;
     }
@@ -446,15 +448,19 @@ bool PyrowaveDecoder::followGeometry(const PyroWaveFraming::StreamGeometry& head
 
     // The sequence header's 14-bit fields already limit it to PyroWaveFraming::k_MaxExtent
     std::string unsupported;
-    if (header.chroma444) {
-        unsupported = "the host sends 4:4:4, which this client doesn't decode";
+    // The chroma was negotiated (and the renderer set up for it); a host that sends the other
+    // one doesn't follow the protocol
+    if (header.chroma444 != chroma444_) {
+        unsupported = header.chroma444 ? "the host sends 4:4:4, but 4:2:0 was negotiated"
+                                       : "the host sends 4:2:0, but 4:4:4 was negotiated";
     }
     else if (width > negotiatedWidth_ || height > negotiatedHeight_) {
         unsupported = std::string("the host sends ") + sizeText + ", larger than the negotiated " + negotiated;
     }
-    else if (header.width <= 0 || header.height <= 0 || (width & 1) || (height & 1) ||
+    else if (header.width <= 0 || header.height <= 0 || (!chroma444_ && ((width & 1) || (height & 1))) ||
              header.width > PyroWaveFraming::k_MaxExtent || header.height > PyroWaveFraming::k_MaxExtent) {
-        unsupported = std::string("the host sends ") + sizeText + ", which PyroWave 4:2:0 can't decode";
+        unsupported = std::string("the host sends ") + sizeText + ", which PyroWave " +
+                      (chroma444_ ? "4:4:4" : "4:2:0") + " can't decode";
     }
     if (unsupported.empty()) {
         // Waits for the GPU to be done with the old decoder's work
@@ -514,7 +520,7 @@ PyrowavePlanes* PyrowaveDecoder::decode(const uint8_t* data, size_t size,
 
     // LZ4 detail groups are only accepted where they were negotiated, which this client never does
     const auto parse = [&]() {
-        const PyroWaveFraming::StreamGeometry geometry {static_cast<int>(width_), static_cast<int>(height_), false};
+        const PyroWaveFraming::StreamGeometry geometry {static_cast<int>(width_), static_cast<int>(height_), chroma444_};
         return PyroWaveFraming::parse(data, size, packets, criticalPackets, geometry, parsed_, parseError_, false);
     };
     const bool partialInput = std::any_of(packets.begin(), packets.end(),
@@ -584,8 +590,8 @@ PyrowavePlanes* PyrowaveDecoder::decode(const uint8_t* data, size_t size,
     for (int i = 0; i < 3; i++) {
         pyrowave_image_view& view = buffers.planes[i];
         view.image = planes->images[i];
-        view.width = i == 0 ? planes->width : planes->width / 2;
-        view.height = i == 0 ? planes->height : planes->height / 2;
+        view.width = planeWidth(i, planes->width);
+        view.height = planeHeight(i, planes->height);
         view.image_format = format_;
         view.view_format = format_;
         view.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -692,7 +698,7 @@ bool PyrowaveDecoder::createPlanes(PyrowavePlanes& planes) {
         VkImageCreateInfo imageInfo {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         imageInfo.imageType = VK_IMAGE_TYPE_2D;
         imageInfo.format = format_;
-        imageInfo.extent = {planeWidth(i), planeHeight(i), 1};
+        imageInfo.extent = {planeWidth(i, width_), planeHeight(i, height_), 1};
         imageInfo.mipLevels = 1;
         imageInfo.arrayLayers = 1;
         imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;

@@ -17,6 +17,7 @@ import com.limelight.LimeLog;
 public class VulkanRendererBridge {
     private static Boolean supported;
     private static Boolean pyrowaveSupported;
+    private static Boolean pyrowave444Supported;
 
     private long handle;
     private Surface decoderSurface;
@@ -52,11 +53,25 @@ public class VulkanRendererBridge {
      */
     public static synchronized boolean isPyrowaveSupported() {
         if (pyrowaveSupported == null) {
-            boolean result = isSupported() && nativeProbePyrowave();
+            boolean result = isSupported() && nativeProbePyrowave(false);
             LimeLog.info("PyroWave decoding supported: " + result);
             pyrowaveSupported = result;
         }
         return pyrowaveSupported;
+    }
+
+    /**
+     * Whether the renderer can also decode PyroWave 4:4:4 here (VIDEO_FORMAT_PYROWAVE_444 and
+     * _10BIT_444). Probed only when first asked (the "YUV 4:4:4 (PyroWave)" setting is on), by
+     * making a 4:4:4 decoder, so streams without it don't pay for a second probe.
+     */
+    public static synchronized boolean isPyrowave444Supported() {
+        if (pyrowave444Supported == null) {
+            boolean result = isPyrowaveSupported() && nativeProbePyrowave(true);
+            LimeLog.info("PyroWave 4:4:4 decoding supported: " + result);
+            pyrowave444Supported = result;
+        }
+        return pyrowave444Supported;
     }
 
     /**
@@ -69,6 +84,7 @@ public class VulkanRendererBridge {
      * @param pyrowave the stream is PyroWave, which the renderer decodes itself
      * @param pyrowaveCenterChroma the PyroWave host sites 4:2:0 chroma at the center (the nonary
      *                             host) rather than with the left luma sample
+     * @param pyrowave444 PyroWave 4:4:4 was negotiated
      * @param pyrowaveLateFrames one of PreferenceConfiguration.PYROWAVE_LATE_FRAMES_*
      * @param pyrowaveHoldLastFrame keep the last complete PyroWave frame on screen for up to
      *                              100 ms instead of decoding frames that lost packets
@@ -79,15 +95,15 @@ public class VulkanRendererBridge {
     public static VulkanRendererBridge create(Surface output, int streamWidth, int streamHeight, int streamFps,
                                               int framePacing, int jitterBuffer, int ditherMode, int colorspace,
                                               boolean fullRange, boolean tenBit, boolean pyrowave,
-                                              boolean pyrowaveCenterChroma, int pyrowaveLateFrames,
+                                              boolean pyrowaveCenterChroma, boolean pyrowave444, int pyrowaveLateFrames,
                                               boolean pyrowaveHoldLastFrame, float displayRefreshHz, String traceDirectory,
                                               boolean pyrowaveGpuBoost) {
-        if (!isSupported() || (pyrowave && !isPyrowaveSupported())) {
+        if (!isSupported() || (pyrowave && !isPyrowaveSupported()) || (pyrowave444 && !isPyrowave444Supported())) {
             return null;
         }
 
         long handle = nativeCreate(output, streamWidth, streamHeight, streamFps, framePacing, jitterBuffer, ditherMode,
-                colorspace, fullRange, tenBit, pyrowave, pyrowaveCenterChroma, pyrowaveLateFrames, pyrowaveHoldLastFrame, displayRefreshHz,
+                colorspace, fullRange, tenBit, pyrowave, pyrowaveCenterChroma, pyrowave444, pyrowaveLateFrames, pyrowaveHoldLastFrame, displayRefreshHz,
                 traceDirectory, pyrowaveGpuBoost);
         if (handle == 0) {
             return null;
@@ -206,11 +222,12 @@ public class VulkanRendererBridge {
     }
 
     private static native boolean nativeProbe();
-    private static native boolean nativeProbePyrowave();
+    // Whether PyroWave decodes here, with 4:4:4 chroma if chroma444
+    private static native boolean nativeProbePyrowave(boolean chroma444);
     private static native long nativeCreate(Surface output, int streamWidth, int streamHeight, int streamFps,
                                             int framePacing, int jitterBuffer, int ditherMode, int colorspace,
                                             boolean fullRange, boolean tenBit, boolean pyrowave,
-                                            boolean pyrowaveCenterChroma, int pyrowaveLateFrames,
+                                            boolean pyrowaveCenterChroma, boolean pyrowave444, int pyrowaveLateFrames,
                                             boolean pyrowaveHoldLastFrame, float displayRefreshHz, String traceDirectory,
                                             boolean pyrowaveGpuBoost);
     private static native boolean nativeSubmitPyrowaveFrame(long handle, byte[] frame, int length, long hostPtsUs,

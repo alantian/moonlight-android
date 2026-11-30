@@ -336,7 +336,7 @@ bool VulkanRenderer::probe() {
     return suitable;
 }
 
-bool VulkanRenderer::probePyrowave() {
+bool VulkanRenderer::probePyrowave(bool chroma444) {
     VkApi vk;
     if (!loadNdkApi() || !PyrowaveDecoder::loadLibrary() || !vk.loadGlobal()) {
         return false;
@@ -391,7 +391,7 @@ bool VulkanRenderer::probePyrowave() {
                 vk.vkGetDeviceQueue(device, family, 0, &info.queue);
                 info.queueFamily = family;
                 info.queueMutex = &queueMutex;
-                supported = PyrowaveDecoder::create(vk, info, 64, 64, false) != nullptr;
+                supported = PyrowaveDecoder::create(vk, info, 64, 64, false, chroma444) != nullptr;
                 vk.vkDeviceWaitIdle(device);
                 vk.vkDestroyDevice(device, nullptr);
             }
@@ -705,7 +705,8 @@ bool VulkanRenderer::createPyrowaveDecoder() {
     if (decodeQueue_) {
         ALOGI("PyroWave decodes on its own queue, below rendering");
     }
-    pyrowave_ = PyrowaveDecoder::create(vk_, info, config_.streamWidth, config_.streamHeight, config_.tenBit);
+    pyrowave_ = PyrowaveDecoder::create(vk_, info, config_.streamWidth, config_.streamHeight, config_.tenBit,
+                                        config_.pyrowave444);
     if (!pyrowave_) {
         return false;
     }
@@ -1516,8 +1517,9 @@ bool VulkanRenderer::renderFrame(const FramePtr& frame, uint64_t presentId, int6
         // Gray chroma as the host's 8-bit UNORM target stores it; 16-bit is as good as 0.5
         pc.ycbcr[2] = pyrowave_->tenBit() ? 0.5f : 128.0f / 255.0f;
         // This fork's Sunshine sites chroma with the left luma sample of each pair (MPEG-2
-        // style); the nonary host sites it at the center of each 2x2 quad
-        pc.ycbcr[3] = config_.pyrowaveCenterChroma ? 0.0f : 0.5f / bufferWidth;
+        // style); the nonary host sites it at the center of each 2x2 quad. 4:4:4 chroma sits on
+        // its luma sample.
+        pc.ycbcr[3] = (config_.pyrowaveCenterChroma || pyrowave_->chroma444()) ? 0.0f : 0.5f / bufferWidth;
     }
 
     VkCommandBuffer cmd = commandBuffers_[slot];

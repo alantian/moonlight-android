@@ -38,6 +38,7 @@ struct RendererConfig {
     float displayRefreshHz = 60.0f;
     bool pyrowave = false;     // The stream is PyroWave, decoded by the renderer rather than MediaCodec
     bool pyrowaveCenterChroma = false;  // From the nonary host: 4:2:0 chroma sited at the center
+    bool pyrowave444 = false;  // PyroWave 4:4:4 was negotiated (full size chroma planes)
     int pyrowaveLateFrames = 2;  // PreferenceConfiguration.PYROWAVE_LATE_FRAMES_*
     bool pyrowaveHoldLastFrame = false;  // "Hold Last Good PyroWave Frame" (shared PyroWaveHoldLastFrame)
     bool pyrowaveGpuBoost = false;  // Keep the GPU busy between PyroWave decodes (GpuKeepBusy)
@@ -87,8 +88,9 @@ public:
     // Whether this device can run the renderer at all
     static bool probe();
 
-    // Whether the renderer can decode PyroWave here: the library loads, and the GPU can run it
-    static bool probePyrowave();
+    // Whether the renderer can decode PyroWave here: the library loads, and the GPU can run it,
+    // with 4:4:4 chroma if chroma444 (probed separately, only when 4:4:4 is asked for)
+    static bool probePyrowave(bool chroma444);
 
     // Returns null if the renderer can't run on this device or surface
     static std::unique_ptr<VulkanRenderer> create(ANativeWindow* output, const RendererConfig& config);
