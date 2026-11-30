@@ -23,6 +23,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Host CPU/GPU/encoder metrics and the host frame-limiter setting in the performance overlay (frame limiter also in PC details) ([how to use](adds-doc.md#performance-overlay-host-metrics-and-latency))
 - Remote Monitor / Remote Input tiles with clear labels and no quit prompt ([how to use](adds-doc.md#remote-monitor-and-remote-input-tiles))
 - Clear message when the host refuses a stream for exceeding its pacing limit
+- Clear message when the host could not start the stream (RTSP 503), instead of a misleading firewall/port hint — from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)
 - Glass-to-glass latency estimate (capture to display submit) in the performance overlay, on hosts that send capture timestamps — same rules as our Qt/iOS clients (from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)) ([how to use](adds-doc.md#performance-overlay-host-metrics-and-latency))
 
 **PyroWave codec**
