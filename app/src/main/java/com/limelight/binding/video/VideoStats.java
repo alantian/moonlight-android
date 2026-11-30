@@ -11,6 +11,8 @@ class VideoStats {
     int totalFramesRendered;
     int frameLossEvents;
     int framesLost;
+    long receivedBytes;          // decode unit bytes, for the "Bitrate" overlay line
+    int framesWithMissingPackets; // PyroWave frames delivered with lost packets
     char minHostProcessingLatency;
     char maxHostProcessingLatency;
     int totalHostProcessingLatency;
@@ -25,6 +27,8 @@ class VideoStats {
         this.totalFramesRendered += other.totalFramesRendered;
         this.frameLossEvents += other.frameLossEvents;
         this.framesLost += other.framesLost;
+        this.receivedBytes += other.receivedBytes;
+        this.framesWithMissingPackets += other.framesWithMissingPackets;
 
         if (this.minHostProcessingLatency == 0) {
             this.minHostProcessingLatency = other.minHostProcessingLatency;
@@ -50,6 +54,8 @@ class VideoStats {
         this.totalFramesRendered = other.totalFramesRendered;
         this.frameLossEvents = other.frameLossEvents;
         this.framesLost = other.framesLost;
+        this.receivedBytes = other.receivedBytes;
+        this.framesWithMissingPackets = other.framesWithMissingPackets;
         this.minHostProcessingLatency = other.minHostProcessingLatency;
         this.maxHostProcessingLatency = other.maxHostProcessingLatency;
         this.totalHostProcessingLatency = other.totalHostProcessingLatency;
@@ -65,6 +71,8 @@ class VideoStats {
         this.totalFramesRendered = 0;
         this.frameLossEvents = 0;
         this.framesLost = 0;
+        this.receivedBytes = 0;
+        this.framesWithMissingPackets = 0;
         this.minHostProcessingLatency = 0;
         this.maxHostProcessingLatency = 0;
         this.totalHostProcessingLatency = 0;
@@ -80,6 +88,7 @@ class VideoStats {
             fps.totalFps = this.totalFrames / elapsed;
             fps.receivedFps = this.totalFramesReceived / elapsed;
             fps.renderedFps = this.totalFramesRendered / elapsed;
+            fps.bitrateMbps = this.receivedBytes * 8 / elapsed / 1000000.f;
         }
         return fps;
     }
@@ -90,4 +99,5 @@ class VideoStatsFps {
     float totalFps;
     float receivedFps;
     float renderedFps;
+    float bitrateMbps;
 }

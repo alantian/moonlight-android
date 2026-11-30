@@ -1603,6 +1603,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         lastFrameNumber = frameNumber;
 
+        // As iOS: every decode unit's bytes (an IDR's parameter sets come as their own units)
+        activeWindowVideoStats.receivedBytes += decodeUnitLength;
+
         // Flip stats windows roughly every second
         if (SystemClock.uptimeMillis() >= activeWindowVideoStats.measurementStartTimestamp + 1000) {
             if (vulkanRenderer != null) {
@@ -1639,6 +1642,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
                 StringBuilder sb = new StringBuilder();
                 sb.append(context.getString(R.string.perf_overlay_streamdetails, initialWidth + "x" + initialHeight, fps.totalFps)).append('\n');
+                // iOS's line: the video data received, over the same window as the frame rates
+                sb.append(context.getString(R.string.perf_overlay_bitrate, fps.bitrateMbps)).append('\n');
                 sb.append(context.getString(R.string.perf_overlay_decoder, decoder));
                 if (rendererText != null && !rendererText.isEmpty()) {
                     sb.append(" \u00b7 ").append(rendererText);
@@ -1648,6 +1653,13 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 sb.append(context.getString(R.string.perf_overlay_renderingfps, fps.renderedFps)).append('\n');
                 sb.append(context.getString(R.string.perf_overlay_netdrops,
                         (float)lastTwo.framesLost / lastTwo.totalFrames * 100)).append('\n');
+                if (pyrowave) {
+                    // As iOS: frames that arrived with packets missing (decoded partially) out of
+                    // the frames received. Frames whose critical packets were lost never reach
+                    // the decoder and count as network drops above.
+                    sb.append(context.getString(R.string.perf_overlay_pyrowave_missing_packets,
+                            lastTwo.framesWithMissingPackets, lastTwo.totalFramesReceived)).append('\n');
+                }
                 sb.append(context.getString(R.string.perf_overlay_netlatency,
                         (int)(rttInfo >> 32), (int)rttInfo)).append('\n');
                 if (lastTwo.framesWithHostProcessingLatency > 0) {
@@ -2042,6 +2054,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                     long captureStartHostUs, int[] pyrowavePackets, int pyrowaveCriticalPackets, int partialKind) {
         recordFrameReceived(frameHostProcessingLatency, receiveTimeUs, enqueueTimeUs);
         numFramesIn++;
+        if (partialKind != MoonBridge.PARTIAL_KIND_NONE) {
+            activeWindowVideoStats.framesWithMissingPackets++;
+        }
 
         VulkanRendererBridge vulkan = vulkanRenderer;
         if (vulkan == null) {
