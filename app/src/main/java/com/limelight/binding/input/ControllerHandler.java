@@ -2059,8 +2059,18 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             if (deviceContext.controllerNumber == controllerNumber) {
                 foundMatchingDevice = true;
 
-                deviceContext.lowFreqMotor = lowFreqMotor;
-                deviceContext.highFreqMotor = highFreqMotor;
+                // A Joy-Con pair merged into one device by joycond (057e:2008) has one motor in
+                // each half, so drive both halves with the stronger motor value. Otherwise a game
+                // that mostly uses one motor only vibrates one hand.
+                if (deviceContext.vendorId == 0x057e && deviceContext.productId == 0x2008) {
+                    short strongerMotor = (short)Math.max(lowFreqMotor & 0xFFFF, highFreqMotor & 0xFFFF);
+                    deviceContext.lowFreqMotor = strongerMotor;
+                    deviceContext.highFreqMotor = strongerMotor;
+                }
+                else {
+                    deviceContext.lowFreqMotor = lowFreqMotor;
+                    deviceContext.highFreqMotor = highFreqMotor;
+                }
 
                 // Prefer the documented Android 12 rumble API which can handle dual vibrators on PS/Xbox controllers
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && deviceContext.vibratorManager != null) {
