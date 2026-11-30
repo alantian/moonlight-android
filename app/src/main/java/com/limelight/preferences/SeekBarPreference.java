@@ -2,12 +2,12 @@ package com.limelight.preferences;
 
 import android.app.AlertDialog;
 import android.content.Context;
+import android.os.Build;
 import android.os.Bundle;
 import android.preference.DialogPreference;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.view.Gravity;
-import android.view.KeyEvent;
 import android.view.View;
 import android.view.View.OnClickListener;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -31,15 +31,17 @@ public class SeekBarPreference extends DialogPreference
     private final String dialogMessage;
     private final String suffix;
     private final int defaultValue;
-    private int maxValue;
-    private int minValue;
-    private int stepSize;
-    private int keyStepSize;
-    // Optional: below fineKeyStepBelow a D-pad / arrow press moves fineKeyStep instead of keyStepSize
-    private int fineKeyStep;
-    private int fineKeyStepBelow;
+    private final int maxValue;
+    private final int minValue;
+    private final int stepSize;
+    private final int keyStepSize;
     private final int divisor;
     private int currentValue;
+    // Optional (the Video bitrate slider): the bar moves over an index into these values, one notch
+    // per D-pad / key press or TalkBack scroll. currentValue need not be an entry: it is shown exactly,
+    // with the bar on the nearest notch, and only replaced when the user moves the bar.
+    private int[] valueTable;
+    private boolean moved;
 
     public SeekBarPreference(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -100,7 +102,15 @@ public class SeekBarPreference extends DialogPreference
         seekBar = new SeekBar(context);
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
-            public void onProgressChanged(SeekBar seekBar, int value, boolean b) {
+            public void onProgressChanged(SeekBar seekBar, int value, boolean fromUser) {
+                if (valueTable != null) {
+                    if (fromUser) {
+                        moved = true;
+                    }
+                    showValue(shownValue(valueTable, value, currentValue, moved));
+                    return;
+                }
+
                 if (value < minValue) {
                     seekBar.setProgress(minValue);
                     return;
@@ -112,15 +122,7 @@ public class SeekBarPreference extends DialogPreference
                     return;
                 }
 
-                String t;
-                if (divisor != 1) {
-                    float floatValue = roundedValue / (float)divisor;
-                    t = String.format((Locale)null, "%.1f", floatValue);
-                }
-                else {
-                    t = String.valueOf(value);
-                }
-                valueText.setText(suffix == null ? t : t.concat(suffix.length() > 1 ? " "+suffix : suffix));
+                showValue(value);
             }
 
             @Override
@@ -130,28 +132,24 @@ public class SeekBarPreference extends DialogPreference
             public void onStopTrackingTouch(SeekBar seekBar) {}
         });
 
-        // With fine key steps, every key AbsSeekBar steps with (D-pad, +/-/=, numpad +/-: KEYCODE_NUMPAD_ADD/SUBTRACT) and
-        // TalkBack's scroll forward/backward go through keyStepTarget; ACTION_SET_PROGRESS is unchanged
-        seekBar.setOnKeyListener((v, keyCode, event) -> {
-            int direction = fineKeyStep == 0 || keyStepSize == 0 ? 0 :
-                    keyStepDirection(keyCode, seekBar.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
-            if (direction == 0) {
-                return false;
-            }
-            if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                stepProgress(direction > 0);
-            }
-            return true;
-        });
+        // AbsSeekBar's keys (D-pad, +/-/=, numpad +/-) step by the key increment, one notch with a value
+        // table; TalkBack's scroll forward/backward would step a twentieth of the range, so step one
+        // notch here too. ACTION_SET_PROGRESS is unchanged.
         seekBar.setAccessibilityDelegate(new View.AccessibilityDelegate() {
             @Override
             public boolean performAccessibilityAction(View host, int action, Bundle args) {
-                if (fineKeyStep != 0 && keyStepSize != 0 &&
+                if (valueTable != null &&
                         (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ||
                          action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
                     int before = seekBar.getProgress();
-                    stepProgress(action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
-                    return seekBar.getProgress() != before;
+                    int after = Math.max(0, Math.min(valueTable.length - 1,
+                            before + (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? 1 : -1)));
+                    if (after == before) {
+                        return false;
+                    }
+                    moved = true;
+                    seekBar.setProgress(after);
+                    return true;
                 }
                 return super.performAccessibilityAction(host, action, args);
             }
@@ -163,11 +161,7 @@ public class SeekBarPreference extends DialogPreference
             currentValue = getPersistedInt(defaultValue);
         }
 
-        seekBar.setMax(maxValue);
-        if (keyStepSize != 0) {
-            seekBar.setKeyProgressIncrement(keyStepSize);
-        }
-        seekBar.setProgress(currentValue);
+        applyToSeekBar();
 
         return layout;
     }
@@ -175,11 +169,42 @@ public class SeekBarPreference extends DialogPreference
     @Override
     protected void onBindDialogView(View v) {
         super.onBindDialogView(v);
-        seekBar.setMax(maxValue);
-        if (keyStepSize != 0) {
-            seekBar.setKeyProgressIncrement(keyStepSize);
+        applyToSeekBar();
+    }
+
+    private void applyToSeekBar() {
+        moved = false;
+        if (valueTable != null) {
+            seekBar.setMax(valueTable.length - 1);
+            seekBar.setKeyProgressIncrement(1);
+            seekBar.setProgress(nearestIndex(valueTable, currentValue));
+            // setProgress doesn't call back when the bar is already there
+            showValue(currentValue);
         }
-        seekBar.setProgress(currentValue);
+        else {
+            seekBar.setMax(maxValue);
+            if (keyStepSize != 0) {
+                seekBar.setKeyProgressIncrement(keyStepSize);
+            }
+            seekBar.setProgress(currentValue);
+        }
+    }
+
+    private void showValue(int value) {
+        String t;
+        if (divisor != 1) {
+            float floatValue = value / (float)divisor;
+            t = String.format((Locale)null, "%.1f", floatValue);
+        }
+        else {
+            t = String.valueOf(value);
+        }
+        t = suffix == null ? t : t.concat(suffix.length() > 1 ? " "+suffix : suffix);
+        valueText.setText(t);
+        if (valueTable != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // TalkBack reads the value, not the notch index
+            seekBar.setStateDescription(t);
+        }
     }
 
     @Override
@@ -194,64 +219,37 @@ public class SeekBarPreference extends DialogPreference
         }
     }
 
-    // Changes the range, e.g. the Video bitrate slider while PyroWave is the codec (5-3000 Mbps)
-    public void setRange(int min, int max, int step, int keyStep) {
-        minValue = min;
-        maxValue = max;
-        stepSize = step;
-        keyStepSize = keyStep;
-        currentValue = Math.max(min, Math.min(max, currentValue));
+    // Makes the bar step over `table` (ascending), e.g. the Video bitrate slider's notches, which
+    // differ while PyroWave is the codec; `value` is the stored value, which need not be an entry
+    public void setValueTable(int[] table, int value) {
+        valueTable = table;
+        currentValue = value;
         if (seekBar != null) {
-            seekBar.setMax(maxValue);
-            seekBar.setKeyProgressIncrement(keyStepSize != 0 ? keyStepSize : 1);
-            seekBar.setProgress(currentValue);
+            applyToSeekBar();
         }
     }
 
-    private void stepProgress(boolean up) {
-        seekBar.setProgress(keyStepTarget(seekBar.getProgress(), up, minValue, maxValue,
-                Math.max(stepSize, fineKeyStep), keyStepSize, fineKeyStepBelow));
+    // Index of the entry nearest to value (ties go to the lower entry)
+    static int nearestIndex(int[] table, int value) {
+        int best = 0;
+        for (int i = 1; i < table.length; i++) {
+            if (Math.abs((long) table[i] - value) < Math.abs((long) table[best] - value)) {
+                best = i;
+            }
+        }
+        return best;
     }
 
-    // +1 / -1 for the keys AbsSeekBar steps with (D-pad left/right mirrored in RTL), 0 for others
-    static int keyStepDirection(int keyCode, boolean rtl) {
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-                return rtl ? -1 : 1;
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-                return rtl ? 1 : -1;
-            case KeyEvent.KEYCODE_PLUS:
-            case KeyEvent.KEYCODE_EQUALS:
-            case KeyEvent.KEYCODE_NUMPAD_ADD:
-                return 1;
-            case KeyEvent.KEYCODE_MINUS:
-            case KeyEvent.KEYCODE_NUMPAD_SUBTRACT:
-                return -1;
-            default:
-                return 0;
-        }
-    }
-
-    // Below `below`, a D-pad / arrow press moves `fine` (at least the step size) instead of the key step
-    public void setFineKeyStep(int fine, int below) {
-        fineKeyStep = fine;
-        fineKeyStepBelow = below;
-    }
-
-    // The value one D-pad / arrow press moves to: `fine` steps below `below`, `coarse` steps above it,
-    // never jumping across `below`, within [min, max]
-    static int keyStepTarget(int value, boolean up, int min, int max, int fine, int coarse, int below) {
-        int next;
-        if (up) {
-            next = value < below ? Math.min(value + fine, below) : value + coarse;
-        }
-        else {
-            next = value <= below ? value - fine : Math.max(value - coarse, below);
-        }
-        return Math.max(min, Math.min(max, next));
+    // The value the dialog shows and saves: the stored one until the user moves the bar, then the notch
+    static int shownValue(int[] table, int index, int storedValue, boolean moved) {
+        return moved ? table[index] : storedValue;
     }
 
     public void setProgress(int progress) {
+        if (valueTable != null) {
+            setValueTable(valueTable, progress);
+            return;
+        }
         this.currentValue = progress;
         if (seekBar != null) {
             seekBar.setProgress(progress);
@@ -269,7 +267,16 @@ public class SeekBarPreference extends DialogPreference
         positiveButton.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View view) {
-                if (shouldPersist()) {
+                if (valueTable != null) {
+                    // An untouched bar keeps a stored value that isn't a notch
+                    if (moved && shouldPersist()) {
+                        int value = valueTable[seekBar.getProgress()];
+                        currentValue = value;
+                        persistInt(value);
+                        callChangeListener(value);
+                    }
+                }
+                else if (shouldPersist()) {
                     currentValue = seekBar.getProgress();
                     persistInt(seekBar.getProgress());
                     callChangeListener(seekBar.getProgress());
