@@ -8,7 +8,8 @@ import com.limelight.R;
 import com.limelight.utils.UiHelper;
 
 // The Video frame rate list. Its title shows the display's refresh rate when the chosen
-// frame rate doesn't fit it (neither is a whole multiple of the other), which judders.
+// frame rate doesn't fit it (neither is a whole multiple of the other), which judders, and the
+// display has no mode at its current resolution that fits either.
 public class FpsListPreference extends ListPreference {
     public FpsListPreference(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -30,10 +31,10 @@ public class FpsListPreference extends ListPreference {
         } catch (NumberFormatException e) {
             return title;
         }
-        float refreshHz = UiHelper.getDisplayRefreshRate(getContext());
-        if (UiHelper.isFrameRateMatched(fps, refreshHz)) {
+        if (UiHelper.canDisplayFitFrameRate(getContext(), fps)) {
             return title;
         }
+        float refreshHz = UiHelper.getDisplayRefreshRate(getContext());
         return getContext().getString(R.string.fps_title_display_mismatch, title,
                 UiHelper.formatRefreshRate(refreshHz));
     }

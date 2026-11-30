@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.LocaleList;
 import android.text.Html;
 import android.text.method.LinkMovementMethod;
+import android.view.Display;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -289,6 +290,32 @@ public class UiHelper {
     public static float getDisplayRefreshRate(Context context) {
         WindowManager windowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
         return windowManager != null ? windowManager.getDefaultDisplay().getRefreshRate() : 0;
+    }
+
+    // Whether the display can show a frame rate without judder: its current mode fits, or (M+)
+    // it has a mode at the current resolution with a refresh rate at or above the frame rate
+    // that fits, which the stream switches to (Game.prepareDisplayForRendering).
+    public static boolean canDisplayFitFrameRate(Context context, int fps) {
+        WindowManager windowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+        if (windowManager == null) {
+            return true;
+        }
+        Display display = windowManager.getDefaultDisplay();
+        if (isFrameRateMatched(fps, display.getRefreshRate())) {
+            return true;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Display.Mode current = display.getMode();
+            for (Display.Mode mode : display.getSupportedModes()) {
+                if (mode.getPhysicalWidth() == current.getPhysicalWidth() &&
+                        mode.getPhysicalHeight() == current.getPhysicalHeight() &&
+                        mode.getRefreshRate() >= fps &&
+                        isFrameRateMatched(fps, mode.getRefreshRate())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     // Whether a frame rate fits a refresh rate: one is a whole multiple of the other, within
