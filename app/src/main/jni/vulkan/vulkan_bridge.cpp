@@ -24,16 +24,21 @@ Java_com_limelight_binding_video_VulkanRendererBridge_nativeProbe(JNIEnv*, jclas
     return VulkanRenderer::probe() ? JNI_TRUE : JNI_FALSE;
 }
 
-extern "C" JNIEXPORT jboolean JNICALL
+extern "C" JNIEXPORT jint JNICALL
 Java_com_limelight_binding_video_VulkanRendererBridge_nativeProbePyrowave(JNIEnv*, jclass) {
-    return VulkanRenderer::probePyrowave() ? JNI_TRUE : JNI_FALSE;
+    // Bit 0: PyroWave 4:2:0 decodes here. Bit 1: so does 4:4:4.
+    bool chroma444 = false;
+    if (!VulkanRenderer::probePyrowave(&chroma444)) {
+        return 0;
+    }
+    return chroma444 ? 3 : 1;
 }
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_limelight_binding_video_VulkanRendererBridge_nativeCreate(
         JNIEnv* env, jclass, jobject outputSurface, jint streamWidth, jint streamHeight, jint streamFps,
         jint framePacing, jint jitterBuffer, jint ditherMode, jint colorspace, jboolean fullRange, jboolean tenBit,
-        jboolean pyrowave, jboolean pyrowaveCenterChroma, jint pyrowaveLateFrames, jboolean pyrowaveHoldLastFrame,
+        jboolean pyrowave, jboolean pyrowaveCenterChroma, jboolean pyrowave444, jint pyrowaveLateFrames, jboolean pyrowaveHoldLastFrame,
         jfloat displayRefreshHz,
         jstring traceDirectory, jboolean pyrowaveGpuBoost) {
     ANativeWindow* output = ANativeWindow_fromSurface(env, outputSurface);
@@ -53,6 +58,7 @@ Java_com_limelight_binding_video_VulkanRendererBridge_nativeCreate(
     config.tenBit = tenBit;
     config.pyrowave = pyrowave;
     config.pyrowaveCenterChroma = pyrowaveCenterChroma;
+    config.pyrowave444 = pyrowave444;
     config.pyrowaveLateFrames = pyrowaveLateFrames;
     config.pyrowaveHoldLastFrame = pyrowaveHoldLastFrame;
     config.displayRefreshHz = displayRefreshHz;

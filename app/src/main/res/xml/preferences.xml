@@ -412,6 +412,11 @@
             android:entryValues="@array/pyrowave_bitrate_values"
             android:summary="@string/summary_pyrowave_bitrate"
             android:defaultValue="150000" />
+        <CheckBoxPreference
+            android:key="checkbox_enable_yuv444"
+            android:title="@string/title_checkbox_enable_yuv444"
+            android:summary="@string/summary_checkbox_enable_yuv444"
+            android:defaultValue="false" />
         <ListPreference
             android:key="pyrowave_late_frames"
             android:title="@string/title_pyrowave_late_frames"

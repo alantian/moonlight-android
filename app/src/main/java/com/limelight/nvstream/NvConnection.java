@@ -335,6 +335,13 @@ public class NvConnection {
             }
         }
 
+        // As Moonlight Qt: 4:4:4 was asked for, but the host has none (4:2:0 is still offered)
+        if (pyrowaveOffered && (context.streamConfig.getSupportedVideoFormats() & MoonBridge.VIDEO_FORMAT_MASK_YUV444) != 0 &&
+                (context.serverCodecModeSupport & (MoonBridge.SCM_PYROWAVE_444 | MoonBridge.SCM_PYROWAVE_10BIT_444)) == 0) {
+            context.streamConfig.removeSupportedVideoFormats(MoonBridge.VIDEO_FORMAT_MASK_YUV444);
+            context.connListener.displayTransientMessage("Your host PC doesn't support YUV 4:4:4 streaming.");
+        }
+
         context.negotiatedHdr = (context.streamConfig.getSupportedVideoFormats() & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0;
         int hdrCodecModes = MoonBridge.SCM_HEVC_MAIN10 | MoonBridge.SCM_AV1_MAIN10;
         if (pyrowaveOffered) {

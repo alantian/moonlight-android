@@ -33,6 +33,8 @@ public class MoonBridge {
     public static final int VIDEO_FORMAT_MASK_AV1 = 0xF000;
     public static final int VIDEO_FORMAT_MASK_PYROWAVE = 0x0F000000;
     public static final int VIDEO_FORMAT_MASK_10BIT = 0x2200 | VIDEO_FORMAT_PYROWAVE_10BIT | VIDEO_FORMAT_PYROWAVE_10BIT_444;
+    // As Limelight.h's VIDEO_FORMAT_MASK_YUV444. This client offers no stock 4:4:4 format, only PyroWave's.
+    public static final int VIDEO_FORMAT_MASK_YUV444 = 0xCC04 | VIDEO_FORMAT_PYROWAVE_444 | VIDEO_FORMAT_PYROWAVE_10BIT_444;
 
     // Host codec support (serverCodecModeSupport)
     public static final int SCM_HEVC_MAIN10 = 0x00200;
