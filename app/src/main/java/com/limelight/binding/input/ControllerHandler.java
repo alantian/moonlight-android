@@ -909,6 +909,24 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             }
         }
 
+        // DualSense on hid-generic with a key layout written for hid-playstation
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+                context.vendorId == 0x054c && // Sony
+                context.productId == 0x0ce6 && // DualSense
+                leftTriggerRange != null && rightTriggerRange != null &&
+                leftTriggerRange.getFlat() != 0 && // hid-playstation sets no flat
+                !dev.hasKeys(KeyEvent.KEYCODE_BUTTON_THUMBR)[0] && // hid-generic has no BTN_THUMBR
+                getMotionRangeForJoystickAxis(dev, MotionEvent.AXIS_Z) != null &&
+                getMotionRangeForJoystickAxis(dev, MotionEvent.AXIS_RZ) != null) {
+            LimeLog.info("Detected DualSense with hid-playstation key layout on hid-generic");
+            context.isHidGenericDualSense = true;
+            context.rightStickXAxis = MotionEvent.AXIS_LTRIGGER;
+            context.rightStickYAxis = MotionEvent.AXIS_RTRIGGER;
+            context.leftTriggerAxis = MotionEvent.AXIS_Z;
+            context.rightTriggerAxis = MotionEvent.AXIS_RZ;
+            context.triggersIdleNegative = true;
+        }
+
         // Some devices have "hats" for d-pads
         InputDevice.MotionRange hatXRange = getMotionRangeForJoystickAxis(dev, MotionEvent.AXIS_HAT_X);
         InputDevice.MotionRange hatYRange = getMotionRangeForJoystickAxis(dev, MotionEvent.AXIS_HAT_Y);
@@ -1348,6 +1366,39 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 event.getKeyCode() == KeyEvent.KEYCODE_BUTTON_SELECT &&
                 (event.getScanCode() == 317 || context.isDualShockStandaloneTouchpad)) {
             return KeyEvent.KEYCODE_BUTTON_1;
+        }
+
+        if (context.isHidGenericDualSense) {
+            switch (event.getScanCode()) {
+                case 0x130:
+                    return KeyEvent.KEYCODE_BUTTON_X;
+                case 0x131:
+                    return KeyEvent.KEYCODE_BUTTON_A;
+                case 0x132:
+                    return KeyEvent.KEYCODE_BUTTON_B;
+                case 0x133:
+                    return KeyEvent.KEYCODE_BUTTON_Y;
+                case 0x134:
+                    return KeyEvent.KEYCODE_BUTTON_L1;
+                case 0x135:
+                    return KeyEvent.KEYCODE_BUTTON_R1;
+                case 0x136:
+                    return KeyEvent.KEYCODE_BUTTON_L2;
+                case 0x137:
+                    return KeyEvent.KEYCODE_BUTTON_R2;
+                case 0x138:
+                    return KeyEvent.KEYCODE_BUTTON_SELECT;
+                case 0x139:
+                    return KeyEvent.KEYCODE_BUTTON_START;
+                case 0x13A:
+                    return KeyEvent.KEYCODE_BUTTON_THUMBL;
+                case 0x13B:
+                    return KeyEvent.KEYCODE_BUTTON_THUMBR;
+                case 0x13C:
+                    return KeyEvent.KEYCODE_BUTTON_MODE;
+                case 0x13D:
+                    return KeyEvent.KEYCODE_BUTTON_1;
+            }
         }
 
         // Override mode button for 8BitDo controllers
@@ -1829,6 +1880,18 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         if (context.rightStickXAxis != -1 && context.rightStickYAxis != -1) {
             rsX = event.getAxisValue(context.rightStickXAxis);
             rsY = event.getAxisValue(context.rightStickYAxis);
+
+            if (context.isHidGenericDualSense) {
+                // These trigger axes read 0 until first reported, but the stick rests at 0.5
+                if (rsX != 0) {
+                    context.rightStickXAxisUsed = true;
+                }
+                if (rsY != 0) {
+                    context.rightStickYAxisUsed = true;
+                }
+                rsX = context.rightStickXAxisUsed ? rsX * 2 - 1 : 0;
+                rsY = context.rightStickYAxisUsed ? rsY * 2 - 1 : 0;
+            }
         }
 
         if (context.leftTriggerAxis != -1 && context.rightTriggerAxis != -1) {
@@ -2978,6 +3041,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         public boolean isNonStandardDualShock4;
         public boolean usesLinuxGamepadStandardFaceButtons;
+        public boolean isHidGenericDualSense;
+        public boolean rightStickXAxisUsed, rightStickYAxisUsed;
         public boolean isNonStandardXboxBtController;
         public boolean isServal;
         public boolean backIsStart;
