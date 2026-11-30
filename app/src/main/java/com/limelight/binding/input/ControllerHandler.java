@@ -2355,12 +2355,23 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         boolean vibrated = false;
 
         // Control-stream callback thread: use the snapshot (see inputDeviceContextSnapshot).
+        // The pair mix applies after RumbleShaper's feel and intensity, so both halves get the
+        // stronger of the motors the user would otherwise have felt; the device fallback keeps
+        // the unmixed values.
+        boolean joyConPair = isJoyConPair(controllerNumber);
         for (InputDeviceContext deviceContext : inputDeviceContextSnapshot) {
             if (deviceContext.controllerNumber == controllerNumber) {
                 foundMatchingDevice = true;
 
-                deviceContext.lowFreqMotor = lowFreqMotor;
-                deviceContext.highFreqMotor = highFreqMotor;
+                if ((joyConPair && JoyConRumble.isHalf(deviceContext.vendorId, deviceContext.productId))
+                        || JoyConRumble.isCombined(deviceContext.vendorId, deviceContext.productId)) {
+                    short both = JoyConRumble.stronger(lowFreqMotor, highFreqMotor);
+                    deviceContext.lowFreqMotor = both;
+                    deviceContext.highFreqMotor = both;
+                } else {
+                    deviceContext.lowFreqMotor = lowFreqMotor;
+                    deviceContext.highFreqMotor = highFreqMotor;
+                }
 
                 // Haptic feel on a wired DualSense: the voice coils play it instead of the motors
                 if (deviceContext.voiceCoilRumble) {
@@ -2409,6 +2420,21 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 rumbleSingleVibrator(deviceVibrator, lowFreqMotorAdjusted, highFreqMotorAdjusted);
             }
         }
+    }
+
+    /**
+     * A left and a right Joy-Con share this controller number, so they play as one controller ({@link JoyConRumble}).
+     * Runs on the control-stream and rumble-boost threads, so it reads the snapshot (see inputDeviceContextSnapshot).
+     */
+    private boolean isJoyConPair(short controllerNumber) {
+        boolean left = false;
+        boolean right = false;
+        for (InputDeviceContext context : inputDeviceContextSnapshot) {
+            if (!context.assignedControllerNumber || context.controllerNumber != controllerNumber) continue;
+            left |= JoyConRumble.isLeft(context.vendorId, context.productId);
+            right |= JoyConRumble.isRight(context.vendorId, context.productId);
+        }
+        return left && right;
     }
 
     public void handleRumbleTriggers(short controllerNumber, short leftTrigger, short rightTrigger) {
