@@ -397,9 +397,9 @@ public class ShortcutTrampoline extends Activity {
         finish();
     }
 
-    // Respect the global "Use Virtual Display" preference for new launches from shortcuts
+    // Respect "Use a virtual display on the host" (Automatic / Always / Never) for new launches
+    // from shortcuts
     private int getDefaultVirtualDisplayMode() {
-        return PreferenceConfiguration.readPreferences(this).useVirtualDisplay ?
-                StreamConfiguration.VIRTUAL_DISPLAY_ON : StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT;
+        return PreferenceConfiguration.readPreferences(this).virtualDisplayMode;
     }
 }

@@ -461,18 +461,19 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     public void onContextMenuClosed(Menu menu) {
     }
 
-    // Explicit "virtual display" choices send virtualDisplay=1. When virtual display is the
-    // default, the "primary display" alternatives send virtualDisplay=0. Otherwise (and when
-    // resuming) we omit the parameter so the host applies its own policy.
+    // Explicit "virtual display" choices send virtualDisplay=1. Otherwise a new launch follows
+    // "Use a virtual display on the host": Always (whose menu alternative is "primary display")
+    // and Never send virtualDisplay=0, Automatic omits it. Resuming always omits it, so the
+    // host applies its own policy. NvHTTP sends either value only to VirtualDisplayCapable hosts.
     private int getVirtualDisplayMode(boolean withVDisplay, boolean isResume) {
         if (withVDisplay) {
             return StreamConfiguration.VIRTUAL_DISPLAY_ON;
         }
-        else if (prefConfig.useVirtualDisplay && !isResume) {
-            return StreamConfiguration.VIRTUAL_DISPLAY_OFF;
+        else if (isResume || prefConfig.virtualDisplayMode == StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT) {
+            return StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT;
         }
         else {
-            return StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT;
+            return StreamConfiguration.VIRTUAL_DISPLAY_OFF;
         }
     }
 

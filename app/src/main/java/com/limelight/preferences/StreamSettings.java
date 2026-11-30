@@ -276,6 +276,10 @@ public class StreamSettings extends Activity {
         public void onCreate(Bundle savedInstanceState) {
             super.onCreate(savedInstanceState);
 
+            // Before binding: the new list keys would otherwise be stored with their defaults
+            PreferenceConfiguration.migrateOwnerSettings(
+                    PreferenceManager.getDefaultSharedPreferences(getActivity()));
+
             addPreferencesFromResource(R.xml.preferences);
             PreferenceScreen screen = getPreferenceScreen();
 

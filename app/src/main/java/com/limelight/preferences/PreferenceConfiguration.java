@@ -9,6 +9,7 @@ import android.provider.Settings;
 import android.view.Display;
 
 import com.limelight.binding.input.RumbleShaper;
+import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.jni.MoonBridge;
 
 public class PreferenceConfiguration {
@@ -47,8 +48,20 @@ public class PreferenceConfiguration {
     private static final String ENABLE_ULTRA_LOW_LATENCY_PREF_STRING = "checkbox_ultra_low_latency";
     private static final String BITRATE_PREF_OLD_STRING = "seekbar_bitrate";
     private static final String STRETCH_PREF_STRING = "checkbox_stretch_video";
-    private static final String USE_VIRTUAL_DISPLAY_PREF_STRING = "checkbox_use_virtual_display";
-    private static final String RESOLUTION_SCALE_FACTOR_PREF_STRING = "seekbar_resolution_scale_factor";
+    // "Use a virtual display on the host": Automatic / Always / Never, as Qt (virtualdisplay) and
+    // iOS (virtualDisplayMode). Replaces the checkbox below (on = Always, off = Automatic).
+    static final String VIRTUAL_DISPLAY_PREF_STRING = "list_virtual_display";
+    static final String LEGACY_USE_VIRTUAL_DISPLAY_PREF_STRING = "checkbox_use_virtual_display";
+    static final String VIRTUAL_DISPLAY_AUTOMATIC = "auto";
+    static final String VIRTUAL_DISPLAY_ALWAYS = "always";
+    static final String VIRTUAL_DISPLAY_NEVER = "never";
+    // "Host display scale": 50-300% in 25% steps (list), as Qt and iOS. Replaces the 20-200% slider
+    // (an int under the old key; the list stores a string, hence the new key).
+    static final String HOST_DISPLAY_SCALE_PREF_STRING = "list_host_display_scale";
+    static final String LEGACY_RESOLUTION_SCALE_FACTOR_PREF_STRING = "seekbar_resolution_scale_factor";
+    static final int MIN_HOST_DISPLAY_SCALE = 50;
+    static final int MAX_HOST_DISPLAY_SCALE = 300;
+    static final int HOST_DISPLAY_SCALE_STEP = 25;
     private static final String CLIENT_NAME_PREF_STRING = "edit_client_name";
     private static final String CLIENT_VRR_PREF_STRING = "checkbox_client_vrr";
     private static final String SOPS_PREF_STRING = "checkbox_enable_sops";
@@ -128,7 +141,6 @@ public class PreferenceConfiguration {
     private static final boolean DEFAULT_ENABLE_ULTRA_LOW_LATENCY = false;
     private static final boolean DEFAULT_PYROWAVE_GPU_BOOST = false;
     private static final boolean DEFAULT_STRETCH = false;
-    private static final boolean DEFAULT_USE_VIRTUAL_DISPLAY = false;
     private static final int DEFAULT_RESOLUTION_SCALE_FACTOR = 100;
     private static final boolean DEFAULT_SOPS = true;
     private static final boolean DEFAULT_DISABLE_TOASTS = false;
@@ -209,6 +221,8 @@ public class PreferenceConfiguration {
     public int deadzonePercentage;
     public int oscOpacity;
     public boolean stretchVideo, useVirtualDisplay, enableSops, playHostAudio, disableWarnings;
+    // StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT (Automatic), _ON (Always) or _OFF (Never)
+    public int virtualDisplayMode;
     public int resolutionScaleFactor;
     public String clientNameOverride;
     public boolean clientVrrRequested;
@@ -517,6 +531,48 @@ public class PreferenceConfiguration {
         }
     }
 
+    // Host display scale from any stored value: 50-300%, rounded to the nearest 25%
+    static int normalizeHostDisplayScale(int percent) {
+        int rounded = Math.round(percent / (float) HOST_DISPLAY_SCALE_STEP) * HOST_DISPLAY_SCALE_STEP;
+        return Math.max(MIN_HOST_DISPLAY_SCALE, Math.min(MAX_HOST_DISPLAY_SCALE, rounded));
+    }
+
+    // One-time migrations of the 2026-11-30 settings changes. Only older versions write the old
+    // keys, so a present old key always wins; it is removed once read, so later calls do nothing.
+    // Must run before the settings screen binds (it would store the new keys' defaults).
+    public static void migrateOwnerSettings(SharedPreferences prefs) {
+        SharedPreferences.Editor editor = null;
+
+        if (prefs.contains(LEGACY_USE_VIRTUAL_DISPLAY_PREF_STRING)) {
+            boolean on = false;
+            try {
+                on = prefs.getBoolean(LEGACY_USE_VIRTUAL_DISPLAY_PREF_STRING, false);
+            } catch (ClassCastException ignored) {
+            }
+            editor = prefs.edit();
+            editor.putString(VIRTUAL_DISPLAY_PREF_STRING, on ? VIRTUAL_DISPLAY_ALWAYS : VIRTUAL_DISPLAY_AUTOMATIC);
+            editor.remove(LEGACY_USE_VIRTUAL_DISPLAY_PREF_STRING);
+        }
+
+        if (prefs.contains(LEGACY_RESOLUTION_SCALE_FACTOR_PREF_STRING)) {
+            int percent = DEFAULT_RESOLUTION_SCALE_FACTOR;
+            try {
+                percent = prefs.getInt(LEGACY_RESOLUTION_SCALE_FACTOR_PREF_STRING, DEFAULT_RESOLUTION_SCALE_FACTOR);
+            } catch (ClassCastException ignored) {
+            }
+            if (editor == null) {
+                editor = prefs.edit();
+            }
+            editor.putString(HOST_DISPLAY_SCALE_PREF_STRING,
+                    Integer.toString(normalizeHostDisplayScale(percent)));
+            editor.remove(LEGACY_RESOLUTION_SCALE_FACTOR_PREF_STRING);
+        }
+
+        if (editor != null) {
+            editor.apply();
+        }
+    }
+
     private static int getPyroWaveBitrateValue(SharedPreferences prefs) {
         try {
             int kbps = Integer.parseInt(prefs.getString(PYROWAVE_BITRATE_PREF_STRING,
@@ -764,6 +820,8 @@ public class PreferenceConfiguration {
             prefs.edit().putBoolean(GAMEPAD_MOTION_SENSORS_PREF_STRING, false).apply();
         }
 
+        migrateOwnerSettings(prefs);
+
         // This must happen after the preferences migration to ensure the preferences are populated
         config.bitrate = prefs.getInt(BITRATE_PREF_STRING, prefs.getInt(BITRATE_PREF_OLD_STRING, 0) * 1000);
         if (config.bitrate == 0) {
@@ -801,8 +859,24 @@ public class PreferenceConfiguration {
 
         // Checkbox preferences
         config.disableWarnings = prefs.getBoolean(DISABLE_TOASTS_PREF_STRING, DEFAULT_DISABLE_TOASTS);
-        config.useVirtualDisplay = prefs.getBoolean(USE_VIRTUAL_DISPLAY_PREF_STRING, DEFAULT_USE_VIRTUAL_DISPLAY);
-        config.resolutionScaleFactor = prefs.getInt(RESOLUTION_SCALE_FACTOR_PREF_STRING, DEFAULT_RESOLUTION_SCALE_FACTOR);
+        switch (prefs.getString(VIRTUAL_DISPLAY_PREF_STRING, VIRTUAL_DISPLAY_AUTOMATIC)) {
+            case VIRTUAL_DISPLAY_ALWAYS:
+                config.virtualDisplayMode = StreamConfiguration.VIRTUAL_DISPLAY_ON;
+                break;
+            case VIRTUAL_DISPLAY_NEVER:
+                config.virtualDisplayMode = StreamConfiguration.VIRTUAL_DISPLAY_OFF;
+                break;
+            default:
+                config.virtualDisplayMode = StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT;
+                break;
+        }
+        config.useVirtualDisplay = config.virtualDisplayMode == StreamConfiguration.VIRTUAL_DISPLAY_ON;
+        try {
+            config.resolutionScaleFactor = normalizeHostDisplayScale(Integer.parseInt(
+                    prefs.getString(HOST_DISPLAY_SCALE_PREF_STRING, Integer.toString(DEFAULT_RESOLUTION_SCALE_FACTOR))));
+        } catch (NumberFormatException e) {
+            config.resolutionScaleFactor = DEFAULT_RESOLUTION_SCALE_FACTOR;
+        }
         config.enableUltraLowLatency = prefs.getBoolean(ENABLE_ULTRA_LOW_LATENCY_PREF_STRING, DEFAULT_ENABLE_ULTRA_LOW_LATENCY);
         config.enableSops = prefs.getBoolean(SOPS_PREF_STRING, DEFAULT_SOPS);
         config.clientNameOverride = prefs.getString(CLIENT_NAME_PREF_STRING, "").trim();
