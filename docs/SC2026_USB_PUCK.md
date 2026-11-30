@@ -9,7 +9,7 @@ It does not support the 2015 Steam Controller receiver (28de:1142).
 1. Pair the controller to the puck with Steam first. Pairing and firmware updates remain
    Steam operations; Moonlight consumes the already-paired connection.
 2. Connect the puck to the Android device's USB host/OTG port (a powered hub may be needed).
-   Enable **USB gamepad driver** and grant Android's USB permission when starting a stream.
+   Keep **Xbox 360/One USB gamepad driver** (Gamepad Settings, on by default) enabled and grant Android's USB permission when starting a stream.
    The **Steam Controller (2026) over Bluetooth** option may be off. Do not connect the
    same controller through both transports while testing.
 3. On Windows, select Vibepollo's **Steam Controller (VHF)** profile (`vhf_sc26`). The host
