@@ -26,7 +26,7 @@ Contents:
   [Remote Monitor and Remote Input](#remote-monitor-and-remote-input-tiles)
 - PyroWave: [codec](#pyrowave-codec) · [link calibration](#pyrowave-link-calibration) ·
   [late frames](#pyrowave-late-frames) · [Hold Last Good PyroWave Frame](#hold-last-good-pyrowave-frame) ·
-  [GPU boost](#pyrowave-gpu-boost)
+  [YUV 4:4:4](#yuv-444-pyrowave) · [GPU boost](#pyrowave-gpu-boost)
 - Audio: [Dolby passthrough](#dolby-audio-passthrough) · [AAudio output](#aaudio-low-latency-audio-output)
 - Video: [Ultra Low Latency](#ultra-low-latency-decoder-options) ·
   [Vulkan renderer, host frame timing and dithering](#vulkan-renderer-host-frame-timing-and-dithering)
@@ -296,6 +296,28 @@ Settings > Advanced Settings > **Hold Last Good PyroWave Frame** (off by default
 When packets are missing, Moonlight briefly keeps showing the most recent complete frame instead of
 a damaged one. If the loss continues, it goes back to showing partial frames after about 100 ms.
 Frames cut short by **PyroWave late frames** are not held.
+
+### YUV 4:4:4 (PyroWave)
+
+*Only with PyroWave, on Vibeshine hosts that offer PyroWave 4:4:4.*
+
+Settings > Advanced Settings > **YUV 4:4:4 (PyroWave)** (off by default).
+
+It streams color at full resolution instead of 4:2:0, which makes small text and colored edges
+sharper. 4:4:4 needs more data for the same quality: raise **Video bitrate** if the picture gets
+softer.
+The setting does nothing with H.264, HEVC or AV1.
+
+**What to expect.**
+
+- To check that it is in use, turn on **Show performance stats while streaming**: the "Decoder" line
+  then reads "PyroWave 4:4:4". If it reads "PyroWave", the stream is 4:2:0.
+- On a host without PyroWave 4:4:4, Moonlight shows "Your host PC doesn't support YUV 4:4:4
+  streaming." and streams 4:2:0.
+- On a device that cannot decode it, Moonlight shows "This device can't decode PyroWave 4:4:4. The
+  stream will use 4:2:0."
+- With HDR on, a host that has 10-bit PyroWave but not 10-bit 4:4:4 streams 10-bit 4:2:0, without a
+  message.
 
 ### PyroWave GPU boost
 

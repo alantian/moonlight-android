@@ -400,6 +400,11 @@
             android:entryValues="@array/video_format_values"
             android:summary="@string/summary_video_format"
             android:defaultValue="auto" />
+        <CheckBoxPreference
+            android:key="checkbox_enable_yuv444"
+            android:title="@string/title_checkbox_enable_yuv444"
+            android:summary="@string/summary_checkbox_enable_yuv444"
+            android:defaultValue="false" />
         <ListPreference
             android:key="pyrowave_late_frames"
             android:title="@string/title_pyrowave_late_frames"

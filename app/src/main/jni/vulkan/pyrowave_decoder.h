@@ -57,8 +57,8 @@ struct PyrowaveDeviceFeatures {
     bool query(const VkApi& vk, VkPhysicalDevice device, uint32_t apiVersion);
 };
 
-// A decoded picture: a full size Y plane and half size Cb and Cr planes, which stay in the
-// GENERAL layout
+// A decoded picture: a full size Y plane and Cb and Cr planes (half size for 4:2:0, full size
+// for 4:4:4), which stay in the GENERAL layout
 struct PyrowavePlanes {
     VkImage images[3] {};
     VkDeviceMemory memory[3] {};
@@ -92,9 +92,11 @@ public:
         std::mutex* queueMutex = nullptr;
     };
 
-    // Null if PyroWave can't decode on this device. width and height must be even.
+    // Null if PyroWave can't decode on this device. For 4:2:0, width and height must be even.
+    // chroma444 is the negotiated chroma (VIDEO_FORMAT_PYROWAVE_444 / _10BIT_444); the stream
+    // must keep to it.
     static std::unique_ptr<PyrowaveDecoder> create(const VkApi& vk, const DeviceInfo& info, int width, int height,
-                                                   bool tenBit);
+                                                   bool tenBit, bool chroma444);
 
     // The GPU must be done with the planes
     ~PyrowaveDecoder();
@@ -108,6 +110,7 @@ public:
     uint32_t width() const { return width_; }
     uint32_t height() const { return height_; }
     bool tenBit() const { return tenBit_; }
+    bool chroma444() const { return chroma444_; }
     bool fragmentPath() const { return fragmentPath_; }
 
     // Whether a frame is whole. Matches MoonBridge.PARTIAL_KIND_*.
@@ -161,7 +164,7 @@ public:
 private:
     PyrowaveDecoder(const VkApi& vk, const DeviceInfo& info);
 
-    bool init(int width, int height, bool tenBit);
+    bool init(int width, int height, bool tenBit, bool chroma444);
     bool createDecoder();
     // Whether the decoder now decodes the size a frame's sequence header announced (the parser
     // found it differs from the decoder's), once enough frames in a row agreed on it
@@ -169,8 +172,9 @@ private:
     PyrowavePlanes* acquirePlanes();
     bool createPlanes(PyrowavePlanes& planes);
     void destroyPlanes(PyrowavePlanes& planes);
-    uint32_t planeWidth(int plane) const { return plane == 0 ? width_ : width_ / 2; }
-    uint32_t planeHeight(int plane) const { return plane == 0 ? height_ : height_ / 2; }
+    // Size of a plane of planes made at width x height
+    uint32_t planeWidth(int plane, uint32_t width) const { return plane == 0 || chroma444_ ? width : width / 2; }
+    uint32_t planeHeight(int plane, uint32_t height) const { return plane == 0 || chroma444_ ? height : height / 2; }
 
     const VkApi& vk_;
     const DeviceInfo info_;
@@ -193,6 +197,7 @@ private:
     bool pendingChroma444_ = false;
     uint32_t pendingFrames_ = 0;
     bool tenBit_ = false;
+    bool chroma444_ = false;
     bool fragmentPath_ = false;
     VkFormat format_ = VK_FORMAT_UNDEFINED;
     VkImageUsageFlags usage_ = 0;

@@ -130,6 +130,10 @@ public class PreferenceConfiguration {
     private static final String JITTER_BUFFER_PREF_STRING = "jitter_buffer";
     private static final String PYROWAVE_LATE_FRAMES_PREF_STRING = "pyrowave_late_frames";
     private static final String PYROWAVE_GPU_BOOST_PREF_STRING = "checkbox_pyrowave_gpu_boost";
+    // "YUV 4:4:4 (PyroWave)": default off, as Moonlight Qt's "Enable YUV 4:4:4" and iOS's
+    // "YUV 4:4:4 (PyroWave)". Only PyroWave offers 4:4:4 on Android.
+    private static final String PYROWAVE_YUV444_PREF_STRING = "checkbox_enable_yuv444";
+    private static final boolean DEFAULT_PYROWAVE_YUV444 = false;
     // Same key, label and default (off) as Moonlight Qt and iOS (moonlight-pyrowave
     // core/pyrowaveholdlastframe.h, PyroWaveHoldLastFrame::SettingKey)
     static final String PYROWAVE_HOLD_LAST_FRAME_PREF_STRING = "pyroWaveHoldLastFrame";
@@ -297,6 +301,8 @@ public class PreferenceConfiguration {
     public boolean fullRange;
     // PyroWave: keep the GPU's clock up between decodes, for faster and steadier ones
     public boolean pyrowaveGpuBoost;
+    // PyroWave: offer 4:4:4 (falls back to 4:2:0 where the host or this device can't)
+    public boolean enableYuv444;
     public boolean gamepadMotionSensors;
     public boolean gamepadTouchpadAsMouse;
     public boolean gamepadMotionSensorsFallbackToDevice;
@@ -991,6 +997,7 @@ public class PreferenceConfiguration {
         config.reduceRefreshRate = prefs.getBoolean(REDUCE_REFRESH_RATE_PREF_STRING, DEFAULT_REDUCE_REFRESH_RATE);
         config.fullRange = prefs.getBoolean(FULL_RANGE_PREF_STRING, DEFAULT_FULL_RANGE);
         config.pyrowaveGpuBoost = prefs.getBoolean(PYROWAVE_GPU_BOOST_PREF_STRING, DEFAULT_PYROWAVE_GPU_BOOST);
+        config.enableYuv444 = prefs.getBoolean(PYROWAVE_YUV444_PREF_STRING, DEFAULT_PYROWAVE_YUV444);
         config.gamepadTouchpadAsMouse = prefs.getBoolean(GAMEPAD_TOUCHPAD_AS_MOUSE_PREF_STRING, DEFAULT_GAMEPAD_TOUCHPAD_AS_MOUSE);
         config.gamepadMotionSensors = prefs.getBoolean(GAMEPAD_MOTION_SENSORS_PREF_STRING, DEFAULT_GAMEPAD_MOTION_SENSORS);
         config.gamepadMotionSensorsFallbackToDevice = prefs.getBoolean(GAMEPAD_MOTION_FALLBACK_PREF_STRING, DEFAULT_GAMEPAD_MOTION_FALLBACK);

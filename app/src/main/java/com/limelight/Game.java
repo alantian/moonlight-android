@@ -522,6 +522,20 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             if (willStreamHdr) {
                 supportedVideoFormats |= MoonBridge.VIDEO_FORMAT_PYROWAVE_10BIT;
             }
+            // 4:4:4 only when asked for and this device decodes it, as Moonlight Qt. 4:2:0 stays
+            // offered: moonlight-common-c prefers 10-bit 4:4:4, then 10-bit 4:2:0, then 8-bit
+            // 4:4:4, among what the host supports (NvConnection warns if it has no 4:4:4).
+            if (prefConfig.enableYuv444) {
+                if (decoderRenderer.isPyrowave444Supported()) {
+                    supportedVideoFormats |= MoonBridge.VIDEO_FORMAT_PYROWAVE_444;
+                    if (willStreamHdr) {
+                        supportedVideoFormats |= MoonBridge.VIDEO_FORMAT_PYROWAVE_10BIT_444;
+                    }
+                }
+                else {
+                    Toast.makeText(this, "This device can't decode PyroWave 4:4:4. The stream will use 4:2:0.", Toast.LENGTH_LONG).show();
+                }
+            }
         }
 
         int gamepadMask = ControllerHandler.getAttachedControllerMask(this);

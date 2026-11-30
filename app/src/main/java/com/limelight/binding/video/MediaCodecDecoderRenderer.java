@@ -465,6 +465,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && VulkanRendererBridge.isPyrowaveSupported();
     }
 
+    // PyroWave 4:4:4 (8-bit and 10-bit) decodes in the Vulkan renderer here
+    public boolean isPyrowave444Supported() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && VulkanRendererBridge.isPyrowave444Supported();
+    }
+
     public boolean isAv1Main10Supported() {
         if (av1Decoder == null) {
             return false;
@@ -589,7 +594,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 getPreferredColorSpace(),
                 getPreferredColorRange() == MoonBridge.COLOR_RANGE_FULL,
                 (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0,
-                pyrowave, pyrowaveCenterChroma, prefs.pyrowaveLateFrames, prefs.pyrowaveHoldLastFrame,
+                pyrowave, pyrowaveCenterChroma,
+                pyrowave && (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_YUV444) != 0,
+                prefs.pyrowaveLateFrames, prefs.pyrowaveHoldLastFrame,
                 getDisplayRefreshRate(),
                 getPacerTraceDirectory(), prefs.pyrowaveGpuBoost);
         if (renderer != null) {
@@ -1626,7 +1633,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 } else if ((videoFormat & MoonBridge.VIDEO_FORMAT_MASK_AV1) != 0) {
                     decoder = av1Decoder.getName();
                 } else if (pyrowave) {
-                    decoder = "PyroWave";
+                    // As Moonlight Qt's codec name, so the user can see 4:4:4 was negotiated
+                    decoder = (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_YUV444) != 0 ? "PyroWave 4:4:4" : "PyroWave";
                 } else {
                     decoder = "(unknown)";
                 }
