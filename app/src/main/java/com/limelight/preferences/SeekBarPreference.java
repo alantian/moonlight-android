@@ -10,6 +10,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.View.OnClickListener;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
@@ -129,20 +130,31 @@ public class SeekBarPreference extends DialogPreference
             public void onStopTrackingTouch(SeekBar seekBar) {}
         });
 
+        // With fine key steps, every key AbsSeekBar steps with (D-pad, +/-/=, numpad +/-: KEYCODE_NUMPAD_ADD/SUBTRACT) and
+        // TalkBack's scroll forward/backward go through keyStepTarget; ACTION_SET_PROGRESS is unchanged
         seekBar.setOnKeyListener((v, keyCode, event) -> {
-            if (fineKeyStep == 0 || keyStepSize == 0 ||
-                    (keyCode != KeyEvent.KEYCODE_DPAD_LEFT && keyCode != KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            int direction = fineKeyStep == 0 || keyStepSize == 0 ? 0 :
+                    keyStepDirection(keyCode, seekBar.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
+            if (direction == 0) {
                 return false;
             }
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                boolean up = keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
-                if (seekBar.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
-                    up = !up;
-                }
-                seekBar.setProgress(keyStepTarget(seekBar.getProgress(), up, minValue, maxValue,
-                        Math.max(stepSize, fineKeyStep), keyStepSize, fineKeyStepBelow));
+                stepProgress(direction > 0);
             }
             return true;
+        });
+        seekBar.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public boolean performAccessibilityAction(View host, int action, Bundle args) {
+                if (fineKeyStep != 0 && keyStepSize != 0 &&
+                        (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ||
+                         action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+                    int before = seekBar.getProgress();
+                    stepProgress(action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+                    return seekBar.getProgress() != before;
+                }
+                return super.performAccessibilityAction(host, action, args);
+            }
         });
 
         layout.addView(seekBar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -193,6 +205,30 @@ public class SeekBarPreference extends DialogPreference
             seekBar.setMax(maxValue);
             seekBar.setKeyProgressIncrement(keyStepSize != 0 ? keyStepSize : 1);
             seekBar.setProgress(currentValue);
+        }
+    }
+
+    private void stepProgress(boolean up) {
+        seekBar.setProgress(keyStepTarget(seekBar.getProgress(), up, minValue, maxValue,
+                Math.max(stepSize, fineKeyStep), keyStepSize, fineKeyStepBelow));
+    }
+
+    // +1 / -1 for the keys AbsSeekBar steps with (D-pad left/right mirrored in RTL), 0 for others
+    static int keyStepDirection(int keyCode, boolean rtl) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                return rtl ? -1 : 1;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                return rtl ? 1 : -1;
+            case KeyEvent.KEYCODE_PLUS:
+            case KeyEvent.KEYCODE_EQUALS:
+            case KeyEvent.KEYCODE_NUMPAD_ADD:
+                return 1;
+            case KeyEvent.KEYCODE_MINUS:
+            case KeyEvent.KEYCODE_NUMPAD_SUBTRACT:
+                return -1;
+            default:
+                return 0;
         }
     }
 

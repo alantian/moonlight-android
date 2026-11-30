@@ -2,6 +2,8 @@ package com.limelight.preferences;
 
 import static org.junit.Assert.assertEquals;
 
+import android.view.KeyEvent;
+
 import org.junit.Test;
 
 // SeekBarPreference.keyStepTarget: the Video bitrate slider's D-pad / arrow steps (1 Mbps below
@@ -54,5 +56,20 @@ public class BitrateKeyStepTest {
         assertEquals(55000, SeekBarPreference.keyStepTarget(50000, true, 5000, max, Math.max(pw, FINE), COARSE, BELOW));
         assertEquals(45000, SeekBarPreference.keyStepTarget(50000, false, 5000, max, Math.max(pw, FINE), COARSE, BELOW));
         assertEquals(max, SeekBarPreference.keyStepTarget(2990000, true, 5000, max, Math.max(pw, FINE), COARSE, BELOW));
+    }
+
+    @Test
+    public void keysAbsSeekBarStepsWith() {
+        assertEquals(1, SeekBarPreference.keyStepDirection(KeyEvent.KEYCODE_DPAD_RIGHT, false));
+        assertEquals(-1, SeekBarPreference.keyStepDirection(KeyEvent.KEYCODE_DPAD_LEFT, false));
+        assertEquals(-1, SeekBarPreference.keyStepDirection(KeyEvent.KEYCODE_DPAD_RIGHT, true));
+        assertEquals(1, SeekBarPreference.keyStepDirection(KeyEvent.KEYCODE_DPAD_LEFT, true));
+        assertEquals(1, SeekBarPreference.keyStepDirection(KeyEvent.KEYCODE_PLUS, false));
+        assertEquals(1, SeekBarPreference.keyStepDirection(KeyEvent.KEYCODE_EQUALS, true));
+        assertEquals(1, SeekBarPreference.keyStepDirection(KeyEvent.KEYCODE_NUMPAD_ADD, false));
+        assertEquals(-1, SeekBarPreference.keyStepDirection(KeyEvent.KEYCODE_MINUS, false));
+        assertEquals(-1, SeekBarPreference.keyStepDirection(KeyEvent.KEYCODE_NUMPAD_SUBTRACT, true));
+        assertEquals(0, SeekBarPreference.keyStepDirection(KeyEvent.KEYCODE_DPAD_UP, false));
+        assertEquals(0, SeekBarPreference.keyStepDirection(KeyEvent.KEYCODE_ENTER, false));
     }
 }
