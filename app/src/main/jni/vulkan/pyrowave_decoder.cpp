@@ -639,6 +639,20 @@ void PyrowaveDecoder::release(PyrowavePlanes* planes) {
     planes->inUse = false;
 }
 
+namespace {
+    // Frames in a row that may get no planes because they couldn't be made before the stream is
+    // stopped: a passing shortage clears up within a few, and the picture is frozen meanwhile
+    constexpr uint32_t kPlaneFailureLimit = 10;
+}
+
+void PyrowaveDecoder::notePlaneFailure() {
+    if (++planeFailures_ >= kPlaneFailureLimit && !planesUnavailable_) {
+        ALOGE("Planes couldn't be made for %u frames in a row (%ux%u, %s, %s)", planeFailures_, width_, height_,
+              chroma444_ ? "4:4:4" : "4:2:0", tenBit_ ? "10-bit" : "8-bit");
+        planesUnavailable_ = true;
+    }
+}
+
 PyrowavePlanes* PyrowaveDecoder::acquirePlanes() {
     PyrowavePlanes* planes = nullptr;
     {
@@ -651,6 +665,7 @@ PyrowavePlanes* PyrowaveDecoder::acquirePlanes() {
             }
         }
         if (planes && planes->width == width_ && planes->height == height_) {
+            planeFailures_ = 0;
             return planes;
         }
     }
@@ -659,10 +674,12 @@ PyrowavePlanes* PyrowaveDecoder::acquirePlanes() {
         destroyPlanes(*planes);
         if (!createPlanes(*planes)) {
             destroyPlanes(*planes);
+            notePlaneFailure();
             std::lock_guard<std::mutex> lock(poolMutex_);
             planes->inUse = false;
             return nullptr;
         }
+        planeFailures_ = 0;
         return planes;
     }
     {
@@ -679,10 +696,12 @@ PyrowavePlanes* PyrowaveDecoder::acquirePlanes() {
     // Only this thread adds planes, so they stay at the back while they're made
     if (!createPlanes(*planes)) {
         destroyPlanes(*planes);
+        notePlaneFailure();
         std::lock_guard<std::mutex> lock(poolMutex_);
         planes_.pop_back();
         return nullptr;
     }
+    planeFailures_ = 0;
     return planes;
 }
 

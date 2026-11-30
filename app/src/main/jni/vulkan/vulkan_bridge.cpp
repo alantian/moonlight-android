@@ -154,6 +154,12 @@ Java_com_limelight_binding_video_VulkanRendererBridge_nativeTakePyrowaveGeometry
     return renderer ? renderer->takePyrowaveGeometryEvent() : 0;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_limelight_binding_video_VulkanRendererBridge_nativeIsPyrowavePlanesUnavailable(JNIEnv*, jclass, jlong handle) {
+    VulkanRenderer* renderer = fromHandle(handle);
+    return renderer && renderer->pyrowavePlanesUnavailable() ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_limelight_binding_video_VulkanRendererBridge_nativeGetPyrowaveGeometryError(JNIEnv* env, jclass,
                                                                                       jlong handle) {

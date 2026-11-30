@@ -117,6 +117,10 @@ public:
     int takePyrowaveGeometryEvent();
     std::string pyrowaveGeometryError() const;
 
+    // Whether PyroWave planes couldn't be made for many frames in a row, so the picture is frozen
+    // (PyrowaveDecoder::planesUnavailable()). Same thread as submitPyrowaveFrame().
+    bool pyrowavePlanesUnavailable() const;
+
     void setHdrMode(bool enabled, const uint8_t* metadata, size_t metadataLength);
 
     // Network timing of a frame, for pacer traces

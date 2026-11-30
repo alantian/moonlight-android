@@ -160,6 +160,15 @@ public class VulkanRendererBridge {
         return handle != 0 ? nativeGetPyrowaveGeometryError(handle) : "";
     }
 
+    /**
+     * Whether PyroWave planes to decode into couldn't be made (out of GPU memory, most likely
+     * with 4:4:4 at a high resolution) for many frames in a row, so the picture is frozen. Stays
+     * set. Call on the thread that submits frames.
+     */
+    public boolean isPyrowavePlanesUnavailable() {
+        return handle != 0 && nativeIsPyrowavePlanesUnavailable(handle);
+    }
+
     /** Surface for the decoder to render into (null for PyroWave) */
     public Surface getDecoderSurface() {
         return decoderSurface;
@@ -235,6 +244,7 @@ public class VulkanRendererBridge {
                                                             int criticalPackets, int partialKind);
     private static native int nativeTakePyrowaveGeometryEvent(long handle);
     private static native String nativeGetPyrowaveGeometryError(long handle);
+    private static native boolean nativeIsPyrowavePlanesUnavailable(long handle);
     private static native Surface nativeGetDecoderSurface(long handle);
     private static native boolean nativeIsTracing(long handle);
     private static native void nativeNoteReceived(long handle, long hostPtsUs, long receiveTimeUs, long enqueueTimeUs);
