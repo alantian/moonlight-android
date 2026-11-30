@@ -640,14 +640,21 @@ void PyrowaveDecoder::release(PyrowavePlanes* planes) {
 }
 
 namespace {
-    // Frames in a row that may get no planes because they couldn't be made before the stream is
-    // stopped: a passing shortage clears up within a few, and the picture is frozen meanwhile
+    // A run of frames that get no planes because they couldn't be made stops the stream once it
+    // is this many frames and this long: a passing shortage clears up within a few frames, and
+    // at a high frame rate 10 frames alone would be a very short squeeze
     constexpr uint32_t kPlaneFailureLimit = 10;
+    constexpr int64_t kPlaneFailureMinNs = 1000000000;
 }
 
 void PyrowaveDecoder::notePlaneFailure() {
-    if (++planeFailures_ >= kPlaneFailureLimit && !planesUnavailable_) {
-        ALOGE("Planes couldn't be made for %u frames in a row (%ux%u, %s, %s)", planeFailures_, width_, height_,
+    const int64_t now = nowNs();
+    if (planeFailures_++ == 0) {
+        firstPlaneFailureNs_ = now;
+    }
+    if (!planesUnavailable_ && planeFailures_ >= kPlaneFailureLimit && now - firstPlaneFailureNs_ >= kPlaneFailureMinNs) {
+        ALOGE("Planes couldn't be made for %u frames in a row over %lld ms (%ux%u, %s, %s)", planeFailures_,
+              static_cast<long long>((now - firstPlaneFailureNs_) / 1000000), width_, height_,
               chroma444_ ? "4:4:4" : "4:2:0", tenBit_ ? "10-bit" : "8-bit");
         planesUnavailable_ = true;
     }

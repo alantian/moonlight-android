@@ -161,9 +161,9 @@ public class VulkanRendererBridge {
     }
 
     /**
-     * Whether PyroWave planes to decode into couldn't be made (out of GPU memory, most likely
-     * with 4:4:4 at a high resolution) for many frames in a row, so the picture is frozen. Stays
-     * set. Call on the thread that submits frames.
+     * Whether PyroWave planes to decode into couldn't be made (usually out of GPU memory, most
+     * likely with 4:4:4 at a high resolution) for at least 10 frames in a row over at least a
+     * second, so the picture is frozen. Stays set. Call on the thread that submits frames.
      */
     public boolean isPyrowavePlanesUnavailable() {
         return handle != 0 && nativeIsPyrowavePlanesUnavailable(handle);

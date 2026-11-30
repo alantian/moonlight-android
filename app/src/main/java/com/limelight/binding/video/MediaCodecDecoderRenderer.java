@@ -2111,11 +2111,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 break;
         }
 
-        // Frames that keep finding no GPU memory for their planes would leave the picture
+        // Frames that keep getting no planes (usually out of GPU memory) would leave the picture
         // frozen without a word, so stop the stream and say why instead
         if (!submitted && !reportedPyrowavePlanes && vulkan.isPyrowavePlanesUnavailable()) {
             reportedPyrowavePlanes = true;
-            LimeLog.severe("PyroWave: out of GPU memory for decoded frames");
+            LimeLog.severe("PyroWave: decoded-frame planes couldn't be created");
             crashListener.notifyStreamFailure(activity.getString(R.string.pyrowave_planes_unavailable));
             return MoonBridge.DR_OK;
         }

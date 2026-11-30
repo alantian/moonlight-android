@@ -242,10 +242,11 @@ value was moved into **Video bitrate** (the old 150 Mbps default became 200 Mbps
   "Decoder" line then reads "PyroWave".
 - If many packets are lost, a warning ending in "Reduce bitrate to prevent shimmering" appears.
   Lower **Video bitrate**, or run the calibration again.
-- If the device cannot get enough GPU memory to decode the stream (most likely with
-  [YUV 4:4:4](#yuv-444-pyrowave) at a high resolution), the stream stops with "This device couldn't
-  get enough GPU memory to decode PyroWave video, so the picture stopped updating." Lower
-  **Video resolution**, turn off **YUV 4:4:4 (PyroWave)**, or close other apps, and start it again.
+- If the device cannot allocate the GPU images it decodes into (usually because it is out of GPU
+  memory, most likely with [YUV 4:4:4](#yuv-444-pyrowave) at a high resolution), the stream stops
+  with "This device couldn't allocate the GPU images it decodes PyroWave video into (usually because
+  it's out of GPU memory), so the picture stopped updating." Lower **Video resolution**, turn off
+  **YUV 4:4:4 (PyroWave)**, or close other apps, and start it again.
 
 ### PyroWave link calibration
 

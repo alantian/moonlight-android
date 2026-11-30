@@ -161,9 +161,9 @@ public:
     GeometryEvent takeGeometryEvent();
     const std::string& geometryError() const { return geometryError_; }
 
-    // Whether planes to decode into couldn't be made (out of GPU memory, most likely with
-    // full-size 4:4:4 planes at a high resolution) for kPlaneFailureLimit frames in a row, so
-    // the picture is frozen. Stays set. Same thread as decode().
+    // Whether planes to decode into couldn't be made (usually out of GPU memory, most likely
+    // with full-size 4:4:4 planes at a high resolution) for at least 10 frames in a row over at
+    // least a second, so the picture is frozen. Stays set. Same thread as decode().
     bool planesUnavailable() const { return planesUnavailable_; }
 
 private:
@@ -230,9 +230,10 @@ private:
     bool loggedFailure_ = false;
     int64_t lastStatsNs_ = 0;
 
-    // Frames in a row that got no planes because they couldn't be made, and whether that
-    // reached kPlaneFailureLimit
+    // Frames in a row that got no planes because they couldn't be made, when the first of them
+    // did, and whether the run got long enough to stop the stream (notePlaneFailure())
     uint32_t planeFailures_ = 0;
+    int64_t firstPlaneFailureNs_ = 0;
     bool planesUnavailable_ = false;
 
     // The last frame parsed; kept to reuse its allocations
