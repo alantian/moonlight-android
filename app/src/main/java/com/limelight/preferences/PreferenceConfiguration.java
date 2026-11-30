@@ -148,18 +148,30 @@ public class PreferenceConfiguration {
     static final String PYROWAVE_BITRATE_MERGED_PREF_STRING = "pyroWaveBitrateMerged";
     public static final int PYROWAVE_MIN_BITRATE_KBPS = 5000;
     public static final int PYROWAVE_MAX_BITRATE_KBPS = 3000000;
-    public static final int PYROWAVE_BITRATE_STEP_KBPS = 5000;
-    // D-pad / keyboard step for every codec: 5 Mbps steps would take 160 presses from 200 to 1000 Mbps.
-    // Below 100 Mbps (most stock-codec bitrates) a press moves 1 Mbps (PyroWave: its 5 Mbps step).
-    public static final int BITRATE_KEY_STEP_KBPS = 25000;
-    public static final int BITRATE_FINE_KEY_STEP_KBPS = 1000;
-    public static final int BITRATE_FINE_KEY_STEP_BELOW_KBPS = 100000;
+    // The Video bitrate slider's notches (the same on Moonlight Qt and iOS): fine steps at low bitrates,
+    // coarser above, so touch precision stays useful at the common 10-80 Mbps. Touch, D-pad, keys and
+    // TalkBack move one notch. The setting stays plain kbps; a value between notches is kept.
+    static final int[] STOCK_BITRATE_TABLE_KBPS = {
+            500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 7000, 8000, 9000,
+            10000, 12000, 15000, 18000, 20000, 25000, 30000, 40000, 50000, 60000,
+            70000, 80000, 100000, 120000, 150000, 200000, 250000, 300000, 350000,
+            400000, 450000, 500000, 600000, 700000, 800000, 900000, 1000000,
+            1250000, 1500000, 1750000, 2000000,
+    };
+    // PyroWave: 5-3000 Mbps, the same notches where the ranges overlap
+    static final int[] PYROWAVE_BITRATE_TABLE_KBPS = {
+            5000, 6000, 7000, 8000, 9000, 10000, 12000, 15000, 18000, 20000, 25000,
+            30000, 40000, 50000, 60000, 70000, 80000, 100000, 120000, 150000,
+            200000, 250000, 300000, 350000, 400000, 450000, 500000, 600000, 700000,
+            800000, 900000, 1000000, 1250000, 1500000, 1750000, 2000000, 2500000,
+            3000000,
+    };
     // Below this PyroWave looks poor at common resolutions: the settings and the stream start warn
     public static final int PYROWAVE_LOW_BITRATE_KBPS = 200000;
     // The other codecs (owner decision 10): no client-side cap below what hosts can encode. Sunshine and
     // Vibeshine convert their encoder bitrate to bps in an int, which overflows above ~2147 Mbps, so
     // they stop at 2000 Mbps (PyroWave's host path has no such conversion). The host may still apply
-    // less. Their minimum and fine step stay 0.5 Mbps.
+    // less. Their minimum stays 0.5 Mbps.
     public static final int STOCK_MAX_BITRATE_KBPS = 2000000;
 
     static final String DEFAULT_RESOLUTION = "1280x720";

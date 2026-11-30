@@ -214,8 +214,8 @@ covers it in depth for all clients; this section lists the Android settings.
 
 1. Settings > Advanced Settings > **Change codec settings** > **PyroWave (wired LAN, experimental)**.
 2. Settings > Basic Settings > **Video bitrate**. There is one bitrate setting for every codec.
-   While PyroWave is the chosen codec the slider goes from 5 to 3000 Mbps in 5 Mbps steps (25 Mbps
-   per press with a D-pad or keyboard above 100 Mbps: see [Video bitrate range](#video-bitrate-range)). Choosing PyroWave raises the bitrate to at least 200 Mbps.
+   While PyroWave is the chosen codec the slider goes from 5 to 3000 Mbps, in steps that grow with
+   the bitrate (one step per D-pad or key press: see [Video bitrate range](#video-bitrate-range)). Choosing PyroWave raises the bitrate to at least 200 Mbps.
    Choosing another codec again sets it back to the default for your resolution and frame rate.
 3. Run [Calibrate PyroWave Link](#pyrowave-link-calibration) once for the host.
 4. Start a stream.
@@ -373,9 +373,14 @@ selected, the system equalizer does not affect the stream.
 *Any host. The host may apply less than you choose.*
 
 Settings > Basic Settings > **Video bitrate** goes from 0.5 to 2000 Mbps for H.264, HEVC and AV1,
-and from 5 to 3000 Mbps with PyroWave. With a D-pad or keyboard each press moves it by 1 Mbps below
-100 Mbps (5 Mbps with PyroWave) and by 25 Mbps above. The default for your resolution and frame
-rate is unchanged.
+and from 5 to 3000 Mbps with PyroWave. The default for your resolution and frame rate is unchanged.
+
+The slider moves in steps that grow with the bitrate, so it stays precise where most streams are:
+0.5 Mbps up to 3 Mbps, 1 Mbps up to 10 Mbps, then 12, 15, 18, 20, 25, 30 Mbps, 10 Mbps up to 80 Mbps,
+then 100, 120, 150 Mbps, 50 Mbps up to 500 Mbps, 100 Mbps up to 1000 Mbps and 250 Mbps up to
+2000 Mbps (2500 and 3000 Mbps with PyroWave). Moonlight Qt and iOS use the same steps. With a D-pad,
+keyboard (arrows, + and -) or TalkBack each press or swipe moves one step. A bitrate between two
+steps (for example the default) is shown and kept exactly unless you move the slider before OK.
 
 Why 2000 Mbps: above about 2100 Mbps, Sunshine and Vibeshine hosts can't set up an H.264, HEVC or
 AV1 encoder, so the stream may fail to start. PyroWave has no such limit on the host.
