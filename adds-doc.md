@@ -1,0 +1,471 @@
+# How to use what this fork adds
+
+This page explains the features of this fork that you have to turn on, choose or trigger yourself.
+Features that work on their own (fixes, automatic fallbacks, warnings) are listed in the
+[README](README.md#what-this-fork-adds-over-upstream) only.
+
+**Settings** means the settings screen opened with the gear icon on the PC list. It is one long list
+split into categories (Basic Settings, Audio Settings, Gamepad Settings, Input Settings, On-screen
+Controls Settings, Host Settings, UI Settings, Advanced Settings, Debug logging). Each entry below
+names the category and the exact label.
+
+**PC menu** means the menu you get by long-pressing a PC on the PC list. **App menu** means the menu
+you get by long-pressing an app in a PC's app list.
+
+"Vibeshine host" means a PC running [Vibeshine](https://github.com/Nonary/vibeshine). Everything here
+is detected per host: on stock Sunshine or GeForce Experience the Vibeshine-only items are simply
+not shown or not sent, and streaming works as in upstream Moonlight.
+
+Contents:
+
+- Host features: [virtual display and host display scale](#virtual-display-and-host-display-scale) ·
+  [request VRR from host](#request-vrr-from-host) · [client name](#client-name) ·
+  [Sleep Host](#sleep-host) · [stream menu](#stream-menu-and-runtime-bitrate) ·
+  [auto-reconnect](#auto-reconnect) ·
+  [performance overlay](#performance-overlay-host-metrics-and-latency) ·
+  [Remote Monitor and Remote Input](#remote-monitor-and-remote-input-tiles)
+- PyroWave: [codec](#pyrowave-codec) · [link calibration](#pyrowave-link-calibration) ·
+  [late frames](#pyrowave-late-frames) · [Hold Last Good PyroWave Frame](#hold-last-good-pyrowave-frame) ·
+  [GPU boost](#pyrowave-gpu-boost)
+- Audio: [Dolby passthrough](#dolby-audio-passthrough) · [AAudio output](#aaudio-low-latency-audio-output)
+- Video: [Ultra Low Latency](#ultra-low-latency-decoder-options) ·
+  [Vulkan renderer, host frame timing and dithering](#vulkan-renderer-host-frame-timing-and-dithering)
+- Controllers: [Steam Controller (2026)](#steam-controller-2026) ·
+  [DualSense haptics over USB](#dualsense-haptics-over-usb) ·
+  [rumble feel and intensity](#rumble-feel-and-intensity)
+- [moonlight:// links](#moonlight-links)
+- [Debug logging and log export](#debug-logging-and-log-export)
+
+---
+
+## Virtual display and host display scale
+
+*Needs a host with virtual display support (Vibeshine or Apollo). Other hosts ignore both settings.*
+
+A virtual display is a display the host creates just for your stream, at your stream's resolution
+and frame rate, instead of capturing its real monitor.
+
+**Setting.** Settings > Basic Settings > **Use a virtual display on the host** (off by default).
+
+- Off: Moonlight sends nothing and the host decides which display to use.
+- On: Moonlight always asks the host for a virtual display.
+
+**For one launch only.** Open the app menu:
+
+- With nothing running on the host and the setting off, the menu has **Start in Virtual Display**.
+- With nothing running on the host and the setting on, the menu has **Start in Primary Display**.
+- If another app is already running on the host, the entries are **Quit Current Game and Start in
+  Virtual Display** or **Quit Current Game and Start in Primary Display**.
+
+**Host display scale.** Settings > Basic Settings > **Host display scale** (20% to 200%, default
+100%). The host multiplies the size of its virtual display by this factor; the stream resolution
+stays the same. For example, 120% turns a 2000x1000 display into 2400x1200, which can make some
+games look sharper.
+
+**What to expect.** If you ask for a virtual display on a host that does not report support, or
+whose virtual display driver is not ready, Moonlight shows a message with **Proceed** and
+**Cancel**. Proceed starts the stream on the host's default display.
+
+## Request VRR from host
+
+*Vibeshine hosts only. Other hosts ignore it.*
+
+Settings > Host Settings > **Request VRR from host** (off by default).
+
+When on, Moonlight asks the host to capture its virtual display with variable-refresh timing, which
+can lower latency. It works best when your device's display supports adaptive refresh.
+
+## Client name
+
+*Shown by Vibeshine and Apollo hosts.*
+
+Settings > Host Settings > **Client name**. Type the name this device should report to the host.
+The host shows it for sessions and virtual displays. Leave it empty to use the device's own name.
+
+## Sleep Host
+
+*Vibeshine hosts only, and only if the host allows this device to do it.*
+
+1. On the host, allow sleeping for this device in the host's paired device settings.
+2. In Moonlight, open the PC menu of an online, paired PC and choose **Sleep Host**.
+3. Confirm the question "Put this PC to sleep?".
+
+The entry is missing from the PC menu when the host does not offer sleeping to this device.
+
+**What to expect.** Moonlight shows "The host accepted the sleep request". The host refuses while an
+app or stream session is still running on it; Moonlight then shows "The host is busy". End the
+session and try again.
+
+## Stream menu and runtime bitrate
+
+*Vibeshine hosts only (hosts that support runtime bitrate changes). On other hosts the Back button
+disconnects as usual and the shortcut keys are passed to the host.*
+
+**Opening the menu.** While streaming, press the system **Back** button. A menu titled
+"Stream menu (bitrate: N Mbps)" opens instead of disconnecting. Its entries are:
+
+| Entry | What it does |
+|---|---|
+| **Increase Bitrate** / **Decrease Bitrate** | Changes the video bitrate by about 10% (at least 1 Mbps). |
+| **Set Bitrate…** | Lets you pick a bitrate from a list (5 to 500 Mbps; 800 and 1000 Mbps appear once the host has accepted more than 500 Mbps: use **Increase Bitrate** at 500 Mbps to try). |
+| **Resolution…** / **Frame Rate…** | See [below](#changing-resolution-or-frame-rate-during-a-stream). |
+| **Toggle keyboard** | Shows or hides the on-screen keyboard. |
+| **Disconnect** | Ends the stream (what Back does on other hosts). |
+| **Cancel** | Closes the menu. |
+
+**Keyboard shortcut.** With a physical keyboard, press **Ctrl+Alt+Shift+Up** to raise the bitrate
+and **Ctrl+Alt+Shift+Down** to lower it, by the same step as the menu entries. The change happens
+when you release the keys.
+
+**What to expect.** A short message shows the new bitrate, for example "Bitrate: 55.0 Mbps". If the
+host limited your request, it says "(host limit)". Bitrates above 500 Mbps are offered only on hosts
+that accept them. The change applies to the running stream only; your **Video bitrate** setting is
+not changed.
+
+**Turning the menu off.** Settings > Input Settings > **Back opens the stream menu** (on by
+default). When off, Back disconnects on every host. The keyboard shortcut keeps working.
+
+### Changing resolution or frame rate during a stream
+
+In the stream menu, choose **Resolution…** or **Frame Rate…** and pick a value.
+
+- Resolution offers 1280x720, 1920x1080, 2560x1440, 3840x2160 and your display's native size.
+- Frame Rate offers 30, 60, 90 and 120 FPS, up to your display's highest refresh rate (60 FPS is
+  always offered).
+
+The stream reconnects with the new values ("Applying new stream settings. Reconnecting (attempt 1 of 5)…") and the
+game keeps running on the host. The change is for this stream only: your **Video resolution** and
+**Video frame rate** settings are not changed. These two entries are not shown in streams started
+from the host's remote-session tiles (Join *app*, Resume session, Join as extra monitor, Join as
+input only). They work even when [auto-reconnect](#auto-reconnect) is turned off.
+
+## Auto-reconnect
+
+*Any host.*
+
+Settings > Host Settings > **Reconnect automatically if the connection drops** (on by default).
+
+If the network connection to the host is lost in the middle of a stream, Moonlight tries to resume
+the running game instead of ending the stream. You do not have to do anything.
+
+**What to expect.** A "Reconnecting" message shows "Connection lost. Reconnecting (attempt 1 of
+5)…" and, between attempts, "Connection lost. Retrying in N s (attempt 2 of 5)…". Moonlight makes up
+to 5 attempts within about a minute, then gives up and ends the stream as before. Press **Back** or
+controller **B** to cancel.
+
+It only reconnects after a network failure on a stream that was already showing video. It never
+reconnects when you quit the stream or when the host ends it. Turn the setting off to have a lost
+connection end the stream immediately, as in upstream Moonlight.
+
+## Performance overlay: host metrics and latency
+
+Settings > Advanced Settings > **Show performance stats while streaming** (off by default). Turn it
+on before starting the stream.
+
+Besides the usual statistics, the overlay then shows these extra lines when the host provides the
+data:
+
+| Line | Shown when |
+|---|---|
+| **Host CPU usage** and **Host GPU** (load, encoder load, temperature, video memory) | Vibeshine hosts that report hardware metrics. |
+| **Host frame limiter** | Hosts that report their frame-limiter setting. The same information is in the PC menu > **View Details** as "Host Frame Limiter". |
+| **Glass to Glass Latency (estimate): median / 95th percentile / ± bound** in milliseconds, "(to display submit)" | Hosts that send capture timestamps (Vibeshine). It estimates the time from capture on the host to the frame being handed to your display. It shows "N/A" until enough frames have been measured. |
+| **Frame pacing** | Streams using the [Vulkan renderer](#vulkan-renderer-host-frame-timing-and-dithering). |
+
+On other hosts these lines are simply absent.
+
+## Remote Monitor and Remote Input tiles
+
+*Vibeshine hosts only.*
+
+When a Vibeshine host offers remote-session controls, they appear as extra tiles after the regular
+apps in the PC's app list. Tap a tile to use it:
+
+| Tile | What it does |
+|---|---|
+| **Join *app name*** | Joins the app that is already running on the host. |
+| **Resume session** | Resumes your session. |
+| **Join as extra monitor** | Streams an extra monitor next to the running session. |
+| **Join as input only** | Sends your keyboard, mouse and controllers to the host. No video is streamed. |
+| **Disconnect monitor** / **Disconnect input** | Asks the host to disconnect that remote client. |
+| **Terminate stream** | Closes the active stream and its app on the host, after a Yes/No confirmation. Remote Monitor and Remote Input clients stay connected. |
+
+Join tiles never ask to quit the running game. The last three tiles do not start a stream; the host
+answers with a short message.
+
+## PyroWave codec
+
+*Vibeshine hosts only. Needs a wired LAN and a 64-bit device with Android 10 or later and Vulkan 1.1.*
+
+PyroWave is a very low latency video codec that trades bandwidth for speed: it needs hundreds of
+megabits per second, so it is meant for a wired (Ethernet) connection between host and device. The
+[PyroWave user guide](https://github.com/alantian/moonlight-pyrowave/blob/vibe/docs/USER-GUIDE.md)
+covers it in depth for all clients; this section lists the Android settings.
+
+1. Settings > Advanced Settings > **Change codec settings** > **PyroWave (wired LAN, experimental)**.
+2. Settings > Advanced Settings > **PyroWave bitrate**: 100, 150, 200, 300, 450, 600 or 800 Mbps
+   (default 150 Mbps). PyroWave streams use this instead of **Video bitrate**.
+3. Run [Calibrate PyroWave Link](#pyrowave-link-calibration) once for the host.
+4. Start a stream.
+
+You do not have to change **Video renderer**: PyroWave streams use the Vulkan renderer on their own.
+
+**What to expect.**
+
+- On a host without PyroWave, Moonlight shows "Your host PC doesn't support PyroWave (it needs
+  Vibeshine). The stream will use another codec." and streams normally with your **Video bitrate**.
+- On a device that cannot decode PyroWave, Moonlight shows "This device can't decode PyroWave…" and
+  streams with another codec.
+- To check that PyroWave is in use, turn on **Show performance stats while streaming**: the
+  "Decoder" line then reads "PyroWave".
+- If many packets are lost, a warning ending in "Reduce bitrate to prevent shimmering" appears.
+  Lower **PyroWave bitrate**, or run the calibration again.
+
+### PyroWave link calibration
+
+*Only on Vibeshine hosts that advertise PyroWave. The entry is absent on other hosts.*
+
+The calibration measures how much data the network between the host and this device can carry
+without losing packets, and how fast the host should send each frame. The result is remembered
+for that host and used by every later PyroWave stream to it.
+
+1. Set **Video frame rate** and **PyroWave bitrate** to the values you want to stream with. The test
+   uses both.
+2. End any stream on the host.
+3. Open the PC menu and choose **Calibrate PyroWave Link**.
+4. Read the explanation and press **Start**. The test takes about a minute and briefly uses the
+   full link. **Stop** cancels it.
+
+**What to expect.** A dialog titled "PyroWave Link Calibrated" reports the confirmed speed and the
+frame pacing that was saved. If your **PyroWave bitrate** is above what the link can carry, the
+result tells you which value to lower it to. If no speed met all loss limits, the result is saved as
+"best available" with a warning that visible damage may remain.
+
+The calibration needs to know the wired link speed. If the host does not report it and this device
+is not on Ethernet, the test stops with a message saying so.
+
+To see or remove a saved result, choose **Calibrate PyroWave Link** again: the saved result is shown
+under the explanation, and **Forget Calibration** removes it.
+
+If the host is too old for the test, the dialog asks you to update the host. If the host is
+streaming, it says "The host is busy. Finish the active stream before calibrating."
+
+### PyroWave late frames
+
+Settings > Advanced Settings > **PyroWave late frames**. It is used only with PyroWave and with
+**Video frame pacing** set to **Sync to host frame timing**
+(see [below](#vulkan-renderer-host-frame-timing-and-dithering)).
+
+A frame that is still arriving when it should be shown is cut short and displayed with what has
+arrived, a little blurred, instead of being shown one refresh late.
+
+| Choice | Effect |
+|---|---|
+| **Off (show late frames late)** | Never cuts frames. |
+| **Sharper (cut fewer frames)** | Less blur, more stutter on a busy network. |
+| **Balanced (Recommended)** | The default. |
+| **Smoother (cut more frames, more blur)** | Fewest stutters, most blur. |
+
+### Hold Last Good PyroWave Frame
+
+Settings > Advanced Settings > **Hold Last Good PyroWave Frame** (off by default).
+
+When packets are missing, Moonlight briefly keeps showing the most recent complete frame instead of
+a damaged one. If the loss continues, it goes back to showing partial frames after about 100 ms.
+Frames cut short by **PyroWave late frames** are not held.
+
+### PyroWave GPU boost
+
+Settings > Advanced Settings > **PyroWave GPU boost** (off by default).
+
+Some phones slow their GPU down between frames, which makes PyroWave decoding slower and uneven.
+This option gives the GPU a little work between frames so it stays fast. It uses more power, runs
+warmer and drains the battery faster. Try it if the decoding time in the performance overlay is
+high or jumpy with PyroWave.
+
+## Dolby audio passthrough
+
+*Vibeshine hosts only. Needs Android 10 or later and an audio output that accepts Dolby bitstreams,
+such as an AV receiver or soundbar connected over HDMI.*
+
+1. Settings > Audio Settings > **Surround sound configuration**: choose **Stereo** or
+   **5.1 Surround Sound**. Passthrough is not used with 7.1.
+2. Settings > Audio Settings > **Dolby audio passthrough (AC-3/E-AC-3)** (off by default): turn it on.
+3. Make sure the receiver is the current audio output of your device, then start a stream.
+
+**What to expect.** When the host offers AC-3 or E-AC-3 and your audio output accepts it, the audio
+is sent to the receiver undecoded and the receiver shows a Dolby Digital or Dolby Digital Plus
+indicator. In every other case (other host, other output, 7.1) the stream uses normal Opus audio as
+before; nothing breaks. On Android 9 and older the option is greyed out with "Requires Android 10
+or later".
+
+## AAudio low-latency audio output
+
+*Any host. Needs Android 8.0 or later (the option is greyed out on older versions).*
+
+Settings > Audio Settings > **Audio output**:
+
+| Choice | Effect |
+|---|---|
+| **AudioTrack (default)** | The standard audio output, as in upstream Moonlight. |
+| **AAudio (low latency)** | Uses Android's AAudio output, which can lower audio latency but is less tested. |
+| **Auto (AAudio unless system equalizer is enabled)** | Uses AAudio, except when **Enable system equalizer support** is on. |
+
+If AAudio cannot be opened, Moonlight falls back to AudioTrack without any message.
+[Dolby passthrough](#dolby-audio-passthrough) always uses AudioTrack. With **AAudio (low latency)**
+selected, the system equalizer does not affect the stream.
+
+## Ultra Low Latency decoder options
+
+*Any host. Mainly for Qualcomm Snapdragon 8 Gen 2 and newer, and MediaTek devices.*
+
+Settings > Basic Settings > **Ultra Low Latency (experimental)** (off by default).
+
+It turns on extra low-latency options of the device's video decoder, and applies the vendor options
+even on decoders that already report standard low-latency support. To judge the effect, compare
+"Average decoding time" in the performance overlay with the option on and off.
+
+Turn it off again if the video freezes or stays black.
+
+## Vulkan renderer, host frame timing and dithering
+
+*Any host. The Vulkan renderer needs Android 10 or later and a device with suitable Vulkan support.*
+
+These settings work together:
+
+- Settings > Advanced Settings > **Video renderer**: **Automatic (Recommended)**,
+  **Direct Surface (Legacy)** or **Vulkan (Experimental)**. Automatic uses the direct renderer.
+  Vulkan adds dithering and its own frame pacing. If the device cannot run it, the direct renderer
+  is used.
+- Settings > Basic Settings > **Video frame pacing** > **Sync to host frame timing (best with the
+  Vulkan renderer)**: shows frames with the timing the host produced them.
+- Settings > Basic Settings > **Jitter buffer** (used with host frame timing pacing): how much delay
+  to add so frames delayed by the network still arrive in time. **Low latency**, **Balanced
+  (Recommended)** (default) or **Smooth (adds about 10 ms)**.
+- Settings > Advanced Settings > **Spatial Dithering** (Vulkan renderer only): **Off** (default),
+  **Low** or **High**. Adds fine moving noise that hides colour banding, most visible in HDR
+  gradients.
+
+**What to expect.** With **Show performance stats while streaming** on, the "Decoder" line also
+describes the Vulkan renderer, and a "Frame pacing" line shows the buffer in use.
+
+## Steam Controller (2026)
+
+*Any host. This is the 2026 Steam Controller; the 2015 model is not supported.*
+
+Android does not see this controller as a gamepad on its own (it behaves like a keyboard and mouse).
+Moonlight talks to it directly while a stream is running, turns its keyboard and mouse emulation
+off, and reports it to the host with both trackpads, grips, gyro and battery. All its settings are
+under Settings > Gamepad Settings.
+
+**USB cable or wireless puck.**
+
+1. For the puck, pair the controller to the puck with Steam on a PC first.
+2. Keep Settings > Gamepad Settings > **Xbox 360/One USB gamepad driver** on (it is on by default).
+3. Plug the cable or the puck into the Android device and start a stream. Allow the USB access
+   prompt from Android.
+
+**Bluetooth.**
+
+1. Pair the controller in Android's Bluetooth settings.
+2. Turn on Settings > Gamepad Settings > **Steam Controller (2026) over Bluetooth** (off by
+   default) and allow the Bluetooth permission prompt.
+3. Start a stream.
+
+Do not connect the same controller by USB and Bluetooth at the same time.
+
+**Settings for both connections** (Gamepad Settings):
+
+| Setting | Default | Use |
+|---|---|---|
+| **Steam Controller gyro and accelerometer** | on | Sends motion to the host for gyro aiming. Turn off if motion misbehaves. |
+| **Trackpads as DualShock touchpad halves** | on | For hosts that emulate a DualShock 4 (one touchpad): the left pad drives its left half, the right pad its right half. Turn off for hosts with Steam Controller support, which take two separate touchpads. |
+| **Grip buttons (L4 L5 R4 R5)** | Paddles 1–4 (Xbox Elite style) | What the four back grips send. A DualShock host drops paddles; choose **DualShock extras: L4 Share, R4 touchpad click, L5 L3, R5 R3** there, or **Off**. |
+| **Rumble hold limit** | 0.5 s | How long a rumble keeps going when the host never sends "stop". Raise it, or choose **Until the host says stop**, if long rumbles are cut short. |
+| **Stretch sticks to a full circle** | off | Turn on only if a stick cannot reach the edge in some direction. |
+
+**Bluetooth-only settings** (available once **Steam Controller (2026) over Bluetooth** is on):
+**Bluetooth rumble method**, **Bluetooth pad click boost**, **Bluetooth pad slide pulse length**,
+**Bluetooth haptic master gain (experimental)** and **Bluetooth haptic self-test at connect**. Leave
+them at their defaults unless rumble or pad clicks feel weak or missing over Bluetooth; each
+setting's description in the app explains what it changes.
+
+**What to expect.** The controller shows up on the host as a gamepad as soon as the stream starts.
+Sunshine-family hosts usually present it as a DualShock 4, which is why the Steam button acts as
+the PS button. When the stream ends, the controller goes back to its keyboard and mouse behaviour.
+
+**Never start a controller firmware update from Steam on the host while streaming.** The update
+would target the virtual controller on the host, not the real one. Update the firmware with the
+controller connected directly to a PC running Steam.
+
+## DualSense haptics over USB
+
+*Vibeshine hosts only. Needs a DualSense or DualSense Edge connected to the Android device with a
+USB cable.*
+
+Settings > Gamepad Settings > **Native DualSense haptics and speaker audio (Vibeshine hosts)** (on
+by default).
+
+1. Connect exactly one DualSense by USB before starting the stream. With two DualSense controllers
+   on USB the feature is not used.
+2. Start a stream of a game that supports DualSense haptics.
+
+**What to expect.** The game's detailed haptics play on the controller's voice-coil actuators and
+its speaker audio plays on the controller. Over Bluetooth, on other hosts, or when Android does not
+offer the controller's 4-channel audio output, you get normal rumble instead.
+
+## Rumble feel and intensity
+
+*Any host.*
+
+- Settings > Gamepad Settings > **Rumble feel**: **Original** (default) plays rumble exactly as the
+  host sends it. **Haptic** lifts quiet detail and keeps short pulses crisp, for a DualSense-like
+  feel.
+- Settings > Gamepad Settings > **Controller rumble intensity**: 0% to 200% in steps of 5% (default
+  100%). It scales controller and trigger rumble after **Rumble feel**. 0% turns rumble off. It does
+  not change the vibration of the device itself.
+
+## moonlight links
+
+*Any host that is already paired.*
+
+A link of this form starts a stream from a web page, a note or another app:
+
+```
+moonlight://stream?host=<name, UUID or address>&app=<app name>
+```
+
+For example `moonlight://stream?host=GamingPC&app=Desktop`. In the app name, spaces and
+special characters must be percent-encoded (a space is `%20`; `+` is not a space). The host value
+may only contain letters, digits and `. _ : - [ ]`. If the PC's name contains spaces or other
+characters, use its UUID (PC menu > **View Details**, line "UUID") or its address instead.
+
+**Before it works.** The host must already be paired in Moonlight, and you must have opened its app
+list at least once so Moonlight knows the app. Names are matched without regard to upper and lower
+case.
+
+**What happens.** Moonlight asks "A link wants to start streaming "app" from host "host". Start
+streaming?" with **Yes** and **No**. Nothing is started until you choose Yes. If another app is
+running on the host, you are asked before it is quit.
+
+**What links cannot do.** Only `stream` links exist. A link cannot pair a host or quit a game, and a
+host that is not paired is never contacted. Such links show "Cannot Open Link" with the reason, for
+example that the computer has not been paired, that more than one paired computer matches the name
+(use the computer's UUID instead), that the app was not found, or that a stream is already running.
+
+## Debug logging and log export
+
+*Any host.*
+
+1. Settings > Debug logging > **Enable debug logging** (off by default). It takes effect
+   immediately; no restart is needed.
+2. Reproduce the problem.
+3. Settings > Debug logging > **Export logs (ZIP)**. Android's share sheet opens; send the ZIP to
+   yourself or attach it to an issue report.
+
+The ZIP contains system information, the newest debug logs and the app's log output from this run.
+Host IP and MAC addresses, pairing data, session keys, the client's unique id and tokens are
+removed, and typed keys are never logged. **Export logs (ZIP)** also works with debug logging off,
+but the ZIP then has less detail.
+
+Turn **Enable debug logging** off again when you are done.

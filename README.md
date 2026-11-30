@@ -13,47 +13,49 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 ## What this fork adds over upstream
 
 **Vibeshine host features**
-- Virtual display and scale factor — from [Artemis](https://github.com/ClassicOldSong/moonlight-android) (sent only to hosts that support them)
-- Request VRR from host, host warnings, PlayStation controller hint — ported from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)
-- Client name; box-art cache keyed on the host's art version
-- Sleep Host from the PC menu
-- Runtime bitrate via an in-stream menu (Back button, can be disabled) or Ctrl+Alt+Shift+Up/Down, above 500 Mbps on hosts that allow it
-- In-stream Resolution… / Frame Rate… (same menu): reconnects with the new values for this stream only (from kiyor/moonlight-ios via our iOS client)
-- Host CPU/GPU/encoder metrics and the host frame-limiter setting in the performance overlay (frame limiter also in PC details)
-- Remote Monitor / Remote Input tiles with clear labels and no quit prompt
+- Virtual display and host display scale — from [Artemis](https://github.com/ClassicOldSong/moonlight-android) (sent only to hosts that support them) ([how to use](adds-doc.md#virtual-display-and-host-display-scale))
+- Request VRR from host, host warnings, PlayStation controller hint — ported from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt) ([how to use](adds-doc.md#request-vrr-from-host))
+- Client name; box-art cache keyed on the host's art version ([how to use](adds-doc.md#client-name))
+- Sleep Host from the PC menu ([how to use](adds-doc.md#sleep-host))
+- On Vibeshine hosts that advertise runtime bitrate: in-stream menu on the Back button (can be disabled) with Increase / Decrease / Set Bitrate…, and Ctrl+Alt+Shift+Up/Down; above 500 Mbps on hosts that allow it. On other hosts Back disconnects and the keys go to the host, as upstream ([how to use](adds-doc.md#stream-menu-and-runtime-bitrate))
+- Resolution… / Frame Rate… in that stream menu (so on the same hosts only; not in remote-session tiles): reconnects with the new values for this stream only (from kiyor/moonlight-ios via our iOS client) ([how to use](adds-doc.md#changing-resolution-or-frame-rate-during-a-stream))
+- Auto-reconnect after a dropped stream (on by default), with fresh input-encryption keys per attempt — same rules, limits and wording as our Qt/iOS clients, from [qiin2333/moonlight-qt](https://github.com/qiin2333/moonlight-qt) ([how to use](adds-doc.md#auto-reconnect))
+- Host CPU/GPU/encoder metrics and the host frame-limiter setting in the performance overlay (frame limiter also in PC details) ([how to use](adds-doc.md#performance-overlay-host-metrics-and-latency))
+- Remote Monitor / Remote Input tiles with clear labels and no quit prompt ([how to use](adds-doc.md#remote-monitor-and-remote-input-tiles))
 - Clear message when the host refuses a stream for exceeding its pacing limit
-- Glass-to-glass latency estimate (capture to display submit) in the performance overlay, on hosts that send capture timestamps — same rules as our Qt/iOS clients (from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt))
+- Glass-to-glass latency estimate (capture to display submit) in the performance overlay, on hosts that send capture timestamps — same rules as our Qt/iOS clients (from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)) ([how to use](adds-doc.md#performance-overlay-host-metrics-and-latency))
 
 **PyroWave codec**
 - **[PyroWave user guide](https://github.com/alantian/moonlight-pyrowave/blob/vibe/docs/USER-GUIDE.md)**: settings, link calibration, overlay and troubleshooting, shared by the PC, Android and iOS/tvOS forks
-- Vulkan renderer and PyroWave decoder — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
-- Partial decoding of damaged frames, late-frame deadline — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android); Adreno freeze fix — from [Delos](https://github.com/DELOS-STREAM/DELOS-android)
+- Vulkan renderer and PyroWave decoder — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android) ([how to use](adds-doc.md#pyrowave-codec))
+- Partial decoding of damaged frames, late-frame deadline — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android); Adreno freeze fix — from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#pyrowave-late-frames))
 - Vulkan 1.1 devices supported — ported from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android); offered only when the host clearly advertises PyroWave; follows host-side resolution caps
-- PyroWave link calibration from the PC menu (UDP loss test, frame pace remembered per host, only on hosts that advertise the probe) and the wired link-speed pacing hint — ported from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)
-- "Hold Last Good PyroWave Frame" (off by default): briefly keeps the last complete frame instead of a damaged one, ≤100 ms — idea from [aixile/moonlight-ios](https://github.com/aixile/moonlight-ios), same setting as the Qt and iOS forks
-- "PyroWave GPU boost" (off by default; more battery use): light GPU work between PyroWave decodes so the GPU keeps its clock up, for faster, steadier decodes on phones whose GPU clocks down — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
+- PyroWave link calibration from the PC menu (UDP loss test, frame pace remembered per host, entry shown on hosts that advertise PyroWave; the test needs a host with the UDP probe) and the wired link-speed pacing hint — ported from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt) ([how to use](adds-doc.md#pyrowave-link-calibration))
+- "Hold Last Good PyroWave Frame" (off by default): briefly keeps the last complete frame instead of a damaged one, ≤100 ms — idea from [aixile/moonlight-ios](https://github.com/aixile/moonlight-ios), same setting as the Qt and iOS forks ([how to use](adds-doc.md#hold-last-good-pyrowave-frame))
+- "PyroWave GPU boost" (off by default; more battery use): light GPU work between PyroWave decodes so the GPU keeps its clock up, for faster, steadier decodes on phones whose GPU clocks down — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android) ([how to use](adds-doc.md#pyrowave-gpu-boost))
 - Severe packet-loss warning ("Reduce bitrate to prevent shimmering", same thresholds and wording as Qt) — from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)
 
 **Audio**
-- Dolby AC-3 / E-AC-3 passthrough to receivers (off by default, Android 10+)
-- AAudio low-latency output (opt-in) — from [Artemide](https://github.com/derflacco/moonlight-android)
+- Dolby AC-3 / E-AC-3 passthrough to receivers (off by default, Android 10+) ([how to use](adds-doc.md#dolby-audio-passthrough))
+- AAudio low-latency output (opt-in) — from [Artemide](https://github.com/derflacco/moonlight-android) ([how to use](adds-doc.md#aaudio-low-latency-audio-output))
 
 **Video**
-- Opt-in vendor low-latency decoder settings (Qualcomm, MediaTek) — from [Artemis](https://github.com/ClassicOldSong/moonlight-android), [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android), [Artemide](https://github.com/derflacco/moonlight-android)
+- Vulkan video renderer (opt-in, Android 10+) with "Sync to host frame timing" frame pacing, a "Jitter buffer" setting and "Spatial Dithering" (off by default) — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android) ([how to use](adds-doc.md#vulkan-renderer-host-frame-timing-and-dithering))
+- Opt-in vendor low-latency decoder settings (Qualcomm, MediaTek) — from [Artemis](https://github.com/ClassicOldSong/moonlight-android), [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android), [Artemide](https://github.com/derflacco/moonlight-android) ([how to use](adds-doc.md#ultra-low-latency-decoder-options))
 - Decoder-stall recovery: a key frame is requested when the decoder silently drops a frame, and a decoder that stops giving out frames is flushed, then restarted — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
 - HDR-capable display mode selection on Android 14+ — ported from [Moonlight V+](https://github.com/qiin2333/moonlight-vplus)
 
 **Controllers**
-- Steam Controller (2026) over USB and Bluetooth (Bluetooth off by default) — from [jlobue10/moonlight-android](https://github.com/jlobue10/moonlight-android)
-- DualSense haptics on the voice coils (USB) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android)
+- Steam Controller (2026) over USB and Bluetooth (Bluetooth off by default) — from [jlobue10/moonlight-android](https://github.com/jlobue10/moonlight-android) ([how to use](adds-doc.md#steam-controller-2026))
+- DualSense haptics on the voice coils (USB) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#dualsense-haptics-over-usb))
 - Rumble sent only when its strength changes (fixes system restarts on some Android 14 devices) — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
-- Controller rumble intensity (0–200 %) and a "Haptic" rumble feel (default: rumble exactly as the host sends it) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android)
+- Controller rumble intensity (0–200 %) and a "Haptic" rumble feel (default: rumble exactly as the host sends it) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#rumble-feel-and-intensity))
 
 **Links**
-- `moonlight://stream?host=<name|uuid|address>&app=<app>` links start a stream on an already paired host after a Yes/No confirmation; pair/quit links are rejected, unknown hosts never contacted — same rules and wording as our Qt/iOS clients (from [MrOz59/Hestia](https://github.com/MrOz59/Hestia))
+- `moonlight://stream?host=<name|uuid|address>&app=<app>` links start a stream on an already paired host after a Yes/No confirmation; pair/quit links are rejected, unknown hosts never contacted — same rules and wording as our Qt/iOS clients (from [MrOz59/Hestia](https://github.com/MrOz59/Hestia)) ([how to use](adds-doc.md#moonlight-links))
 
 **Diagnostics**
-- Settings > Debug logging (off by default, same setting as our Qt client): private debug log file and **Export logs (ZIP)** through the share sheet — system info, the newest debug logs and this run's logcat, with host IP addresses, pairing data, session keys, the client unique id and tokens removed (Qt's redaction rules). Secrets are also kept out of the normal log; typed keys are never logged
+- Settings > Debug logging (off by default, same setting as our Qt client): private debug log file and **Export logs (ZIP)** through the share sheet — system info, the newest debug logs and this run's logcat, with host IP addresses, pairing data, session keys, the client unique id and tokens removed (Qt's redaction rules). Secrets are also kept out of the normal log; typed keys are never logged ([how to use](adds-doc.md#debug-logging-and-log-export))
 
 ## Builds, branches, provenance
 
