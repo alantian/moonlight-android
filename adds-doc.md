@@ -115,7 +115,7 @@ disconnects as usual and the shortcut keys are passed to the host.*
 | Entry | What it does |
 |---|---|
 | **Increase Bitrate** / **Decrease Bitrate** | Changes the video bitrate by about 10% (at least 1 Mbps). |
-| **Set Bitrate…** | Lets you pick a bitrate from a list (5 to 500 Mbps; 800 to 3000 Mbps appear once the host has accepted more than 500 Mbps: use **Increase Bitrate** at 500 Mbps to try). |
+| **Set Bitrate…** | Lets you pick a bitrate from a list (5 to 500 Mbps; 800 to 2000 Mbps appear once the host has accepted more than 500 Mbps: use **Increase Bitrate** at 500 Mbps to try). |
 | **Resolution…** / **Frame Rate…** | See [below](#changing-resolution-or-frame-rate-during-a-stream). |
 | **Toggle keyboard** | Shows or hides the on-screen keyboard. |
 | **Disconnect** | Ends the stream (what Back does on other hosts). |
@@ -215,7 +215,7 @@ covers it in depth for all clients; this section lists the Android settings.
 1. Settings > Advanced Settings > **Change codec settings** > **PyroWave (wired LAN, experimental)**.
 2. Settings > Basic Settings > **Video bitrate**. There is one bitrate setting for every codec.
    While PyroWave is the chosen codec the slider goes from 5 to 3000 Mbps in 5 Mbps steps (25 Mbps
-   per press with a D-pad or keyboard, as for every codec: see [Video bitrate range](#video-bitrate-range)). Choosing PyroWave raises the bitrate to at least 200 Mbps.
+   per press with a D-pad or keyboard above 100 Mbps: see [Video bitrate range](#video-bitrate-range)). Choosing PyroWave raises the bitrate to at least 200 Mbps.
    Choosing another codec again sets it back to the default for your resolution and frame rate.
 3. Run [Calibrate PyroWave Link](#pyrowave-link-calibration) once for the host.
 4. Start a stream.
@@ -364,9 +364,13 @@ selected, the system equalizer does not affect the stream.
 
 *Any host. The host may apply less than you choose.*
 
-Settings > Basic Settings > **Video bitrate** goes up to 3000 Mbps for every codec, from 0.5 Mbps
-(5 Mbps with PyroWave). With a D-pad or keyboard each press moves it by 25 Mbps; drag the slider for
-finer values. The default for your resolution and frame rate is unchanged.
+Settings > Basic Settings > **Video bitrate** goes from 0.5 to 2000 Mbps for H.264, HEVC and AV1,
+and from 5 to 3000 Mbps with PyroWave. With a D-pad or keyboard each press moves it by 1 Mbps below
+100 Mbps (5 Mbps with PyroWave) and by 25 Mbps above. The default for your resolution and frame
+rate is unchanged.
+
+Why 2000 Mbps: above about 2100 Mbps, Sunshine and Vibeshine hosts can't set up an H.264, HEVC or
+AV1 encoder, so the stream may fail to start. PyroWave has no such limit on the host.
 
 Only choose a high bitrate on a wired network that can carry it. GeForce Experience hosts never
 stream above 100 Mbps. A Sunshine or Vibeshine host can apply a lower limit that is set on the host.

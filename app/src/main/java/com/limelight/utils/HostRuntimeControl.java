@@ -48,7 +48,8 @@ public class HostRuntimeControl {
     // Vibeshine master (and older) clamp GET /bitrate at 500 Mbps. Canary (019f6add4) lifts
     // that clamp; we only go above it once the host has shown it applies more.
     public static final int LEGACY_MAX_BITRATE_KBPS = 500000;
-    public static final int EXTENDED_MAX_BITRATE_KBPS = 3000000; // the Video bitrate maximum
+    // Stock-codec maximum of the Video bitrate (a host's int bps conversion overflows above ~2147 Mbps)
+    public static final int EXTENDED_MAX_BITRATE_KBPS = 2000000;
 
     // Hardware metrics: low poll rate, never faster than the host's interval_ms
     private static final long METRICS_MIN_POLL_INTERVAL_MS = 2000;

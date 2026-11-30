@@ -259,9 +259,9 @@ public class StreamSettings extends Activity {
             return isPyroWave(prefs.getString(PreferenceConfiguration.VIDEO_FORMAT_PREF_STRING, "auto"));
         }
 
-        // One Video bitrate slider for every codec, as Moonlight Qt: up to 3000 Mbps for every codec,
-        // 25 Mbps per D-pad or keyboard press; from 5 Mbps in 5 Mbps steps while PyroWave is the
-        // codec, from 0.5 Mbps in 0.5 Mbps steps otherwise. The summary warns about
+        // One Video bitrate slider for every codec, as Moonlight Qt: 5-3000 Mbps in 5 Mbps steps while
+        // PyroWave is the codec, 0.5-2000 Mbps in 0.5 Mbps steps otherwise; a D-pad or keyboard press
+        // moves 25 Mbps, or 1 Mbps (PyroWave: 5) below 100 Mbps. The summary warns about
         // a PyroWave bitrate below 200 Mbps.
         private void updateBitrateSlider(boolean pyroWave, int bitrateKbps) {
             SeekBarPreference bitratePref = (SeekBarPreference) findPreference(PreferenceConfiguration.BITRATE_PREF_STRING);
@@ -284,6 +284,8 @@ public class StreamSettings extends Activity {
                         PreferenceConfiguration.BITRATE_KEY_STEP_KBPS);
                 bitratePref.setSummary(R.string.summary_seekbar_bitrate);
             }
+            bitratePref.setFineKeyStep(PreferenceConfiguration.BITRATE_FINE_KEY_STEP_KBPS,
+                    PreferenceConfiguration.BITRATE_FINE_KEY_STEP_BELOW_KBPS);
             bitratePref.setProgress(bitrateKbps);
         }
 

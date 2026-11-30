@@ -149,13 +149,18 @@ public class PreferenceConfiguration {
     public static final int PYROWAVE_MIN_BITRATE_KBPS = 5000;
     public static final int PYROWAVE_MAX_BITRATE_KBPS = 3000000;
     public static final int PYROWAVE_BITRATE_STEP_KBPS = 5000;
-    // D-pad / keyboard step for every codec: 5 Mbps steps would take 160 presses from 200 to 1000 Mbps
+    // D-pad / keyboard step for every codec: 5 Mbps steps would take 160 presses from 200 to 1000 Mbps.
+    // Below 100 Mbps (most stock-codec bitrates) a press moves 1 Mbps (PyroWave: its 5 Mbps step).
     public static final int BITRATE_KEY_STEP_KBPS = 25000;
+    public static final int BITRATE_FINE_KEY_STEP_KBPS = 1000;
+    public static final int BITRATE_FINE_KEY_STEP_BELOW_KBPS = 100000;
     // Below this PyroWave looks poor at common resolutions: the settings and the stream start warn
     public static final int PYROWAVE_LOW_BITRATE_KBPS = 200000;
-    // The other codecs: no client-side cap either (owner decision 10), the same 3000 Mbps maximum as
-    // PyroWave; the host may still apply less. Their minimum and fine step stay 0.5 Mbps.
-    public static final int STOCK_MAX_BITRATE_KBPS = PYROWAVE_MAX_BITRATE_KBPS;
+    // The other codecs (owner decision 10): no client-side cap below what hosts can encode. Sunshine and
+    // Vibeshine convert their encoder bitrate to bps in an int, which overflows above ~2147 Mbps, so
+    // they stop at 2000 Mbps (PyroWave's host path has no such conversion). The host may still apply
+    // less. Their minimum and fine step stay 0.5 Mbps.
+    public static final int STOCK_MAX_BITRATE_KBPS = 2000000;
 
     static final String DEFAULT_RESOLUTION = "1280x720";
     static final String DEFAULT_FPS = "60";

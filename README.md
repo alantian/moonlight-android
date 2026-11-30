@@ -36,7 +36,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - "PyroWave GPU boost" (off by default; more battery use): light GPU work between PyroWave decodes so the GPU keeps its clock up, for faster, steadier decodes on phones whose GPU clocks down — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android) ([how to use](adds-doc.md#pyrowave-gpu-boost))
 - Severe packet-loss warning ("Reduce bitrate to prevent shimmering", same thresholds and wording as Qt) — from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)
 - One "Video bitrate" slider for every codec, as our Qt/iOS clients: it moves in 5 Mbps steps from 5 Mbps while PyroWave is the codec, and warns below 200 Mbps ([how to use](adds-doc.md#pyrowave-codec))
-- No client-side bitrate cap: the "Video bitrate" slider goes up to 3000 Mbps for every codec (25 Mbps per D-pad press; defaults unchanged; the host may still limit the bitrate), as our Qt client ([how to use](adds-doc.md#video-bitrate-range))
+- No client-side bitrate cap: the "Video bitrate" slider goes up to 2000 Mbps for H.264/HEVC/AV1 (the most Sunshine hosts can encode) and 3000 Mbps for PyroWave (D-pad: 1 Mbps per press below 100 Mbps, 25 Mbps above; defaults unchanged; the host may still limit the bitrate), as our Qt client ([how to use](adds-doc.md#video-bitrate-range))
 - "Bitrate" and "PyroWave frames with missing packets" lines in the performance overlay, as our Qt/iOS clients ([how to use](adds-doc.md#performance-overlay-host-metrics-and-latency))
 
 **Audio**
