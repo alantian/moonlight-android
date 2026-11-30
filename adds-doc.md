@@ -21,6 +21,7 @@ Contents:
 - Host features: [virtual display and host display scale](#virtual-display-and-host-display-scale) ·
   [request VRR from host](#request-vrr-from-host) · [client name](#client-name) ·
   [Sleep Host](#sleep-host) · [stream menu](#stream-menu-and-runtime-bitrate) ·
+  [auto-reconnect](#auto-reconnect) ·
   [performance overlay](#performance-overlay-host-metrics-and-latency) ·
   [Remote Monitor and Remote Input](#remote-monitor-and-remote-input-tiles)
 - PyroWave: [codec](#pyrowave-codec) · [link calibration](#pyrowave-link-calibration) ·
@@ -51,8 +52,8 @@ and frame rate, instead of capturing its real monitor.
 
 **For one launch only.** Open the app menu:
 
-- With the setting off, the menu has **Start in Virtual Display**.
-- With the setting on, the menu has **Start in Primary Display**.
+- With nothing running on the host and the setting off, the menu has **Start in Virtual Display**.
+- With nothing running on the host and the setting on, the menu has **Start in Primary Display**.
 - If another app is already running on the host, the entries are **Quit Current Game and Start in
   Virtual Display** or **Quit Current Game and Start in Primary Display**.
 
@@ -106,7 +107,7 @@ disconnects as usual and the shortcut keys are passed to the host.*
 | Entry | What it does |
 |---|---|
 | **Increase Bitrate** / **Decrease Bitrate** | Changes the video bitrate by about 10% (at least 1 Mbps). |
-| **Set Bitrate…** | Lets you pick a bitrate from a list (5 to 1000 Mbps, up to what the host allows). |
+| **Set Bitrate…** | Lets you pick a bitrate from a list (5 to 500 Mbps; 800 and 1000 Mbps appear once the host has accepted more than 500 Mbps: use **Increase Bitrate** at 500 Mbps to try). |
 | **Resolution…** / **Frame Rate…** | See [below](#changing-resolution-or-frame-rate-during-a-stream). |
 | **Toggle keyboard** | Shows or hides the on-screen keyboard. |
 | **Disconnect** | Ends the stream (what Back does on other hosts). |
@@ -132,10 +133,29 @@ In the stream menu, choose **Resolution…** or **Frame Rate…** and pick a val
 - Frame Rate offers 30, 60, 90 and 120 FPS, up to your display's highest refresh rate (60 FPS is
   always offered).
 
-The stream reconnects with the new values ("Applying new stream settings. Reconnecting…") and the
+The stream reconnects with the new values ("Applying new stream settings. Reconnecting (attempt 1 of 5)…") and the
 game keeps running on the host. The change is for this stream only: your **Video resolution** and
-**Video frame rate** settings are not changed. These two entries are not shown in Remote Monitor
-and Remote Input sessions.
+**Video frame rate** settings are not changed. These two entries are not shown in streams started
+from the host's remote-session tiles (Join *app*, Resume session, Join as extra monitor, Join as
+input only). They work even when [auto-reconnect](#auto-reconnect) is turned off.
+
+## Auto-reconnect
+
+*Any host.*
+
+Settings > Host Settings > **Reconnect automatically if the connection drops** (on by default).
+
+If the network connection to the host is lost in the middle of a stream, Moonlight tries to resume
+the running game instead of ending the stream. You do not have to do anything.
+
+**What to expect.** A "Reconnecting" message shows "Connection lost. Reconnecting (attempt 1 of
+5)…" and, between attempts, "Connection lost. Retrying in N s (attempt 2 of 5)…". Moonlight makes up
+to 5 attempts within about a minute, then gives up and ends the stream as before. Press **Back** or
+controller **B** to cancel.
+
+It only reconnects after a network failure on a stream that was already showing video. It never
+reconnects when you quit the stream or when the host ends it. Turn the setting off to have a lost
+connection end the stream immediately, as in upstream Moonlight.
 
 ## Performance overlay: host metrics and latency
 
@@ -415,8 +435,10 @@ A link of this form starts a stream from a web page, a note or another app:
 moonlight://stream?host=<name, UUID or address>&app=<app name>
 ```
 
-For example `moonlight://stream?host=GamingPC&app=Desktop`. Special characters and spaces in the
-values must be percent-encoded (a space is `%20`; `+` is not a space).
+For example `moonlight://stream?host=GamingPC&app=Desktop`. In the app name, spaces and
+special characters must be percent-encoded (a space is `%20`; `+` is not a space). The host value
+may only contain letters, digits and `. _ : - [ ]`. If the PC's name contains spaces or other
+characters, use its UUID (PC menu > **View Details**, line "UUID") or its address instead.
 
 **Before it works.** The host must already be paired in Moonlight, and you must have opened its app
 list at least once so Moonlight knows the app. Names are matched without regard to upper and lower

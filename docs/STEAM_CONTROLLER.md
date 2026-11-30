@@ -22,7 +22,7 @@ needed, because the parsed state goes straight into Moonlight's own controller p
 ## What the driver does
 
 `binding/input/driver/ble/SteamControllerBleManager` runs while a stream is active (setting *Steam
-Controller (2026) over Bluetooth*, default on). It looks through bonded devices whose name contains
+Controller (2026) over Bluetooth*, default off). It looks through bonded devices whose name contains
 "Steam Controller", starts a `SteamControllerBle` for each, and also catches controllers that connect
 later (ACL connected broadcast). Each driver:
 
@@ -142,11 +142,11 @@ original; these were used as documentation.
   on battery).
 - Rumble feel of the 0xEB rumble command and the 0xEA click/tick replay over BLE (fork.27; the
   constants are documented for the Deck's haptic engine, which the Triton's output reports mirror
-  field for field). If nothing is felt, switch "Rumble method" to pulse trains and report.
+  field for field). If nothing is felt, switch "Bluetooth rumble method" to pulse trains and report.
 - Rumble hold limit (fork.14): Vibepollo 2.0.0 presenting the controller as a DualSense forwards
   Steam's menu haptics as rumble but was observed never to send the matching "motors off" (stream
   log: `Rumble on gamepad 0: 6600 6600`, `7300 8000`, ... and no `0000 0000`), which with an
-  unbounded pulse train left the pads buzzing until the next event. Settings → Input → "Rumble hold
+  unbounded pulse train left the pads buzzing until the next event. Settings → Gamepad Settings → "Rumble hold
   limit" (default 0.5 s, or "Until the host says stop" for the old behaviour) bounds how long one
   host event may rumble. The host-side cause is still open (driver `apply_ds5_output` ignores
   `HAPTICS_SELECT`-only reports? Steam's stop path?); narrowing test = compare `vhf_ds4` and `ds4`.
