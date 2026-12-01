@@ -554,4 +554,10 @@ Host IP and MAC addresses, pairing data, session keys, the client's unique id an
 removed, and typed keys are never logged. **Export logs (ZIP)** also works with debug logging off,
 but the ZIP then has less detail.
 
+While debug logging is on, the log gets a line every 5 seconds during a stream with the frames
+received, decoded and rendered since the last line and a status (`ok`, `no video from host`,
+`decoder produces no frames` or `renderer presents no frames`), as in Moonlight Qt. With a black or
+frozen picture, that status says where the frames stop. Turned on during a stream, these lines start
+with the next stream; turned off during a stream, they stop at once.
+
 Turn **Enable debug logging** off again when you are done.

@@ -63,7 +63,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - `moonlight://stream?host=<name|uuid|address>&app=<app>` links start a stream on an already paired host (by name — spaces and non-ASCII allowed — UUID or address) after a Yes/No confirmation; pair/quit links are rejected, unknown hosts never contacted — same rules and wording as our Qt/iOS clients (from [MrOz59/Hestia](https://github.com/MrOz59/Hestia)) ([how to use](adds-doc.md#moonlight-links))
 
 **Diagnostics**
-- Settings > Debug logging (off by default, same setting as our Qt client): private debug log file and **Export logs (ZIP)** through the share sheet — system info, the newest debug logs and this run's logcat, with host IP addresses, pairing data, session keys, the client unique id and tokens removed (Qt's redaction rules). Secrets are also kept out of the normal log; typed keys are never logged ([how to use](adds-doc.md#debug-logging-and-log-export))
+- Settings > Debug logging (off by default, same setting as our Qt client): private debug log file and **Export logs (ZIP)** through the share sheet — system info, the newest debug logs and this run's logcat, with host IP addresses, pairing data, session keys, the client unique id and tokens removed (Qt's redaction rules). Secrets are also kept out of the normal log; typed keys are never logged. While it is on, a frame-flow heartbeat (frames received/decoded/rendered every 5 s, with a status) is logged during a stream, as in Qt ([how to use](adds-doc.md#debug-logging-and-log-export))
 
 ## Builds, branches, provenance
 
