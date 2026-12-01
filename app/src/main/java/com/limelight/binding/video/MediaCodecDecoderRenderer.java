@@ -1156,7 +1156,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
                     lastRenderedFrameTimeNanos = frameTimeNanos;
                     activeWindowVideoStats.totalFramesRendered++;
-                    heartbeat.rendered.incrementAndGet();
+                    heartbeat.countRendered(1);
                 } catch (IllegalStateException ignored) {
                     try {
                         // Try to avoid leaking the output buffer by releasing it without rendering
@@ -1213,7 +1213,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                             int lastIndex = outIndex;
 
                             numFramesOut++;
-                            heartbeat.decoded.incrementAndGet();
+                            heartbeat.countDecoded();
                             if (outputStallStage > 0) {
                                 LimeLog.info("Decoder output resumed");
                                 outputStallStage = 0;
@@ -1231,7 +1231,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 long renderTimeNs = hostFrameTimeline.onFrameDecoded(presentationTimeUs * 1000, System.nanoTime());
                                 videoDecoder.releaseOutputBuffer(lastIndex, renderTimeNs);
                                 activeWindowVideoStats.totalFramesRendered++;
-                                heartbeat.rendered.incrementAndGet();
+                                heartbeat.countRendered(1);
                             }
                             // Render the latest frame now if frame pacing isn't in balanced mode
                             else if (prefs.framePacing != PreferenceConfiguration.FRAME_PACING_BALANCED) {
@@ -1244,7 +1244,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                     updateDecodeLatencyStats(presentationTimeUs);
 
                                     numFramesOut++;
-                                    heartbeat.decoded.incrementAndGet();
+                                    heartbeat.countDecoded();
 
                                     lastIndex = outIndex;
                                     presentationTimeUs = info.presentationTimeUs;
@@ -1263,7 +1263,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 }
 
                                 activeWindowVideoStats.totalFramesRendered++;
-                                heartbeat.rendered.incrementAndGet();
+                                heartbeat.countRendered(1);
                             }
                             else {
                                 // For balanced frame pacing case, the Choreographer callback will handle rendering.
@@ -1385,7 +1385,14 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     @Override
     public void start() {
-        heartbeat.start();
+        // Not for a renderer that is already being stopped
+        if (!stopping) {
+            heartbeat.start();
+            // prepareForStop() may have run in between
+            if (stopping) {
+                heartbeat.stop();
+            }
+        }
 
         // PyroWave frames are decoded as they're submitted, and the renderer paces them
         if (pyrowave) {
@@ -1406,6 +1413,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // Let the decoding code know to ignore codec exceptions now
         stopping = true;
 
+        // The Vulkan renderer's frames presented since the last stats window belong in the totals
+        if (vulkanRenderer != null && heartbeat.isActive()) {
+            heartbeat.countRendered(vulkanRenderer.takePresentedFrames());
+        }
         heartbeat.stop();
 
         // Halt the rendering thread
@@ -1615,7 +1626,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             // We can receive the same "frame" multiple times if it's an IDR frame.
             // In that case, each frame start NALU is submitted independently.
             activeWindowVideoStats.framesLost += frameNumber - lastFrameNumber - 1;
-            heartbeat.droppedNetwork.addAndGet(frameNumber - lastFrameNumber - 1);
+            heartbeat.countDroppedNetwork(frameNumber - lastFrameNumber - 1);
             activeWindowVideoStats.totalFrames += frameNumber - lastFrameNumber - 1;
             activeWindowVideoStats.frameLossEvents++;
         }
@@ -1637,7 +1648,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             if (vulkanRenderer != null) {
                 int presented = vulkanRenderer.takePresentedFrames();
                 activeWindowVideoStats.totalFramesRendered += presented;
-                heartbeat.rendered.addAndGet(presented);
+                heartbeat.countRendered(presented);
             }
 
             if (prefs.enablePerfOverlay) {
@@ -2033,7 +2044,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         activeWindowVideoStats.totalFramesReceived++;
         activeWindowVideoStats.totalFrames++;
-        heartbeat.received.incrementAndGet();
+        heartbeat.countReceived();
 
         if (!FRAME_RENDER_TIME_ONLY) {
             // Count time from first packet received to enqueue time as receive time
@@ -2100,7 +2111,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         boolean submitted = vulkan.submitPyrowaveFrame(decodeUnitData, decodeUnitLength, presentationTimeUs, enqueueTimeUs,
                 pyrowavePackets, pyrowaveCriticalPackets, partialKind);
         if (submitted) {
-            heartbeat.decoded.incrementAndGet();
+            heartbeat.countDecoded();
         }
         pyrowaveDecodeNs += System.nanoTime() - startNs;
         // The frame's GPU decode and presentation are queued: as on iOS, that is its display

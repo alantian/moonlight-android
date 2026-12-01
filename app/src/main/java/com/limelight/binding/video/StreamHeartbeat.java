@@ -16,21 +16,54 @@ import java.util.concurrent.atomic.AtomicLong;
  * can be triaged from the log (and tests can check the stream from logcat). Same wording as
  * Moonlight Qt's debug mode (app/diagnostics/debugmode.cpp), without its event-loop age.
  *
- * The counters always count (a few atomic increments per frame); nothing is logged or scheduled
- * while debug logging is off.
+ * Like Qt, it costs nothing with debug logging off: the counters only count while the heartbeat
+ * runs (it starts with a stream only if debug logging is on), and lines stop as soon as debug
+ * logging is turned off. Turned on mid-stream, it starts with the next stream.
  */
 final class StreamHeartbeat {
     static final int INTERVAL_MS = 5000;
 
-    final AtomicLong received = new AtomicLong();
-    final AtomicLong decoded = new AtomicLong();
-    final AtomicLong rendered = new AtomicLong();
-    final AtomicLong droppedNetwork = new AtomicLong();
+    private final AtomicLong received = new AtomicLong();
+    private final AtomicLong decoded = new AtomicLong();
+    private final AtomicLong rendered = new AtomicLong();
+    private final AtomicLong droppedNetwork = new AtomicLong();
+
+    // True between start() and stop() of a heartbeat that runs; gates every count
+    private volatile boolean active;
 
     private HandlerThread thread;
     private Handler handler;
     private long startMs;
     private long lastReceived, lastDecoded, lastRendered, lastDroppedNetwork;
+
+    void countReceived() {
+        if (active) {
+            received.incrementAndGet();
+        }
+    }
+
+    void countDecoded() {
+        if (active) {
+            decoded.incrementAndGet();
+        }
+    }
+
+    void countRendered(long frames) {
+        if (active && frames != 0) {
+            rendered.addAndGet(frames);
+        }
+    }
+
+    void countDroppedNetwork(long frames) {
+        if (active && frames != 0) {
+            droppedNetwork.addAndGet(frames);
+        }
+    }
+
+    /** True while the heartbeat runs (counts are wanted). */
+    boolean isActive() {
+        return active;
+    }
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -39,7 +72,10 @@ final class StreamHeartbeat {
                 if (handler == null) {
                     return;
                 }
-                logTick();
+                // Debug logging turned off mid-stream: no more lines (the totals still end it)
+                if (DebugLogs.isEnabled()) {
+                    logTick();
+                }
                 handler.postDelayed(this, INTERVAL_MS);
             }
         }
@@ -58,6 +94,7 @@ final class StreamHeartbeat {
         lastDecoded = decoded.get();
         lastRendered = rendered.get();
         lastDroppedNetwork = droppedNetwork.get();
+        active = true;
         LimeLog.info("[debug] Streaming heartbeat started (every " + INTERVAL_MS + " ms)");
         handler.postDelayed(tick, INTERVAL_MS);
     }
@@ -67,6 +104,7 @@ final class StreamHeartbeat {
         if (thread == null) {
             return;
         }
+        active = false;
         handler.removeCallbacksAndMessages(null);
         handler = null;
         thread.quitSafely();
