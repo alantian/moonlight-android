@@ -1444,7 +1444,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     SteamControllerBleManager.pulseScaleFromPref(prefConfig.steamControllerHapticPulseScale),
                     SteamControllerBleManager.masterGainFromPref(prefConfig.steamControllerHapticMasterGain),
                     prefConfig.steamControllerHapticSelfTest,
-                    prefConfig.steamControllerStickRim);
+                    prefConfig.steamControllerStickRim,
+                    prefConfig.steamControllerPadSmoothing);
             steamControllerBle.start();
         }
     }
