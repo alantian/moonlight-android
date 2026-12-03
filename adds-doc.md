@@ -215,7 +215,13 @@ covers it in depth for all clients; this section lists the Android settings.
 1. Settings > Advanced Settings > **Change codec settings** > **PyroWave (wired LAN, experimental)**.
 2. Settings > Basic Settings > **Video bitrate**. There is one bitrate setting for every codec.
    While PyroWave is the chosen codec the slider goes from 5 to 3000 Mbps, in steps that grow with
-   the bitrate (one step per D-pad or key press: see [Video bitrate range](#video-bitrate-range)). Choosing PyroWave raises the bitrate to at least 200 Mbps.
+   the bitrate (one step per D-pad or key press: see [Video bitrate range](#video-bitrate-range)).
+   For PyroWave the bitrate is the **total network bandwidth** of the stream: the picture plus error
+   correction, packet headers, audio and control. Choosing PyroWave raises the bitrate to at least the
+   PyroWave default for your resolution, frame rate, **YUV 4:4:4 (PyroWave)** and HDR settings (the
+   PyroWave author's picture-quality recommendation plus that overhead, for example 285 Mbps for 1080p
+   at 60 FPS, 360 Mbps for 1440p60, 365 Mbps for 4K60) and never below 200 Mbps; a higher bitrate is
+   kept. Changing the resolution or frame rate later doesn't change a PyroWave bitrate.
    Choosing another codec again sets it back to the default for your resolution and frame rate.
 3. Run [Calibrate PyroWave Link](#pyrowave-link-calibration) once for the host.
 4. Start a stream.

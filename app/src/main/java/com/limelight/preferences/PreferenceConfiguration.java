@@ -8,9 +8,11 @@ import android.preference.PreferenceManager;
 import android.provider.Settings;
 import android.view.Display;
 
+import com.limelight.LimeLog;
 import com.limelight.binding.input.RumbleShaper;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.nvstream.jni.PyroWaveLinkPolicy;
 
 public class PreferenceConfiguration {
     public enum FormatOption {
@@ -608,6 +610,36 @@ public class PreferenceConfiguration {
             return DEFAULT_METERED_BITRATE_KBPS;
         }
         return Math.max(STOCK_BITRATE_TABLE_KBPS[0], Math.min(STOCK_MAX_BITRATE_KBPS, kbps));
+    }
+
+    // The PyroWave default for the chosen resolution, frame rate, 4:4:4 and HDR, as Moonlight Qt's
+    // automatic PyroWave bitrate: the codec author's image recommendation converted to the total
+    // wire budget (moonlight-pyrowave PyroWaveCalibration::defaultWireKbps; 1080p60 285 Mbps,
+    // 1440p60 360, 4K60 365), never below the 200 Mbps warning threshold. Choosing PyroWave raises
+    // the bitrate to at least this.
+    public static int getDefaultPyroWaveBitrate(SharedPreferences prefs) {
+        int wireKbps = 0;
+        try {
+            String resStr = prefs.getString(RESOLUTION_PREF_STRING, DEFAULT_RESOLUTION);
+            if (!resStr.contains("x")) {
+                resStr = convertFromLegacyResolutionString(resStr);
+            }
+            wireKbps = PyroWaveLinkPolicy.defaultWireKbps(
+                    getWidthFromResolutionString(resStr), getHeightFromResolutionString(resStr),
+                    Integer.parseInt(prefs.getString(FPS_PREF_STRING, DEFAULT_FPS)),
+                    prefs.getBoolean(PYROWAVE_YUV444_PREF_STRING, DEFAULT_PYROWAVE_YUV444),
+                    prefs.getBoolean(ENABLE_HDR_PREF_STRING, DEFAULT_ENABLE_HDR));
+        } catch (RuntimeException | LinkageError e) {
+            // Unparsable stored mode or no native policy library: the warning threshold. LinkageError,
+            // not only UnsatisfiedLinkError: after a failed static load, PyroWaveLinkPolicy throws
+            // NoClassDefFoundError on every later use.
+            LimeLog.warning("PyroWave default bitrate unavailable: " + e);
+        }
+        return pyroWaveDefaultAtLeastThreshold(wireKbps);
+    }
+
+    static int pyroWaveDefaultAtLeastThreshold(int wireKbps) {
+        return Math.max(wireKbps, PYROWAVE_LOW_BITRATE_KBPS);
     }
 
     public static boolean isPyroWaveBitrateLow(int bitrateKbps) {

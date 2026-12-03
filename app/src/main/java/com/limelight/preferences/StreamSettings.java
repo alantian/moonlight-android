@@ -348,8 +348,9 @@ public class StreamSettings extends Activity {
                 int bitrate = storedBitrate(prefs);
                 if (pyroWave && !wasPyroWave) {
                     // PyroWave's useful bitrates are an order of magnitude above the other
-                    // codecs': start it at the low-bitrate warning threshold at least
-                    bitrate = Math.max(bitrate, PreferenceConfiguration.PYROWAVE_LOW_BITRATE_KBPS);
+                    // codecs': start it at least at the PyroWave default for this stream mode
+                    // (as Moonlight Qt; never below the low-bitrate warning threshold)
+                    bitrate = Math.max(bitrate, PreferenceConfiguration.getDefaultPyroWaveBitrate(prefs));
                 }
                 else if (!pyroWave && wasPyroWave) {
                     // Back to the stock default, as Qt (the PyroWave value would be far too high)

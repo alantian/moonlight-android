@@ -22,6 +22,17 @@ public class BitrateTableTest {
         assertEquals(PreferenceConfiguration.PYROWAVE_MAX_BITRATE_KBPS, PYROWAVE[PYROWAVE.length - 1]);
     }
 
+    // Choosing PyroWave raises the bitrate to the PyroWave default (the shared core's wire budget,
+    // native), never below the 200 Mbps warning threshold, also when the native value is missing.
+    @Test
+    public void pyroWaveDefaultNeverBelowTheWarningThreshold() {
+        assertEquals(PreferenceConfiguration.PYROWAVE_LOW_BITRATE_KBPS,
+                PreferenceConfiguration.pyroWaveDefaultAtLeastThreshold(0));
+        assertEquals(PreferenceConfiguration.PYROWAVE_LOW_BITRATE_KBPS,
+                PreferenceConfiguration.pyroWaveDefaultAtLeastThreshold(100000));
+        assertEquals(285000, PreferenceConfiguration.pyroWaveDefaultAtLeastThreshold(285000));
+    }
+
     @Test
     public void tablesAscendAndStayShort() {
         for (int[] table : new int[][] {STOCK, PYROWAVE}) {
