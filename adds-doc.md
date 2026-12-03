@@ -469,6 +469,17 @@ Do not connect the same controller by USB and Bluetooth at the same time.
 them at their defaults unless rumble or pad clicks feel weak or missing over Bluetooth; each
 setting's description in the app explains what it changes.
 
+**Trackpad as a mouse feels accelerated over Bluetooth?** Turn on Settings > Gamepad Settings >
+**Even out Bluetooth trackpad motion** (off by default; Bluetooth only). Over Bluetooth the
+controller reports its pads about every 15 ms instead of every 4 ms on a cable, and Steam on the
+host reads each sample as one big jump, so a pad used as a mouse runs too fast and in Steam's
+trackball mode the pointer is thrown when you lift your finger. With the setting on, pad motion is
+sent in even steps about 2.5 ms apart. Cost: pad motion reaches the host about one Bluetooth
+interval (around 15 ms) later, and while a pad moves buttons and sticks can wait up to 3.3 ms.
+To tell it works: with the right pad as a mouse and trackball mode on in Steam, flick and lift;
+the pointer should coast about as far as with the controller on a cable. Turn it off again if it
+makes no difference for you. USB cable and puck are unaffected.
+
 **What to expect.** The controller shows up on the host as a gamepad as soon as the stream starts.
 Sunshine-family hosts usually present it as a DualShock 4, which is why the Steam button acts as
 the PS button. When the stream ends, the controller goes back to its keyboard and mouse behaviour.

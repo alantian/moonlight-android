@@ -347,6 +347,306 @@ pulse on-time x2.0, master gain setting 76=+6 dB`) and the 10 s summary counts t
 reports (`boosted x52`). Suggested order on the headset: master gain +12 alone (if it works,
 done); otherwise boost +6 with pulse 2x, then adjust each to taste.
 
+### Bluetooth pad pacing in this fork (alantian/moonlight-android)
+
+The four sections below are jlobue10's notes as cherry-picked (20.6.1 to 20.6.4; 20.6.3 is the
+common-c ENet throttle fix, taken separately as `cc-enet-input-throttle`). Differences here:
+*Even out Bluetooth trackpad motion* (`checkbox_steam_controller_pad_smoothing`) is **off by
+default** (the fork turns it on; read "Setting on (default)" below as "after turning it on"), and
+the fork's Python harness `tools/regression/test_steam_pad_smoothing.py` is not carried; the
+planner's JVM unit test is `app/src/test/.../driver/SteamPadSmootherTest.java`. Host cadence
+checked against Vibeshine's virtual Steam Controller (Nonary/libvirtualgamepad `driver.cpp`
+@5a3e4d22: a report per client packet, a keep-alive repeat on a 4 ms tick). No new wire
+messages: pacing only changes when the controller touch and state packets the driver already
+sends leave the client; a host without controller touch support drops the touches as before.
+
+### 20.6.4: a late packet no longer makes the pad read fast (not yet confirmed on hardware)
+
+Hardware result for 20.6.3 (PR #173, 2026-12-03, the same Galaxy Tab, this time on the local
+Wi-Fi): "even better", but the pointer "can still have added acceleration, especially with a
+long fast drag". The stream log of that session, four 10 s windows of right-pad swipes:
+
+| | window 1 | window 2 | window 3 | window 4 |
+|---|---|---|---|---|
+| link interval | 15.2 ms | 15.2 ms | 15.2 ms | 15.0 ms |
+| touches | 19 | 23 | 19 | 12 |
+| largest step between two samples | 12.6 % of the pad | 15.1 % | 28.9 % | 26.5 % |
+| steps sent | 2029 | 1895 | 1937 | 556 |
+| late wake-ups (worst) | 30 (3.9 ms) | 41 (3.7 ms) | 36 (4.4 ms) | 16 (3.5 ms) |
+| re-syncs after a gap | 35 | 47 | 39 | 17 |
+
+The share of late slots is the same as through the VPN (about 2 in 100). What 20.6.2 and 20.6.3
+did with a late slot is the part of the remaining fault that is the client's own:
+
+- A slot that leaves more than 0.8 ms late costs one packet without movement (so that the step
+  does not land behind the host's own repeat) and leaves playback 3.3 to 7 ms behind. That
+  delay was taken back at 1.25 times the finger's speed, which takes about 15 to 30 ms. With about two
+  late slots per touch, the pad read a quarter too fast for roughly a fifth of the time, and a
+  trackball released in such a stretch kept that speed. A long fast drag has more late slots in
+  it and more speed to exaggerate.
+- While playback was behind, the last step of a path was whatever was left: the report just
+  before a release read anything from nothing to 1.25 times the finger's speed.
+- Two samples the link delivered together after a missed one were taken back at up to 1.23
+  times the speed.
+
+The change (client only, `SteamPadSmoother` and the worker in `SteamControllerInput`):
+
+1. A delay is taken back in proportion to its size: each packet carries the travel of the time
+   since the previous one, plus that travel times the delay over 80 ms. One late slot (5 ms) is
+   6 % faster than the finger and gone after a quarter of a second. Only a delay of 20 ms or
+   more is taken back at 1.25 times, so the pad cannot trail without bound.
+2. The last two slots of a path are spread to end on it also while playback is behind, and
+   behind a packet that restores the timing; each carries its share of what is left.
+3. The movement always resumes a full slot behind a packet that restores the timing (it could
+   be as little as 1.3 ms when that packet was less than half a slot late).
+4. Samples delivered together are taken back an eighth of the excess per sample instead of a
+   quarter: 1.1 times the finger's speed at most.
+5. The worker sleeps until 1 ms before a slot and watches the clock for the rest, so a wake-up
+   that is up to 1 ms late is on time. The late wake-ups in the log fit a tail in which this
+   would leave about a third of them; that is an estimate, and the next log shows the count.
+   The price is one thread busy for up to 1 ms of every 2.5 ms while a pad moves.
+
+Model figures (20 000 swipes at a 15 ms link, 2 % of slots late as in the log, 2 % of samples
+delivered together with the next; the host model of the harness; the network figures are
+assumptions, nothing here is measured on a host). "Reads fast" is the mean speed of the host's
+reports in the last 25 ms before the release being more than 10 % above the finger's:
+
+| network | 20.6.3 | this change | this change, a third of the late slots |
+|---|---|---|---|
+| no jitter: swipes that read fast | 11.8 % | 1.6 % | 0.3 % |
+| no jitter: swipes with a report above 1.2 times | 30.8 % | 0.3 % | 0.0 % |
+| jitter with a mean of 0.2 ms: swipes that read fast | 14.1 % | 5.3 % | 2.9 % |
+| jitter with a mean of 0.5 ms: swipes that read fast | 46.8 % | 46.7 % | not run |
+
+The cost: the release reaches the host 2 to 3 ms later on average (8 ms after the lift instead
+of 5), because a delay now lasts longer.
+
+What this does not fix, and the last row shows it. Once the packets themselves arrive unevenly
+(by half a millisecond on average), the client's own share no longer matters: a step that
+arrives late lands behind the host's repeat, and nothing the client sends can prevent that. A
+Wi-Fi link that also carries the video stream may well be in that range; the client has no way
+to measure how its packets arrive. The hosts on which the same controller is reported to feel
+normal (Steam Link, a virtual Steam Deck served every 4 ms) hand Steam their reports on a clock of
+their own, as far as their sources show. The matching fix for this host is in its driver: reports on a fixed 4 ms
+tick, with the newest pad position in each.
+
+How to check: the same swipe-and-lift test, trackball mode, long fast drags included. The 10 s
+pad line now reads `pad pacing on: link interval 15.0 ms (0 state reports late, longest gap
+16.1 ms), one packet per 2.5 ms while a pad moves, steps sent left 0 right 380, 12 repeats to
+keep the cadence, 2 re-syncs after a gap, 2 late wake-ups (worst 1.6 ms), playback behind 0.4 ms
+on average (worst 4.1 ms)`. Fewer late wake-ups than in the table above mean the worker change
+works on that device. If the pad still reads fast with few late wake-ups and playback behind by
+a millisecond or less, the rest is the arrival of the packets at the host.
+
+Harness: `tools/regression/test_steam_pad_smoothing.py` (78 checks). New cases: one late
+wake-up in the middle of a swipe (at most 1.08 times the speed afterwards), a late wake-up at
+every point of the last 60 ms before a lift at links of 13, 14 and 15 ms (the last steps stay
+whole; the movement resumes a full slot behind the packet that moved nothing), a 40 ms stall
+(1.25 times, never more), samples that arrive just before a path ends, and the new figures in
+the log line.
+
+### 20.6.3: pad packets are no longer discarded before they are sent (on hardware: better, not solved)
+
+First hardware result for 20.6.2 (PR #173, 2026-12-02, a Galaxy Tab on Wi-Fi 6 reaching the
+host through a VPN): "much closer", less added acceleration, still some depending on the
+release. The stream log of that session, two 10 s windows of right-pad flicks:
+
+| | window 1 | window 2 |
+|---|---|---|
+| link interval | 14.9 ms | 14.9 ms |
+| touches | 11 | 11 |
+| steps sent | 1655 | 1103 |
+| late wake-ups (worst) | 20 (3.6 ms) | 14 (5.0 ms) |
+| re-syncs after a gap | 21 | 17 |
+
+So the tablet holds the pace: about 99 slots in 100 leave on time, and a late one costs a packet
+without movement and a short catch-up, not a jump. The log says nothing about how the packets
+arrived; a client cannot see that.
+
+What reading the sending path turned up. A pad MOVE packet is sent as an unreliable ENet packet
+(`LiSendControllerTouchEvent2`; only DOWN and UP are reliable). ENet has a throttle for those:
+whenever a round trip takes longer than the best mean of the last 5 seconds plus twice the
+variance, it discards a share of the unreliable packets it is asked to send, 1 in 32 after one
+such round trip and more with each further one (22 % after four), until as many round trips come
+back at or below that best. moonlight-common-c never changed ENet's defaults, and a reliable
+ping every 100 ms feeds the throttle ten round trips a second. On Wi-Fi and through a VPN round
+trips vary all the time, so the client was discarding some of its own pad packets.
+
+Why one missing packet matters at this pace: packets are 2.5 ms apart, so the next one arrives
+5 ms after the last. The host has repeated the old position by itself at 4 ms, and the packet
+that follows carries two slots of travel 1 ms behind that repeat: five times the finger's speed
+in one report. The pacing of 20.6.2 assumed every packet it sent would leave.
+
+The change (client only): the control stream now keeps ENet's throttle fully open on its own
+side (`keepUnreliableEnetPackets` in common-c's `ControlStream.c`, applied once the connection
+is verified, because ENet compares both sides' throttle settings during the handshake). This
+covers every unreliable input packet: controller touchpad, motion, screen touch and pen
+movement. These are a few dozen bytes each, so nothing is gained by sending fewer of them.
+Reliable packets were never discarded. The host is not changed.
+
+Model figures, all with assumed network numbers and nothing measured on a host. ENet's throttle
+rules fed with round trips that vary by a few ms, with an occasional slow one, around a steady
+base of 3 ms or 30 ms discard 0.2 to 1.1 % of the unreliable packets; with a 30 ms base that
+drifts by 4 ms over tens of seconds (a VPN path) about 10 %. On the host model, packets sent
+exactly every 2.5 ms with 1 % of them missing and no jitter: 11 % of swipes have a report above
+four times the finger's speed in the 30 ms before the lift. With none missing and jitter with a
+mean of 0.2 ms: 0.3 %.
+
+What this does not fix. A packet the network itself loses has the same effect, and so does one
+that arrives more than 1.5 ms late against the packet before it. A shorter slot would survive a
+single missing packet (two slots of 1.75 ms stay under the host's 4 ms), but on the model it
+reads worse with jitter alone (10 % of swipes with a report above twice the speed, against 1 %),
+so the slot stays at 2.5 ms until a test on a local network says otherwise.
+
+How to check: the same flick-and-lift test as for 20.6.2, first on the local network, then
+remote. The pad line in the log does not change.
+
+Harness: common-c `tests/test_enet_throttle.c` runs ENet's own throttle update on a peer set up
+as the control stream leaves it (ENet's defaults discard 700 of 3200 packets after four slow
+round trips; the control stream's peer discards none after 1000).
+
+### 20.6.2: pad packet pacing (on hardware: much closer, not solved)
+
+20.6.1 was reported as still throwing the pointer too far when the right pad is flicked in
+trackball mode (PR #173, 2026-12-01). The same report says the controller behaves normally when a
+host presents it through a virtual device that reports on a fixed 4 ms period, and throws on a
+host that uses the report scheme of this fork's host driver. That points at the timing of the
+reports, not at the positions in them.
+
+What the host does: every pad packet and every button or stick packet becomes a state report the
+moment it arrives, stamped with the arrival time, and 4 ms after the last report the host repeats
+the state by itself. Steam reads a pad's speed from the change between two reports over the time
+between them. A pad step that arrives a fraction of a millisecond after any other report is a
+whole step over almost no time. Not measured inside Steam; inferred from the comparison above and
+from the report timing. Three things in 20.6.1 put a step there:
+
+- Steps were 3 to 3.5 ms apart, half a millisecond ahead of the host's repeat. A packet that
+  arrived a little late came just behind that repeat.
+- Buttons and sticks were sent as they arrived. With a stick moving, a report of its own landed
+  just ahead of a pad step on every sample.
+- A worker that woke late sent what it had missed in one step.
+
+`SteamPadSmoother` was rewritten around the time between packets (client only, the host is not
+changed):
+
+- The change between two samples is still played back over the following interval. Each packet
+  now carries the position on that path for the time that really passed since the previous
+  packet, so travel over time is the finger's speed whatever the spacing turned out to be.
+- While a pad moves one pad packet leaves every 2.5 ms. The last two of a path are spread (1.4 to
+  2.9 ms) so that one falls on its end and the last step before a release is a whole one.
+- After 3.3 ms without a pad packet (a touched pad at rest, a late sample, a held-up worker) the
+  next packet repeats the position the host already has, and movement resumes one slot behind it.
+  What was missed is caught up at 1.25 times the real pace, never in one step. A touched pad that
+  has not changed for 40 ms sends nothing; the host repeats on its own then.
+- While pad packets are flowing, button and stick states are queued and leave right behind a pad
+  packet (`SteamControllerInput.reportInput`). A report without pad movement behind a step costs
+  nothing; ahead of a step it shortens the time that step is measured over.
+- A device that is late for slot after slot gets two packets to restore the timing and then
+  sends movement as it comes, so the pad cannot stop following.
+- Two samples the link delivers together (one was missed) are played one after the other, and
+  the delay is taken back at no more than 1.2 times the pace.
+
+Cost: pad positions reach the host about one Bluetooth interval later, as in 20.6.1. Buttons,
+sticks and triggers wait up to 3.3 ms while a pad is touched and moving (not otherwise). Motion is
+not delayed. About 400 pad packets per second while a pad moves (20.6.1: about 330). The USB
+cable and the puck are not touched.
+
+What this does not fix. The client decides when a packet leaves, not when it arrives. A packet the
+network delays by more than about a millisecond against its neighbours is read too fast or too
+slow, and two packets delivered together still make the second read as a flick. With both pads
+moving at once each pad's travel arrives in every other report. The complete remedy remains the
+host building its reports on a fixed tick.
+
+Model figures (the harness's host model, 2000 swipes on a 15 ms link, half with a stick moving,
+a worker that wakes up to 0.3 ms late and 1 to 4 ms late once in a hundred; the network figures
+are assumptions, not measurements). Share of swipes with a report above twice the finger's top
+speed in the 30 ms before the lift:
+
+| Network | samples as they arrive | 20.6.1 | 20.6.2 |
+|---|---|---|---|
+| no jitter | 99.6 % | 42.5 % | 0.0 % |
+| jitter with a mean of 0.2 ms | 99.6 % | 42.2 % | 0.6 % |
+| jitter with a mean of 0.5 ms, 2 % of packets 2 to 6 ms late | 99.0 % | 68.7 % | 44.3 % |
+
+Slots from 2 to 3 ms were compared on the same model; 2.5 ms gave the fewest fast reports
+(2 ms: 3.4 % and 67 % in the two jitter rows).
+
+How to check on hardware, with the right pad as a mouse and trackball mode on:
+
+1. Setting on (default): flick and lift, with and without a stick held over. The pointer should
+   coast as it does with the controller connected to the PC.
+2. The 10 s pad line ends with `pad pacing on: link interval 15.0 ms, one packet per 2.5 ms while
+   a pad moves, steps sent left 0 right 380, 12 repeats to keep the cadence, 2 re-syncs after a
+   gap, 0 late wake-ups (worst 0.0 ms)`. Many late wake-ups, or a worst value of several
+   milliseconds, mean the device does not hold the pace.
+3. If it still throws with few late wake-ups, the remaining cause is on the way to the host or in
+   it; send the stream log with the pad lines.
+
+Harness: `tools/regression/test_steam_pad_smoothing.py` (67 checks). The planner runs in virtual
+time against a model of the host (a report per packet, a repeat 4.3 ms after the last report) and
+the checks read each report's travel over the time since the previous one: a steady swipe, a
+late worker, a 12 ms stall, a worker that is always late, rest and resume, a late sample, two
+samples delivered together, buttons on every sample, a backlog, re-touch, two pads. Then the
+production input class with its worker: order of pad events, button states in order and behind a
+pad packet, link loss with a state waiting, the announcement path, the log line.
+
+### 20.6.1: Bluetooth pad re-timing (not yet confirmed on hardware)
+
+Two reports describe the same thing: a pad used as a mouse over Bluetooth feels accelerated
+(20.5.3, sensitivity at its minimum, acceleration off), and with Steam's trackball mode on the
+pointer "shoots across the screen" when the finger lifts, while the same controller behaves on
+Steam Link and on the PC itself (issue #170). No client setting sends the pads twice or scales
+them: the in-app driver is the only path the pads take (`gamepadTouchpadAsMouse` and mouse
+emulation act on Android input devices and on sticks), each changed sample is sent once, and the
+scale chain is 1:1 (fork.125 section below).
+
+What does differ over Bluetooth is the cadence, and what the host makes of it:
+
+- The wired controller reports every 4 ms. Over Bluetooth LE one state arrives per connection
+  interval, 11 to 15 ms on Android (a PC's own Bluetooth link gets 7.5 ms).
+- The host's virtual controller is the wired one. Its driver (libvirtualgamepad `driver.cpp`)
+  submits a report as soon as a pad MOVE arrives and otherwise repeats the last state 4 ms
+  after the previous report. Steam therefore reads the pad standing still for three reports and
+  then jumping by a whole interval's travel in a report that follows the last repeat by about
+  3 ms.
+- Everything Steam derives from the change per report is then computed from steps several times
+  larger than the same swipe gives on a cable: the speed a trackball keeps on release, Steam's own
+  pad acceleration, and the size of each mouse move that Windows' pointer ballistics act on.
+  The distance of a plain drag is not affected, which matches "turn trackball mode off and it is
+  normal".
+
+(Replaced by the pacing in the section above; this is what 20.6.1 shipped.)
+
+*Even out Bluetooth trackpad motion* (`checkbox_steam_controller_pad_smoothing`, on by default,
+Bluetooth only) re-times the pads on the client. `SteamPadSmoother` plays the change between two
+samples back over the following interval in equal steps at most 3.5 ms apart (15 ms: five steps
+of 3 ms; 11.25 ms: four; 7.5 ms: three), so every report the host builds carries a new position
+and its 4 ms repeat does not fire in between. The DOWN goes out at once, the UP follows the last
+step at the same pace, a sample that arrives early keeps the pace, a late one starts at once, and
+a backlog of more than one interval is skipped rather than played. A link that already delivers
+every 6 ms or faster is passed through. The interval is measured from the state reports' arrival.
+
+Cost: pad positions reach the host just under one Bluetooth interval later (about 12 ms at 15 ms).
+Buttons, sticks, triggers and motion are not delayed. The USB cable and the puck are not touched.
+
+What this does not fix: network jitter can still bunch two steps together before the host sees
+them. The complete remedy is the host driver building its reports on a fixed 4 ms tick with the
+pad interpolated there; this setting is what a client can do against the hosts that exist.
+
+How to check on hardware, with the right pad as a mouse and trackball mode on:
+
+1. Setting on (default): swipe and lift. The pointer should coast as it does with the controller
+   connected to the PC. The 10 s pad line now ends with `pad re-timing on: link interval 15.0 ms,
+   5 steps per sample, moves forwarded to the host left 0 right 412`.
+2. Setting off, same swipes: the earlier behaviour, for comparison.
+3. If on and off feel the same, the cadence is not the cause; send the stream log with the pad
+   lines either way.
+
+Harness: `tools/regression/test_steam_pad_smoothing.py` (43 checks): the plan in virtual time
+(step count and pace per interval, early and late samples, backlog, release, re-touch, late
+worker, two pads) and the production input class with its worker (order, one DOWN and one UP,
+link loss in mid-segment, the announcement path, the log line).
+
 ### 20.5.4: pad and pointer-source diagnostics for the "right pad too fast" report
 
 The right pad still felt too fast on a 20.5.3 stream with the host's trackpad sensitivity at its

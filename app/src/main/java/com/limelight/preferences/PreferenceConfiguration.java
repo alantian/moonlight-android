@@ -87,6 +87,7 @@ public class PreferenceConfiguration {
     private static final String STEAM_CONTROLLER_HAPTIC_MASTER_GAIN_PREF_STRING = "steam_controller_haptic_master_gain";
     private static final String STEAM_CONTROLLER_HAPTIC_SELF_TEST_PREF_STRING = "checkbox_steam_controller_haptic_self_test";
     private static final String STEAM_CONTROLLER_STICK_RIM_PREF_STRING = "checkbox_steam_controller_stick_stretch";
+    private static final String STEAM_CONTROLLER_PAD_SMOOTHING_PREF_STRING = "checkbox_steam_controller_pad_smoothing";
     static final String VIDEO_FORMAT_PREF_STRING = "video_format";
     private static final String ONSCREEN_CONTROLLER_PREF_STRING = "checkbox_show_onscreen_controls";
     private static final String ONLY_L3_R3_PREF_STRING = "checkbox_only_show_L3R3";
@@ -279,6 +280,7 @@ public class PreferenceConfiguration {
     public String steamControllerHapticMasterGain; // dB written as the firmware's haptic master gain, "off" = not written
     public boolean steamControllerHapticSelfTest;  // play clicks, ticks and pulses on each pad after connect (diagnostic)
     public boolean steamControllerStickRim;  // rescale the BLE sticks so a full push reaches the rim
+    public boolean steamControllerPadSmoothing;  // re-time the BLE trackpad samples to the wired cadence
     public boolean onscreenController;
     public boolean onlyL3R3;
     public boolean showGuideButton;
@@ -1007,6 +1009,7 @@ public class PreferenceConfiguration {
         config.steamControllerHapticMasterGain = prefs.getString(STEAM_CONTROLLER_HAPTIC_MASTER_GAIN_PREF_STRING, "off");
         config.steamControllerHapticSelfTest = prefs.getBoolean(STEAM_CONTROLLER_HAPTIC_SELF_TEST_PREF_STRING, false);
         config.steamControllerStickRim = prefs.getBoolean(STEAM_CONTROLLER_STICK_RIM_PREF_STRING, false);
+        config.steamControllerPadSmoothing = prefs.getBoolean(STEAM_CONTROLLER_PAD_SMOOTHING_PREF_STRING, false);
         config.onscreenController = prefs.getBoolean(ONSCREEN_CONTROLLER_PREF_STRING, ONSCREEN_CONTROLLER_DEFAULT);
         config.onlyL3R3 = prefs.getBoolean(ONLY_L3_R3_PREF_STRING, ONLY_L3_R3_DEFAULT);
         config.showGuideButton = prefs.getBoolean(SHOW_GUIDE_BUTTON_PREF_STRING, SHOW_GUIDE_BUTTON_DEFAULT);
