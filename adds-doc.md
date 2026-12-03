@@ -28,7 +28,7 @@ Contents:
   [late frames](#pyrowave-late-frames) · [Hold Last Good PyroWave Frame](#hold-last-good-pyrowave-frame) ·
   [YUV 4:4:4](#yuv-444-pyrowave) · [GPU boost](#pyrowave-gpu-boost)
 - Audio: [Dolby passthrough](#dolby-audio-passthrough) · [AAudio output](#aaudio-low-latency-audio-output)
-- Video: [Video bitrate range](#video-bitrate-range) · [Ultra Low Latency](#ultra-low-latency-decoder-options) ·
+- Video: [Video bitrate range](#video-bitrate-range) · [Metered network bitrate](#metered-network-bitrate) · [Ultra Low Latency](#ultra-low-latency-decoder-options) ·
   [Vulkan renderer, host frame timing and dithering](#vulkan-renderer-host-frame-timing-and-dithering)
 - Controllers: [Steam Controller (2026)](#steam-controller-2026) ·
   [DualSense haptics over USB](#dualsense-haptics-over-usb) ·
@@ -387,6 +387,29 @@ AV1 encoder, so the stream may fail to start. PyroWave has no such limit on the 
 
 Only choose a high bitrate on a wired network that can carry it. GeForce Experience hosts never
 stream above 100 Mbps. A Sunshine or Vibeshine host can apply a lower limit that is set on the host.
+
+## Metered network bitrate
+
+*Any host. Off by default.*
+
+To stream at a lower bitrate on mobile data without changing your normal Video bitrate:
+
+1. Settings > Basic Settings: turn on **Separate bitrate on metered networks** (just below
+   **Video bitrate**).
+2. Set **Metered network bitrate** (0.5 to 2000 Mbps, same steps as Video bitrate; 5 Mbps until
+   you change it).
+
+When a stream starts while Android reports the active network as metered (mobile data, or a
+Wi-Fi network marked as metered in Android's Wi-Fi settings), it asks the host for the Metered
+network bitrate instead of the Video bitrate. A message "Your active network connection is metered:
+streaming at the Metered network bitrate (N Mbps)." confirms it (unless **Disable warning messages** is on). The choice is made once when the
+stream starts: changing networks mid-stream, or an auto-reconnect, does not switch it. On a
+Vibeshine host with runtime bitrate, the [stream menu](#stream-menu-and-runtime-bitrate) starts
+from this bitrate and changes it for the current stream only.
+
+PyroWave streams keep the Video bitrate (PyroWave needs a wired LAN anyway); if a stream with
+PyroWave chosen ends up on H.264, HEVC or AV1 on a metered network, it uses the Metered network
+bitrate.
 
 ## Ultra Low Latency decoder options
 

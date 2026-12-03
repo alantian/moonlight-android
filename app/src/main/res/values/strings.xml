@@ -97,6 +97,7 @@
     <string name="conn_establishing_title">Establishing Connection</string>
     <string name="conn_establishing_msg">Starting connection</string>
     <string name="conn_metered">Warning: Your active network connection is metered!</string>
+    <string name="conn_metered_bitrate">Your active network connection is metered: streaming at the Metered network bitrate (%1$s).</string>
     <string name="conn_client_latency">Average frame decoding latency:</string>
     <string name="conn_client_latency_hw">hardware decoder latency:</string>
     <string name="conn_hardware_latency">Average hardware decoding latency:</string>
@@ -183,6 +184,10 @@
     <string name="hint_pyrowave_low_bitrate">PyroWave needs at least 200 Mbps; below that the picture loses detail.</string>
     <string name="warning_pyrowave_low_bitrate">PyroWave is set to %1$d Mbps. It needs at least 200 Mbps; below that the picture loses detail.</string>
     <string name="suffix_seekbar_bitrate_mbps">Mbps</string>
+    <string name="title_checkbox_metered_bitrate">Separate bitrate on metered networks</string>
+    <string name="summary_checkbox_metered_bitrate">Streams started on a metered network (mobile data, a metered hotspot) use the Metered network bitrate instead of the Video bitrate. PyroWave keeps the Video bitrate.</string>
+    <string name="title_seekbar_metered_bitrate">Metered network bitrate</string>
+    <string name="summary_seekbar_metered_bitrate">Video bitrate for streams started on a metered network. The stream menu changes it for the current stream only.</string>
     <string name="title_resolution_scale_factor">Host display scale</string>
     <string name="summary_resolution_scale_factor">The host-side display resolution is multiplied by this factor. The streaming resolution is not affected.\ne.g. 125% will make 2000x1000 become 2500x1250.\nSetting a higher scale factor can improve image quality in some games.\nOnly sent to hosts with virtual display support (Vibeshine or Apollo).</string>
     <string name="title_checkbox_stretch_video">Stretch video to full-screen</string>

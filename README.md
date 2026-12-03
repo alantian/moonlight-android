@@ -38,6 +38,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Severe packet-loss warning ("Reduce bitrate to prevent shimmering", same thresholds and wording as Qt) — from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)
 - One "Video bitrate" slider for every codec, as our Qt/iOS clients: it goes from 5 to 3000 Mbps (same notch steps as the other codecs) while PyroWave is the codec, and warns below 200 Mbps ([how to use](adds-doc.md#pyrowave-codec))
 - No client-side bitrate cap: the "Video bitrate" slider goes up to 2000 Mbps for H.264/HEVC/AV1 (the most Sunshine hosts can encode) and 3000 Mbps for PyroWave (steps that grow with the bitrate: 0.5 Mbps at the bottom, 10 Mbps between 30 and 80 Mbps, the same as our Qt and iOS clients; one step per D-pad press; defaults unchanged; the host may still limit the bitrate), as our Qt client ([how to use](adds-doc.md#video-bitrate-range))
+- "Metered network bitrate" (off by default): a second bitrate for streams started on mobile data or another metered network; PyroWave keeps the Video bitrate — idea from [Moonlight V+](https://github.com/qiin2333/moonlight-vplus) ([how to use](adds-doc.md#metered-network-bitrate))
 - "Bitrate" and "PyroWave frames with missing packets" lines in the performance overlay, as our Qt/iOS clients ([how to use](adds-doc.md#performance-overlay-host-metrics-and-latency))
 
 **Audio**

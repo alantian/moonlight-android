@@ -326,6 +326,15 @@ public class StreamSettings extends Activity {
             {
                 SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(getActivity());
                 updateBitrateSlider(isPyroWaveChosen(prefs), storedBitrate(prefs));
+                // Stock codecs only (PyroWave keeps the Video bitrate): the stock notches
+                SeekBarPreference meteredPref = (SeekBarPreference) findPreference(
+                        PreferenceConfiguration.METERED_BITRATE_PREF_STRING);
+                if (meteredPref != null) {
+                    meteredPref.setValueTable(PreferenceConfiguration.STOCK_BITRATE_TABLE_KBPS,
+                            PreferenceConfiguration.normalizeMeteredBitrate(prefs.getInt(
+                                    PreferenceConfiguration.METERED_BITRATE_PREF_STRING,
+                                    PreferenceConfiguration.DEFAULT_METERED_BITRATE_KBPS)));
+                }
             }
             findPreference(PreferenceConfiguration.BITRATE_PREF_STRING).setOnPreferenceChangeListener((preference, newValue) -> {
                 SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(getActivity());
