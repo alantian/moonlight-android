@@ -5,6 +5,7 @@ import com.limelight.binding.PlatformBinding;
 import com.limelight.binding.audio.AndroidAudioRenderer;
 import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.KeyboardTranslator;
+import com.limelight.binding.input.MouseMiddleButtonState;
 import com.limelight.binding.input.capture.InputCaptureManager;
 import com.limelight.binding.input.capture.InputCaptureProvider;
 import com.limelight.binding.input.touch.AbsoluteTouchContext;
@@ -93,6 +94,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         OnSystemUiVisibilityChangeListener, GameGestures, StreamView.InputCallbacks,
         PerfOverlayListener, UsbDriverService.UsbDriverStateListener, View.OnKeyListener {
     private int lastButtonState = 0;
+    private final MouseMiddleButtonState mouseMiddleButtonState = new MouseMiddleButtonState();
 
     // Only 2 touches are supported
     private final TouchContext[] touchContextMap = new TouchContext[2];
@@ -746,6 +748,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // lifted while focus was not on us. Clear the modifier state.
         this.modifierFlags = 0;
 
+        // Likewise, we may never see the release of a middle button that was
+        // only reported through ACTION_BUTTON_PRESS.
+        if (!hasFocus) {
+            cancelMouseMiddleButtonFallback();
+        }
+
         // With Android native pointer capture, capture is lost when focus is lost,
         // so it must be requested again when focus is regained.
         inputCaptureProvider.onWindowFocusChanged(hasFocus);
@@ -1148,6 +1156,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private void setInputGrabState(boolean grab) {
+        if (!grab) {
+            cancelMouseMiddleButtonFallback();
+        }
+
         // Grab/ungrab the mouse cursor
         if (grab) {
             inputCaptureProvider.enableCapture();
@@ -1813,7 +1825,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     eventSource == 12290) // 12290 = Samsung DeX mode desktop mouse
             {
                 int buttonState = event.getButtonState();
-                int changedButtons = buttonState ^ lastButtonState;
 
                 // The DeX touchpad on the Fold 4 sends proper right click events using BUTTON_SECONDARY,
                 // but doesn't send BUTTON_PRIMARY for a regular click. Instead it sends ACTION_DOWN/UP,
@@ -1830,8 +1841,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         // so be sure to add that bit back into the button state.
                         buttonState |= (lastButtonState & MotionEvent.BUTTON_PRIMARY);
                     }
-
-                    changedButtons = buttonState ^ lastButtonState;
                 }
 
                 // Ignore mouse input if we're not capturing from our input source
@@ -1840,6 +1849,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     // Android to synthesize d-pad events.
                     return true;
                 }
+
+                // Some mice report the middle button only through ACTION_BUTTON_PRESS/RELEASE
+                // with getActionButton() == BUTTON_TERTIARY and never set it in getButtonState().
+                int action = event.getActionMasked();
+                int actionButton = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                        (action == MotionEvent.ACTION_BUTTON_PRESS || action == MotionEvent.ACTION_BUTTON_RELEASE) ?
+                        event.getActionButton() : 0;
+                buttonState = mouseMiddleButtonState.normalize(event.getDeviceId(), action, actionButton, buttonState);
+                int changedButtons = buttonState ^ lastButtonState;
 
                 // Always update the position before sending any button events. If we're
                 // dealing with a stylus without hover support, our position might be
@@ -1920,9 +1938,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     }
                 }
 
-                // Mouse tertiary or stylus secondary is middle click
-                if ((changedButtons & (MotionEvent.BUTTON_TERTIARY | MotionEvent.BUTTON_STYLUS_SECONDARY)) != 0) {
-                    if ((buttonState & (MotionEvent.BUTTON_TERTIARY | MotionEvent.BUTTON_STYLUS_SECONDARY)) != 0) {
+                // Mouse tertiary or stylus secondary is middle click. Compare the combined state
+                // so a release of one of them while the other is held doesn't release the button.
+                int middleButtonMask = MotionEvent.BUTTON_TERTIARY | MotionEvent.BUTTON_STYLUS_SECONDARY;
+                boolean middlePressed = (buttonState & middleButtonMask) != 0;
+                if (middlePressed != ((lastButtonState & middleButtonMask) != 0)) {
+                    if (middlePressed) {
                         conn.sendMouseButtonDown(MouseButtonPacket.BUTTON_MIDDLE);
                     }
                     else {
@@ -2189,6 +2210,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         eventY = Math.min(Math.max(eventY, 0), streamView.getHeight());
 
         conn.sendMousePosition((short)eventX, (short)eventY, (short)streamView.getWidth(), (short)streamView.getHeight());
+    }
+
+    private void cancelMouseMiddleButtonFallback() {
+        if (mouseMiddleButtonState.clearFallback()) {
+            lastButtonState &= ~MotionEvent.BUTTON_TERTIARY;
+            if (connected && (lastButtonState & MotionEvent.BUTTON_STYLUS_SECONDARY) == 0) {
+                conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_MIDDLE);
+            }
+        }
     }
 
     @Override
