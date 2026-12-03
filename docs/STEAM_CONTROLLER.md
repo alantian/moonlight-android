@@ -347,7 +347,152 @@ pulse on-time x2.0, master gain setting 76=+6 dB`) and the 10 s summary counts t
 reports (`boosted x52`). Suggested order on the headset: master gain +12 alone (if it works,
 done); otherwise boost +6 with pulse 2x, then adjust each to taste.
 
-### 20.6.2: pad packet pacing (not yet confirmed on hardware)
+### 20.6.4: a late packet no longer makes the pad read fast (not yet confirmed on hardware)
+
+Hardware result for 20.6.3 (PR #173, 2026-12-03, the same Galaxy Tab, this time on the local
+Wi-Fi): "even better", but the pointer "can still have added acceleration, especially with a
+long fast drag". The stream log of that session, four 10 s windows of right-pad swipes:
+
+| | window 1 | window 2 | window 3 | window 4 |
+|---|---|---|---|---|
+| link interval | 15.2 ms | 15.2 ms | 15.2 ms | 15.0 ms |
+| touches | 19 | 23 | 19 | 12 |
+| largest step between two samples | 12.6 % of the pad | 15.1 % | 28.9 % | 26.5 % |
+| steps sent | 2029 | 1895 | 1937 | 556 |
+| late wake-ups (worst) | 30 (3.9 ms) | 41 (3.7 ms) | 36 (4.4 ms) | 16 (3.5 ms) |
+| re-syncs after a gap | 35 | 47 | 39 | 17 |
+
+The share of late slots is the same as through the VPN (about 2 in 100). What 20.6.2 and 20.6.3
+did with a late slot is the part of the remaining fault that is the client's own:
+
+- A slot that leaves more than 0.8 ms late costs one packet without movement (so that the step
+  does not land behind the host's own repeat) and leaves playback 3.3 to 7 ms behind. That
+  delay was taken back at 1.25 times the finger's speed, which takes about 15 to 30 ms. With about two
+  late slots per touch, the pad read a quarter too fast for roughly a fifth of the time, and a
+  trackball released in such a stretch kept that speed. A long fast drag has more late slots in
+  it and more speed to exaggerate.
+- While playback was behind, the last step of a path was whatever was left: the report just
+  before a release read anything from nothing to 1.25 times the finger's speed.
+- Two samples the link delivered together after a missed one were taken back at up to 1.23
+  times the speed.
+
+The change (client only, `SteamPadSmoother` and the worker in `SteamControllerInput`):
+
+1. A delay is taken back in proportion to its size: each packet carries the travel of the time
+   since the previous one, plus that travel times the delay over 80 ms. One late slot (5 ms) is
+   6 % faster than the finger and gone after a quarter of a second. Only a delay of 20 ms or
+   more is taken back at 1.25 times, so the pad cannot trail without bound.
+2. The last two slots of a path are spread to end on it also while playback is behind, and
+   behind a packet that restores the timing; each carries its share of what is left.
+3. The movement always resumes a full slot behind a packet that restores the timing (it could
+   be as little as 1.3 ms when that packet was less than half a slot late).
+4. Samples delivered together are taken back an eighth of the excess per sample instead of a
+   quarter: 1.1 times the finger's speed at most.
+5. The worker sleeps until 1 ms before a slot and watches the clock for the rest, so a wake-up
+   that is up to 1 ms late is on time. The late wake-ups in the log fit a tail in which this
+   would leave about a third of them; that is an estimate, and the next log shows the count.
+   The price is one thread busy for up to 1 ms of every 2.5 ms while a pad moves.
+
+Model figures (20 000 swipes at a 15 ms link, 2 % of slots late as in the log, 2 % of samples
+delivered together with the next; the host model of the harness; the network figures are
+assumptions, nothing here is measured on a host). "Reads fast" is the mean speed of the host's
+reports in the last 25 ms before the release being more than 10 % above the finger's:
+
+| network | 20.6.3 | this change | this change, a third of the late slots |
+|---|---|---|---|
+| no jitter: swipes that read fast | 11.8 % | 1.6 % | 0.3 % |
+| no jitter: swipes with a report above 1.2 times | 30.8 % | 0.3 % | 0.0 % |
+| jitter with a mean of 0.2 ms: swipes that read fast | 14.1 % | 5.3 % | 2.9 % |
+| jitter with a mean of 0.5 ms: swipes that read fast | 46.8 % | 46.7 % | not run |
+
+The cost: the release reaches the host 2 to 3 ms later on average (8 ms after the lift instead
+of 5), because a delay now lasts longer.
+
+What this does not fix, and the last row shows it. Once the packets themselves arrive unevenly
+(by half a millisecond on average), the client's own share no longer matters: a step that
+arrives late lands behind the host's repeat, and nothing the client sends can prevent that. A
+Wi-Fi link that also carries the video stream may well be in that range; the client has no way
+to measure how its packets arrive. The hosts on which the same controller is reported to feel
+normal (Steam Link, a virtual Steam Deck served every 4 ms) hand Steam their reports on a clock of
+their own, as far as their sources show. The matching fix for this host is in its driver: reports on a fixed 4 ms
+tick, with the newest pad position in each.
+
+How to check: the same swipe-and-lift test, trackball mode, long fast drags included. The 10 s
+pad line now reads `pad pacing on: link interval 15.0 ms (0 state reports late, longest gap
+16.1 ms), one packet per 2.5 ms while a pad moves, steps sent left 0 right 380, 12 repeats to
+keep the cadence, 2 re-syncs after a gap, 2 late wake-ups (worst 1.6 ms), playback behind 0.4 ms
+on average (worst 4.1 ms)`. Fewer late wake-ups than in the table above mean the worker change
+works on that device. If the pad still reads fast with few late wake-ups and playback behind by
+a millisecond or less, the rest is the arrival of the packets at the host.
+
+Harness: `tools/regression/test_steam_pad_smoothing.py` (78 checks). New cases: one late
+wake-up in the middle of a swipe (at most 1.08 times the speed afterwards), a late wake-up at
+every point of the last 60 ms before a lift at links of 13, 14 and 15 ms (the last steps stay
+whole; the movement resumes a full slot behind the packet that moved nothing), a 40 ms stall
+(1.25 times, never more), samples that arrive just before a path ends, and the new figures in
+the log line.
+
+### 20.6.3: pad packets are no longer discarded before they are sent (on hardware: better, not solved)
+
+First hardware result for 20.6.2 (PR #173, 2026-12-02, a Galaxy Tab on Wi-Fi 6 reaching the
+host through a VPN): "much closer", less added acceleration, still some depending on the
+release. The stream log of that session, two 10 s windows of right-pad flicks:
+
+| | window 1 | window 2 |
+|---|---|---|
+| link interval | 14.9 ms | 14.9 ms |
+| touches | 11 | 11 |
+| steps sent | 1655 | 1103 |
+| late wake-ups (worst) | 20 (3.6 ms) | 14 (5.0 ms) |
+| re-syncs after a gap | 21 | 17 |
+
+So the tablet holds the pace: about 99 slots in 100 leave on time, and a late one costs a packet
+without movement and a short catch-up, not a jump. The log says nothing about how the packets
+arrived; a client cannot see that.
+
+What reading the sending path turned up. A pad MOVE packet is sent as an unreliable ENet packet
+(`LiSendControllerTouchEvent2`; only DOWN and UP are reliable). ENet has a throttle for those:
+whenever a round trip takes longer than the best mean of the last 5 seconds plus twice the
+variance, it discards a share of the unreliable packets it is asked to send, 1 in 32 after one
+such round trip and more with each further one (22 % after four), until as many round trips come
+back at or below that best. moonlight-common-c never changed ENet's defaults, and a reliable
+ping every 100 ms feeds the throttle ten round trips a second. On Wi-Fi and through a VPN round
+trips vary all the time, so the client was discarding some of its own pad packets.
+
+Why one missing packet matters at this pace: packets are 2.5 ms apart, so the next one arrives
+5 ms after the last. The host has repeated the old position by itself at 4 ms, and the packet
+that follows carries two slots of travel 1 ms behind that repeat: five times the finger's speed
+in one report. The pacing of 20.6.2 assumed every packet it sent would leave.
+
+The change (client only): the control stream now keeps ENet's throttle fully open on its own
+side (`keepUnreliableEnetPackets` in common-c's `ControlStream.c`, applied once the connection
+is verified, because ENet compares both sides' throttle settings during the handshake). This
+covers every unreliable input packet: controller touchpad, motion, screen touch and pen
+movement. These are a few dozen bytes each, so nothing is gained by sending fewer of them.
+Reliable packets were never discarded. The host is not changed.
+
+Model figures, all with assumed network numbers and nothing measured on a host. ENet's throttle
+rules fed with round trips that vary by a few ms, with an occasional slow one, around a steady
+base of 3 ms or 30 ms discard 0.2 to 1.1 % of the unreliable packets; with a 30 ms base that
+drifts by 4 ms over tens of seconds (a VPN path) about 10 %. On the host model, packets sent
+exactly every 2.5 ms with 1 % of them missing and no jitter: 11 % of swipes have a report above
+four times the finger's speed in the 30 ms before the lift. With none missing and jitter with a
+mean of 0.2 ms: 0.3 %.
+
+What this does not fix. A packet the network itself loses has the same effect, and so does one
+that arrives more than 1.5 ms late against the packet before it. A shorter slot would survive a
+single missing packet (two slots of 1.75 ms stay under the host's 4 ms), but on the model it
+reads worse with jitter alone (10 % of swipes with a report above twice the speed, against 1 %),
+so the slot stays at 2.5 ms until a test on a local network says otherwise.
+
+How to check: the same flick-and-lift test as for 20.6.2, first on the local network, then
+remote. The pad line in the log does not change.
+
+Harness: common-c `tests/test_enet_throttle.c` runs ENet's own throttle update on a peer set up
+as the control stream leaves it (ENet's defaults discard 700 of 3200 packets after four slow
+round trips; the control stream's peer discards none after 1000).
+
+### 20.6.2: pad packet pacing (on hardware: much closer, not solved)
 
 20.6.1 was reported as still throwing the pointer too far when the right pad is flicked in
 trackball mode (PR #173, 2026-12-01). The same report says the controller behaves normally when a
