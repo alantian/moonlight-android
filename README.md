@@ -21,6 +21,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Resolution… / Frame Rate… in that stream menu (so on the same hosts only; not in remote-session tiles): reconnects with the new values for this stream only (from kiyor/moonlight-ios via our iOS client) ([how to use](adds-doc.md#changing-resolution-or-frame-rate-during-a-stream))
 - Auto-reconnect after a dropped stream (on by default), with fresh input-encryption keys per attempt — same rules, limits and wording as our Qt/iOS clients, from [qiin2333/moonlight-qt](https://github.com/qiin2333/moonlight-qt) ([how to use](adds-doc.md#auto-reconnect))
 - Host CPU/GPU/encoder metrics and the host frame-limiter setting in the performance overlay (frame limiter also in PC details) ([how to use](adds-doc.md#performance-overlay-host-metrics-and-latency))
+- Host OS (Windows / Linux / macOS / FreeBSD) shown in the PC's "View Details" when the host reports it (Vibeshine `HostPlatform`, canary builds; other hosts: no line) — from [Nonary/vibeshine](https://github.com/Nonary/vibeshine) c6c5acf4b; same on Qt and iOS
 - Remote Monitor / Remote Input tiles with clear labels and no quit prompt ([how to use](adds-doc.md#remote-monitor-and-remote-input-tiles))
 - Clear message when the host refuses a stream for exceeding its pacing limit
 - Clear message when the host could not start the stream (RTSP 503), instead of a misleading firewall/port hint — from [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)

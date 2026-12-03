@@ -2,6 +2,7 @@ package com.limelight.nvstream.http;
 
 import java.math.BigDecimal;
 import java.security.cert.X509Certificate;
+import java.util.Locale;
 import java.util.Objects;
 
 
@@ -93,6 +94,9 @@ public class ComputerDetails {
     public boolean frameLimiterEnabled = false;
     public boolean virtualDisplayFrameLimiterEnabled = false;
     public long frameLimiterFpsLimitMilliHz = 0;
+    // Vibeshine HostPlatform: "windows", "linux", "macos" or "freebsd"; null means unknown
+    // (stock Sunshine, GFE, Vibeshine master and unrecognised values). Informational only.
+    public String hostPlatform = null;
     // PyroWave advertised unambiguously, and the UDP probe + wire budget v1 (PyroWave link calibration)
     public boolean pyroWaveAdvertised = false;
     public boolean pyroWaveCalibrationSupported = false;
@@ -181,11 +185,49 @@ public class ComputerDetails {
         this.frameLimiterFpsLimitMilliHz = details.frameLimiterFpsLimitMilliHz;
         this.pyroWaveAdvertised = details.pyroWaveAdvertised;
         this.pyroWaveCalibrationSupported = details.pyroWaveCalibrationSupported;
+        this.hostPlatform = details.hostPlatform;
     }
 
     // Vibeshine power action v1: the host advertised that this paired client may put it to sleep
     public boolean canRequestHostSleep() {
         return powerActionVersion == 1 && sleepSupported && sleepAllowed;
+    }
+
+    // Canonical lowercase HostPlatform value, or null if absent or unrecognised.
+    // Vibeshine sends its build platform; compare case-insensitively (rule HP-1).
+    public static String parseHostPlatform(String value) {
+        if (value == null) {
+            return null;
+        }
+        String platform = value.trim().toLowerCase(Locale.ROOT);
+        switch (platform) {
+            case "windows":
+            case "linux":
+            case "macos":
+            case "freebsd":
+                return platform;
+            default:
+                return null;
+        }
+    }
+
+    // Display name of hostPlatform ("Windows", "Linux", "macOS", "FreeBSD"), or null if unknown
+    public String hostPlatformDisplayName() {
+        if (hostPlatform == null) {
+            return null;
+        }
+        switch (hostPlatform) {
+            case "windows":
+                return "Windows";
+            case "linux":
+                return "Linux";
+            case "macos":
+                return "macOS";
+            case "freebsd":
+                return "FreeBSD";
+            default:
+                return null;
+        }
     }
 
     // Human-readable frame limiter state, or null if the host doesn't report one.
@@ -234,6 +276,9 @@ public class ComputerDetails {
         str.append("HTTPS Port: ").append(httpsPort).append("\n");
         if (frameLimiterSupported) {
             str.append("Host Frame Limiter: ").append(frameLimiterDescription()).append("\n");
+        }
+        if (hostPlatform != null) {
+            str.append("Host OS: ").append(hostPlatformDisplayName()).append("\n");
         }
         return str.toString();
     }

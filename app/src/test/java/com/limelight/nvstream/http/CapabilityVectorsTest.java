@@ -127,6 +127,7 @@ public class CapabilityVectorsTest {
             check(failures, entry, expect, "sleep", flag(details.canRequestHostSleep()));
             check(failures, entry, expect, "hardware_metrics", flag(details.hardwareMetricsVersion == 1));
             check(failures, entry, expect, "frame_limiter", limiter != null ? limiter : "");
+            check(failures, entry, expect, "host_platform", details.hostPlatform != null ? details.hostPlatform : "");
         }
         assertTrue("no serverinfo vectors in MANIFEST", vectors > 0);
         assertEquals("capability vector mismatches:\n" + String.join("\n", failures), 0, failures.size());
