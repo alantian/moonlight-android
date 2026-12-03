@@ -126,6 +126,16 @@ public final class PyroWaveLinkPolicy {
         return new Result(nativeSearch(targetKbps, capKbps, requireLowJitter, new NativeProbe(probe)), 0);
     }
 
+    /**
+     * PyroWaveCalibration::defaultWireKbps (moonlight-pyrowave core/pyrowavecalibrationpolicy.h, as
+     * Moonlight Qt's automatic PyroWave bitrate): the codec author's image recommendation for this
+     * format converted to the total wire budget (critical FEC, packet headers, audio and control),
+     * with the built-in transport defaults. 1080p60 4:2:0 SDR: 285000. 0 for an invalid format.
+     */
+    public static int defaultWireKbps(int width, int height, int fps, boolean yuv444, boolean hdr) {
+        return nativeDefaultWireKbps(width, height, fps, yuv444, hdr);
+    }
+
     /** PyroWaveLink::searchPace: the fastest frame pace between floorKbps and the link. */
     public static PaceResult searchPace(int linkKbps, int floorKbps, Probe probe) {
         return new PaceResult(nativeSearchPace(linkKbps, floorKbps, new NativeProbe(probe)));
@@ -169,4 +179,5 @@ public final class PyroWaveLinkPolicy {
     private static native String nativeFailureReason(double[] result);
     private static native double[] nativeSearch(int targetKbps, int capKbps, boolean requireLowJitter, NativeProbe probe);
     private static native double[] nativeSearchPace(int linkKbps, int floorKbps, NativeProbe probe);
+    private static native int nativeDefaultWireKbps(int width, int height, int fps, boolean yuv444, boolean hdr);
 }
