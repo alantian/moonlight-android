@@ -53,6 +53,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 
 **Controllers**
 - Steam Controller (2026) over USB and Bluetooth (Bluetooth off by default) — from [jlobue10/moonlight-android](https://github.com/jlobue10/moonlight-android) ([how to use](adds-doc.md#steam-controller-2026))
+- Steam Controller (2026) over Bluetooth: optional trackpad pacing so a pad used as a mouse is not accelerated by the slow Bluetooth cadence (setting "Even out Bluetooth trackpad motion", off by default) — from [jlobue10/moonlight-android](https://github.com/jlobue10/moonlight-android) ([how to use](adds-doc.md#steam-controller-2026))
 - DualSense haptics on the voice coils (USB, off by default) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#dualsense-haptics-over-usb))
 - Rumble sent only when its strength changes (fixes system restarts on some Android 14 devices) — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
 - Controller rumble intensity (0–200 %) and a "Haptic" rumble feel (default: rumble exactly as the host sends it) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#rumble-feel-and-intensity))

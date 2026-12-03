@@ -347,6 +347,19 @@ pulse on-time x2.0, master gain setting 76=+6 dB`) and the 10 s summary counts t
 reports (`boosted x52`). Suggested order on the headset: master gain +12 alone (if it works,
 done); otherwise boost +6 with pulse 2x, then adjust each to taste.
 
+### Bluetooth pad pacing in this fork (alantian/moonlight-android)
+
+The four sections below are jlobue10's notes as cherry-picked (20.6.1 to 20.6.4; 20.6.3 is the
+common-c ENet throttle fix, taken separately as `cc-enet-input-throttle`). Differences here:
+*Even out Bluetooth trackpad motion* (`checkbox_steam_controller_pad_smoothing`) is **off by
+default** (the fork turns it on; read "Setting on (default)" below as "after turning it on"), and
+the fork's Python harness `tools/regression/test_steam_pad_smoothing.py` is not carried; the
+planner's JVM unit test is `app/src/test/.../driver/SteamPadSmootherTest.java`. Host cadence
+checked against Vibeshine's virtual Steam Controller (Nonary/libvirtualgamepad `driver.cpp`
+@5a3e4d22: a report per client packet, a keep-alive repeat on a 4 ms tick). No new wire
+messages: pacing only changes when the controller touch and state packets the driver already
+sends leave the client; a host without controller touch support drops the touches as before.
+
 ### 20.6.4: a late packet no longer makes the pad read fast (not yet confirmed on hardware)
 
 Hardware result for 20.6.3 (PR #173, 2026-12-03, the same Galaxy Tab, this time on the local

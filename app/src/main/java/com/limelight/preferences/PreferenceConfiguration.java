@@ -977,7 +977,7 @@ public class PreferenceConfiguration {
         config.steamControllerHapticMasterGain = prefs.getString(STEAM_CONTROLLER_HAPTIC_MASTER_GAIN_PREF_STRING, "off");
         config.steamControllerHapticSelfTest = prefs.getBoolean(STEAM_CONTROLLER_HAPTIC_SELF_TEST_PREF_STRING, false);
         config.steamControllerStickRim = prefs.getBoolean(STEAM_CONTROLLER_STICK_RIM_PREF_STRING, false);
-        config.steamControllerPadSmoothing = prefs.getBoolean(STEAM_CONTROLLER_PAD_SMOOTHING_PREF_STRING, true);
+        config.steamControllerPadSmoothing = prefs.getBoolean(STEAM_CONTROLLER_PAD_SMOOTHING_PREF_STRING, false);
         config.onscreenController = prefs.getBoolean(ONSCREEN_CONTROLLER_PREF_STRING, ONSCREEN_CONTROLLER_DEFAULT);
         config.onlyL3R3 = prefs.getBoolean(ONLY_L3_R3_PREF_STRING, ONLY_L3_R3_DEFAULT);
         config.showGuideButton = prefs.getBoolean(SHOW_GUIDE_BUTTON_PREF_STRING, SHOW_GUIDE_BUTTON_DEFAULT);
