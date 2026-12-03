@@ -1081,14 +1081,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         // DualSense on hid-generic with a key layout written for hid-playstation
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
-                context.vendorId == 0x054c && // Sony
-                context.productId == 0x0ce6 && // DualSense
-                leftTriggerRange != null && rightTriggerRange != null &&
-                leftTriggerRange.getFlat() != 0 && // hid-playstation sets no flat
-                !dev.hasKeys(KeyEvent.KEYCODE_BUTTON_THUMBR)[0] && // hid-generic has no BTN_THUMBR
+        if (HidGenericDualSense.matches(Build.VERSION.SDK_INT, context.vendorId, context.productId,
+                leftTriggerRange != null && rightTriggerRange != null,
+                leftTriggerRange != null ? leftTriggerRange.getFlat() : 0, // hid-playstation sets no flat
+                dev.hasKeys(KeyEvent.KEYCODE_BUTTON_THUMBR)[0], // hid-generic has no BTN_THUMBR
                 getMotionRangeForJoystickAxis(dev, MotionEvent.AXIS_Z) != null &&
-                getMotionRangeForJoystickAxis(dev, MotionEvent.AXIS_RZ) != null) {
+                        getMotionRangeForJoystickAxis(dev, MotionEvent.AXIS_RZ) != null)) {
             LimeLog.info("Detected DualSense with hid-playstation key layout on hid-generic");
             context.isHidGenericDualSense = true;
             context.rightStickXAxis = MotionEvent.AXIS_LTRIGGER;
@@ -1548,35 +1546,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         if (context.isHidGenericDualSense) {
-            switch (event.getScanCode()) {
-                case 0x130:
-                    return KeyEvent.KEYCODE_BUTTON_X;
-                case 0x131:
-                    return KeyEvent.KEYCODE_BUTTON_A;
-                case 0x132:
-                    return KeyEvent.KEYCODE_BUTTON_B;
-                case 0x133:
-                    return KeyEvent.KEYCODE_BUTTON_Y;
-                case 0x134:
-                    return KeyEvent.KEYCODE_BUTTON_L1;
-                case 0x135:
-                    return KeyEvent.KEYCODE_BUTTON_R1;
-                case 0x136:
-                    return KeyEvent.KEYCODE_BUTTON_L2;
-                case 0x137:
-                    return KeyEvent.KEYCODE_BUTTON_R2;
-                case 0x138:
-                    return KeyEvent.KEYCODE_BUTTON_SELECT;
-                case 0x139:
-                    return KeyEvent.KEYCODE_BUTTON_START;
-                case 0x13A:
-                    return KeyEvent.KEYCODE_BUTTON_THUMBL;
-                case 0x13B:
-                    return KeyEvent.KEYCODE_BUTTON_THUMBR;
-                case 0x13C:
-                    return KeyEvent.KEYCODE_BUTTON_MODE;
-                case 0x13D:
-                    return KeyEvent.KEYCODE_BUTTON_1;
+            int remapped = HidGenericDualSense.keyCodeForScanCode(event.getScanCode());
+            if (remapped != -1) {
+                return remapped;
             }
         }
 
@@ -2068,8 +2040,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 if (rsY != 0) {
                     context.rightStickYAxisUsed = true;
                 }
-                rsX = context.rightStickXAxisUsed ? rsX * 2 - 1 : 0;
-                rsY = context.rightStickYAxisUsed ? rsY * 2 - 1 : 0;
+                rsX = HidGenericDualSense.stickValue(rsX, context.rightStickXAxisUsed);
+                rsY = HidGenericDualSense.stickValue(rsY, context.rightStickYAxisUsed);
             }
         }
 

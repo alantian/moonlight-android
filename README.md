@@ -58,6 +58,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Controller rumble intensity (0–200 %) and a "Haptic" rumble feel (default: rumble exactly as the host sends it) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#rumble-feel-and-intensity))
 - With the "Haptic" rumble feel, ordinary rumble on a USB DualSense's voice coils (80/160 Hz waveforms) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#rumble-feel-and-intensity))
 - Both hands rumble when a left and a right Joy-Con play as one controller (two halves sharing a controller number, or Switchroot joycond's merged pair): each half gets the stronger of the host's two motors — from [Delos](https://github.com/DELOS-STREAM/DELOS-android)
+- DualSense buttons, sticks and triggers mapped correctly on Android 11 devices whose kernel drives it with hid-generic while the hid-playstation key layout is installed (automatic) — from [MatteoGisondi/moonlight-android](https://github.com/MatteoGisondi/moonlight-android) (also kept as an upstream fix)
 
 **Links**
 - `moonlight://stream?host=<name|uuid|address>&app=<app>` links start a stream on an already paired host (by name — spaces and non-ASCII allowed — UUID or address) after a Yes/No confirmation; pair/quit links are rejected, unknown hosts never contacted — same rules and wording as our Qt/iOS clients (from [MrOz59/Hestia](https://github.com/MrOz59/Hestia)) ([how to use](adds-doc.md#moonlight-links))
