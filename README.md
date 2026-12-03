@@ -60,7 +60,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Both hands rumble when a left and a right Joy-Con play as one controller (two halves sharing a controller number, or Switchroot joycond's merged pair): each half gets the stronger of the host's two motors — from [Delos](https://github.com/DELOS-STREAM/DELOS-android)
 
 **Mouse**
-- Middle click works on mice that report the middle button only as a button-press action (never in the button state); a held middle button is released on the host when the stream loses focus or input is ungrabbed — from [Axixi2233/moonlight-android](https://github.com/Axixi2233/moonlight-android) (also kept ready for upstream)
+- Middle click works on mice that report the middle button only as a button-press action (never in the button state); if such a middle button is still held when the stream loses focus or input is ungrabbed, it is released on the host — from [Axixi2233/moonlight-android](https://github.com/Axixi2233/moonlight-android) (also kept ready for upstream)
 
 **Links**
 - `moonlight://stream?host=<name|uuid|address>&app=<app>` links start a stream on an already paired host (by name — spaces and non-ASCII allowed — UUID or address) after a Yes/No confirmation; pair/quit links are rejected, unknown hosts never contacted — same rules and wording as our Qt/iOS clients (from [MrOz59/Hestia](https://github.com/MrOz59/Hestia)) ([how to use](adds-doc.md#moonlight-links))
