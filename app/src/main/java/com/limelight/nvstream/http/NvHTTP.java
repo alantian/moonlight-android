@@ -444,6 +444,8 @@ public class NvHTTP {
                     parseXmlBoolean(getXmlString(serverInfo, "VirtualDisplayFrameLimiterEnabled", false));
             details.frameLimiterFpsLimitMilliHz = parseXmlUnsignedInt(getXmlString(serverInfo, "FrameLimiterFpsLimitMilliHz", false));
         }
+        // Vibeshine canary: the host's OS (rule HP-1). Absent on stock hosts -> unknown.
+        details.hostPlatform = ComputerDetails.parseHostPlatform(getXmlString(serverInfo, "HostPlatform", false));
         // PyroWave pre-launch hint and link calibration (rules PW-1 / PW-3, as Moonlight Qt and iOS).
         // PyroWaveLinkCalibrator checks PyroWaveUdpProbeBurstVersion itself, with an explanation.
         long codecModes;
