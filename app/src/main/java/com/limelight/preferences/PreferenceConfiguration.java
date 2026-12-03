@@ -596,8 +596,10 @@ public class PreferenceConfiguration {
                     Integer.parseInt(prefs.getString(FPS_PREF_STRING, DEFAULT_FPS)),
                     prefs.getBoolean(PYROWAVE_YUV444_PREF_STRING, DEFAULT_PYROWAVE_YUV444),
                     prefs.getBoolean(ENABLE_HDR_PREF_STRING, DEFAULT_ENABLE_HDR));
-        } catch (RuntimeException | UnsatisfiedLinkError e) {
-            // Unparsable stored mode or no native policy library: the warning threshold
+        } catch (RuntimeException | LinkageError e) {
+            // Unparsable stored mode or no native policy library: the warning threshold. LinkageError,
+            // not only UnsatisfiedLinkError: after a failed static load, PyroWaveLinkPolicy throws
+            // NoClassDefFoundError on every later use.
             LimeLog.warning("PyroWave default bitrate unavailable: " + e);
         }
         return pyroWaveDefaultAtLeastThreshold(wireKbps);
