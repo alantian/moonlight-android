@@ -7,6 +7,7 @@
 // RAW_COUNT measured fields, then the derived ones filled here.
 #include <jni.h>
 
+#include "pyrowavecalibrationpolicy.h"
 #include "pyrowavelinkpolicy.h"
 
 #include <cstdint>
@@ -175,6 +176,16 @@ Java_com_limelight_nvstream_jni_PyroWaveLinkPolicy_nativeSearch(JNIEnv* env, jcl
     catch (const JavaException&) {
         return nullptr; // The Java exception propagates to the caller
     }
+}
+
+// PyroWaveCalibration::defaultWireKbps with the built-in transport (1392-byte packets, 20% critical
+// FEC, at least 2 parity shards): the author's image recommendation as a total wire budget.
+JNIEXPORT jint JNICALL
+Java_com_limelight_nvstream_jni_PyroWaveLinkPolicy_nativeDefaultWireKbps(JNIEnv*, jclass, jint width, jint height,
+                                                                          jint fps, jboolean yuv444, jboolean hdr)
+{
+    if (width <= 0 || height <= 0 || fps <= 0) return 0;
+    return PyroWaveCalibration::defaultWireKbps(width, height, fps, yuv444 != JNI_FALSE, hdr != JNI_FALSE);
 }
 
 JNIEXPORT jdoubleArray JNICALL
