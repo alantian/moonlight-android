@@ -497,7 +497,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 prefConfig.meteredBitrateEnabled, prefConfig.meteredBitrate, launchNetworkMetered);
         if (meteredBitrate) {
             LimeLog.info("Metered network: stock codec bitrate " + stockBitrate + " Kbps");
-            if (prefConfig.videoFormat != PreferenceConfiguration.FormatOption.FORCE_PYROWAVE) {
+            // Also when PyroWave was chosen but this device can't decode it (a stock codec for sure)
+            if (!usePyrowave) {
                 displayTransientMessage(getString(R.string.conn_metered_bitrate, formatBitrate(this, stockBitrate)));
             }
         }
