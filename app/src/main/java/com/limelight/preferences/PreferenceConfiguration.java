@@ -47,6 +47,12 @@ public class PreferenceConfiguration {
     static final String RESOLUTION_PREF_STRING = "list_resolution";
     static final String FPS_PREF_STRING = "list_fps";
     static final String BITRATE_PREF_STRING = "seekbar_bitrate_kbps";
+    // "Separate bitrate on metered networks" + "Metered network bitrate" (idea from
+    // qiin2333/moonlight-vplus@1d271029): a second stock-codec bitrate used for a stream started
+    // while the active network is metered (mobile data, a metered hotspot). Off by default.
+    static final String METERED_BITRATE_ENABLED_PREF_STRING = "checkbox_metered_bitrate";
+    static final String METERED_BITRATE_PREF_STRING = "seekbar_metered_bitrate_kbps";
+    public static final int DEFAULT_METERED_BITRATE_KBPS = 5000;
     private static final String ENABLE_ULTRA_LOW_LATENCY_PREF_STRING = "checkbox_ultra_low_latency";
     private static final String BITRATE_PREF_OLD_STRING = "seekbar_bitrate";
     private static final String STRETCH_PREF_STRING = "checkbox_stretch_video";
@@ -255,6 +261,8 @@ public class PreferenceConfiguration {
 
     public int width, height, fps;
     public int bitrate;
+    public boolean meteredBitrateEnabled;
+    public int meteredBitrate;
     public boolean enableUltraLowLatency;
     public FormatOption videoFormat;
     public VideoRendererOption videoRenderer;
@@ -579,6 +587,31 @@ public class PreferenceConfiguration {
     // codec, otherwise the warning threshold (for calibrating before switching codec)
     public int getPyroWaveBitrate() {
         return videoFormat == FormatOption.FORCE_PYROWAVE ? bitrate : PYROWAVE_LOW_BITRATE_KBPS;
+    }
+
+    // The stock-codec bitrate a launch asks for. PyroWave chosen: the Video bitrate is PyroWave's,
+    // so a stock codec gets the default for the streamed mode. A stream started on a metered
+    // network with the metered bitrate enabled uses that instead (never the PyroWave bitrate:
+    // PyroWave keeps the Video bitrate). Chosen once per stream; reconnects keep it.
+    public static int stockLaunchBitrate(boolean pyroWaveChosen, int videoBitrateKbps, int modeDefaultKbps,
+                                         boolean meteredBitrateEnabled, int meteredBitrateKbps,
+                                         boolean networkMetered) {
+        if (useMeteredBitrate(meteredBitrateEnabled, networkMetered)) {
+            return meteredBitrateKbps;
+        }
+        return pyroWaveChosen ? modeDefaultKbps : videoBitrateKbps;
+    }
+
+    public static boolean useMeteredBitrate(boolean meteredBitrateEnabled, boolean networkMetered) {
+        return meteredBitrateEnabled && networkMetered;
+    }
+
+    // Any stored metered bitrate, within the stock codecs' range (0 or unset: the default)
+    static int normalizeMeteredBitrate(int kbps) {
+        if (kbps <= 0) {
+            return DEFAULT_METERED_BITRATE_KBPS;
+        }
+        return Math.max(STOCK_BITRATE_TABLE_KBPS[0], Math.min(STOCK_MAX_BITRATE_KBPS, kbps));
     }
 
     // The PyroWave default for the chosen resolution, frame rate, 4:4:4 and HDR, as Moonlight Qt's
@@ -940,6 +973,9 @@ public class PreferenceConfiguration {
         if (config.bitrate == 0) {
             config.bitrate = getDefaultBitrate(context);
         }
+        config.meteredBitrateEnabled = prefs.getBoolean(METERED_BITRATE_ENABLED_PREF_STRING, false);
+        config.meteredBitrate = normalizeMeteredBitrate(
+                prefs.getInt(METERED_BITRATE_PREF_STRING, DEFAULT_METERED_BITRATE_KBPS));
 
         String audioConfig = prefs.getString(AUDIO_CONFIG_PREF_STRING, DEFAULT_AUDIO_CONFIG);
         if (audioConfig.equals("71")) {

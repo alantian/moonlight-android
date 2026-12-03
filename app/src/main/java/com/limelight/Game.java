@@ -198,6 +198,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private volatile String hostInfoText;
     private String lastPerfText = "";
     private Toast bitrateToast;
+    // Whether the active network was metered when this stream started (fixed for its reconnects)
+    private boolean launchNetworkMetered;
     private AlertDialog gameMenuDialog;
 
     private MediaCodecDecoderRenderer decoderRenderer;
@@ -372,9 +374,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             });
         }
 
-        // Warn the user if they're on a metered connection
+        // Warn the user if they're on a metered connection. The answer also picks the metered
+        // network bitrate (when enabled) for this stream and all its reconnects.
         ConnectivityManager connMgr = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-        if (connMgr.isActiveNetworkMetered()) {
+        launchNetworkMetered = connMgr.isActiveNetworkMetered();
+        if (launchNetworkMetered && !(prefConfig.meteredBitrateEnabled &&
+                prefConfig.videoFormat != PreferenceConfiguration.FormatOption.FORCE_PYROWAVE)) {
             displayTransientMessage(getResources().getString(R.string.conn_metered));
         }
 
@@ -482,10 +487,23 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // PyroWave decoder here, a host without PyroWave, the host picking a standard codec)
         // gets the stock default bitrate instead: the default for the resolution and frame rate
         // this launch streams at (as Qt and iOS), which a native resolution or a display cutout
-        // makes differ from the stored settings
-        final int stockBitrate = prefConfig.videoFormat == PreferenceConfiguration.FormatOption.FORCE_PYROWAVE ?
-                PreferenceConfiguration.getDefaultBitrate(prefConfig.width, prefConfig.height, prefConfig.fps) :
-                prefConfig.bitrate;
+        // makes differ from the stored settings. On a metered network with "Separate bitrate on
+        // metered networks" on, any stock codec gets the Metered network bitrate (PyroWave keeps
+        // the Video bitrate).
+        final boolean meteredBitrate = PreferenceConfiguration.useMeteredBitrate(
+                prefConfig.meteredBitrateEnabled, launchNetworkMetered);
+        final int stockBitrate = PreferenceConfiguration.stockLaunchBitrate(
+                prefConfig.videoFormat == PreferenceConfiguration.FormatOption.FORCE_PYROWAVE,
+                prefConfig.bitrate,
+                PreferenceConfiguration.getDefaultBitrate(prefConfig.width, prefConfig.height, prefConfig.fps),
+                prefConfig.meteredBitrateEnabled, prefConfig.meteredBitrate, launchNetworkMetered);
+        if (meteredBitrate) {
+            LimeLog.info("Metered network: stock codec bitrate " + stockBitrate + " Kbps");
+            // Also when PyroWave was chosen but this device can't decode it (a stock codec for sure)
+            if (!usePyrowave) {
+                displayTransientMessage(getString(R.string.conn_metered_bitrate, formatBitrate(this, stockBitrate)));
+            }
+        }
 
         // Don't stream HDR if the decoder can't support it
         if (willStreamHdr && !decoderRenderer.isHevcMain10Hdr10Supported() && !decoderRenderer.isAv1Main10Supported() &&
