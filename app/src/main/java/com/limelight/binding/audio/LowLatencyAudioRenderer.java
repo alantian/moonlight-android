@@ -1,6 +1,7 @@
 package com.limelight.binding.audio;
 
 import android.content.Context;
+import android.os.SystemClock;
 
 import com.limelight.LimeLog;
 import com.limelight.nvstream.av.audio.AudioRenderer;
@@ -19,10 +20,18 @@ public class LowLatencyAudioRenderer implements AudioRenderer {
     private final AudioRendererOption rendererOption;
     private boolean useNativeAAudio;
 
-    public LowLatencyAudioRenderer(Context context, boolean enableAudioFx, AudioRendererOption rendererOption) {
-        this.audioTrackRenderer = new AndroidAudioRenderer(context, enableAudioFx);
+    // "Adaptive audio buffer" on the AAudio path (null when off): the native ring buffer is the
+    // queue, and pausing makes the AAudio callback play silence without consuming it.
+    private final boolean adaptiveAudioBuffer;
+    private AdaptiveAudioBufferPolicy adaptiveBuffer; // created when AAudio is set up
+    private int channelCount;
+
+    public LowLatencyAudioRenderer(Context context, boolean enableAudioFx, AudioRendererOption rendererOption,
+                                   boolean adaptiveAudioBuffer) {
+        this.audioTrackRenderer = new AndroidAudioRenderer(context, enableAudioFx, adaptiveAudioBuffer);
         this.enableAudioFx = enableAudioFx;
         this.rendererOption = rendererOption != null ? rendererOption : AudioRendererOption.AUDIOTRACK;
+        this.adaptiveAudioBuffer = adaptiveAudioBuffer;
     }
 
     private boolean shouldTryAAudio() {
@@ -46,9 +55,19 @@ public class LowLatencyAudioRenderer implements AudioRenderer {
     public int setup(MoonBridge.AudioConfiguration audioConfiguration, int sampleRate, int samplesPerFrame) {
         if (shouldTryAAudio()) {
             if (NativeAAudioRenderer.isSupported()) {
-                int result = NativeAAudioRenderer.setup(audioConfiguration, sampleRate, samplesPerFrame);
+                // Ring room for the adaptive buffer's 220 ms cap plus a packet
+                int minRingFrames = adaptiveAudioBuffer ?
+                        (int) ((long) sampleRate * AdaptiveAudioBufferPolicy.MAX_QUEUED_MS / 1000) + samplesPerFrame : 0;
+                int result = NativeAAudioRenderer.setup(audioConfiguration, sampleRate, samplesPerFrame, minRingFrames);
                 if (result == 0) {
                     useNativeAAudio = true;
+                    if (adaptiveAudioBuffer) {
+                        this.channelCount = audioConfiguration.channelCount;
+                        // Each stream starts paused and primes the initial target first
+                        adaptiveBuffer = new AdaptiveAudioBufferPolicy(true, sampleRate);
+                        NativeAAudioRenderer.setPaused(adaptiveBuffer.isPaused());
+                        LimeLog.info("Adaptive audio buffer enabled (AAudio)");
+                    }
                     return 0;
                 }
 
@@ -98,6 +117,11 @@ public class LowLatencyAudioRenderer implements AudioRenderer {
     @Override
     public void playDecodedAudio(short[] audioData) {
         if (useNativeAAudio) {
+            if (adaptiveBuffer != null) {
+                playDecodedAudioAdaptive(audioData);
+                return;
+            }
+
             // Same 40 ms bound on pending data that AndroidAudioRenderer applies
             if (MoonBridge.getPendingAudioDuration() >= 40) {
                 LimeLog.info("Too much pending audio data: " + MoonBridge.getPendingAudioDuration() + " ms");
@@ -107,6 +131,24 @@ public class LowLatencyAudioRenderer implements AudioRenderer {
         }
         else {
             audioTrackRenderer.playDecodedAudio(audioData);
+        }
+    }
+
+    // "Adaptive audio buffer": no pending-audio rule (writes into the ring never block, so
+    // moonlight-common-c's queue doesn't build up); the policy bounds the ring at 220 ms instead.
+    private void playDecodedAudioAdaptive(short[] audioData) {
+        int frames = audioData.length / channelCount;
+        int decision = adaptiveBuffer.onPacket(frames, NativeAAudioRenderer.getQueuedFrames(), SystemClock.uptimeMillis());
+
+        if ((decision & AdaptiveAudioBufferPolicy.PAUSE) != 0) {
+            NativeAAudioRenderer.setPaused(true);
+            AndroidAudioRenderer.logAdaptiveRefill("AAudio", adaptiveBuffer);
+        }
+        if ((decision & AdaptiveAudioBufferPolicy.QUEUE) != 0) {
+            NativeAAudioRenderer.playDecodedAudio(audioData);
+        }
+        if ((decision & AdaptiveAudioBufferPolicy.RESUME) != 0) {
+            NativeAAudioRenderer.setPaused(false);
         }
     }
 

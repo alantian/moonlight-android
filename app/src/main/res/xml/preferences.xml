@@ -92,6 +92,11 @@
             android:summary="@string/summary_checkbox_enable_audiofx"
             android:defaultValue="false" />
         <CheckBoxPreference
+            android:key="checkbox_adaptive_audio_buffer"
+            android:title="@string/title_checkbox_adaptive_audio_buffer"
+            android:summary="@string/summary_checkbox_adaptive_audio_buffer"
+            android:defaultValue="false" />
+        <CheckBoxPreference
             android:key="checkbox_dolby_passthrough"
             android:title="@string/title_checkbox_dolby_passthrough"
             android:summary="@string/summary_checkbox_dolby_passthrough"

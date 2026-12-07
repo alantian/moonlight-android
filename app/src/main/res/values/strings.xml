@@ -209,6 +209,8 @@
     <string name="summary_checkbox_dolby_passthrough">Accept AC-3/E-AC-3 audio from hosts that offer it (Vibeshine) and pass it through to an AV receiver. Only used when the current audio output supports Dolby passthrough with stereo or 5.1 audio; otherwise Opus is used.</string>
     <string name="summary_checkbox_dolby_passthrough_unsupported">Requires Android 10 or later</string>
     <string name="title_audio_renderer_list">Audio output</string>
+    <string name="title_checkbox_adaptive_audio_buffer">Adaptive audio buffer</string>
+    <string name="summary_checkbox_adaptive_audio_buffer">Fewer audio crackles when the network delivers audio in bursts (common on Wi-Fi). After a network stall, audio pauses briefly to refill a larger buffer, so audio can lag up to about 0.2 s behind for the rest of the stream.</string>
     <string name="summary_audio_renderer_list">AAudio can lower audio latency on Android 8.0+ but is less tested. Falls back to AudioTrack if AAudio can\'t be opened. Dolby passthrough always uses AudioTrack.</string>
     <string name="audio_renderer_auto">Auto (AAudio unless system equalizer is enabled)</string>
     <string name="audio_renderer_audiotrack">AudioTrack (default)</string>

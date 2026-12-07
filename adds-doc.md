@@ -27,7 +27,8 @@ Contents:
 - PyroWave: [codec](#pyrowave-codec) · [link calibration](#pyrowave-link-calibration) ·
   [late frames](#pyrowave-late-frames) · [Hold Last Good PyroWave Frame](#hold-last-good-pyrowave-frame) ·
   [YUV 4:4:4](#yuv-444-pyrowave) · [GPU boost](#pyrowave-gpu-boost)
-- Audio: [Dolby passthrough](#dolby-audio-passthrough) · [AAudio output](#aaudio-low-latency-audio-output)
+- Audio: [Dolby passthrough](#dolby-audio-passthrough) · [AAudio output](#aaudio-low-latency-audio-output) ·
+  [Adaptive audio buffer](#adaptive-audio-buffer)
 - Video: [Video bitrate range](#video-bitrate-range) · [Metered network bitrate](#metered-network-bitrate) · [Ultra Low Latency](#ultra-low-latency-decoder-options) ·
   [Vulkan renderer, host frame timing and dithering](#vulkan-renderer-host-frame-timing-and-dithering)
 - Controllers: [Steam Controller (2026)](#steam-controller-2026) ·
@@ -373,6 +374,34 @@ Settings > Audio Settings > **Audio output**:
 If AAudio cannot be opened, Moonlight falls back to AudioTrack without any message.
 [Dolby passthrough](#dolby-audio-passthrough) always uses AudioTrack. With **AAudio (low latency)**
 selected, the system equalizer does not affect the stream.
+
+## Adaptive audio buffer
+
+*Any host. For audio that crackles or drops out on Wi-Fi.*
+
+Settings > Audio Settings > **Adaptive audio buffer** (off by default): turn it on, then start a
+stream. It works with both **Audio output** choices (AudioTrack and AAudio).
+
+Some Wi-Fi links stall for about a tenth of a second and then deliver the missed audio all at
+once. Without this option the audio runs dry during the stall (a crackle or short dropout) and
+most of the late audio is thrown away. With it on:
+
+- Audio starts about 20 ms after the stream instead of immediately.
+- After a stall, audio pauses briefly and refills a larger buffer sized to the stall (up to
+  180 ms), so the next stall of that size is ridden out without a crackle.
+- The cost is audio latency: after a stall, sound can lag the picture by up to about 0.2 s.
+  The extra delay is not worked off again: it lasts until the stream ends (with **AAudio**
+  output also until Android switches the output device, e.g. headphones or Bluetooth connect,
+  which empties the buffer). A new stream starts small again.
+- Over a long stream the delay can also creep up slowly towards the 220 ms cap when the host's
+  and your device's audio clocks run at slightly different speeds.
+- Leaving the stream (Home, switching apps) ends it as before, or keeps audio playing in
+  Picture-in-Picture, so coming back never counts as a stall.
+
+On a good wired or stable Wi-Fi link nothing changes except the 20 ms start. If lip sync matters
+more to you than the occasional crackle, leave it off. With Settings > Debug logging > **Enable debug
+logging** on, each refill is logged ("Adaptive audio buffer (AudioTrack|AAudio): refill after a N ms gap, target
+M ms"). Dolby passthrough audio is not affected.
 
 ## Video bitrate range
 

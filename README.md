@@ -46,6 +46,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 **Audio**
 - Dolby AC-3 / E-AC-3 passthrough to receivers (off by default, Android 10+) ([how to use](adds-doc.md#dolby-audio-passthrough))
 - AAudio low-latency output (opt-in) — from [Artemide](https://github.com/derflacco/moonlight-android) ([how to use](adds-doc.md#aaudio-low-latency-audio-output))
+- "Adaptive audio buffer" (off by default): fewer audio crackles when Wi-Fi delivers audio in bursts, at the cost of some audio latency after a network stall; works with AudioTrack and AAudio, same setting as our Qt client — from [Aixile/moonlight-ios PR #1](https://github.com/alantian/moonlight-ios/pull/1) ([how to use](adds-doc.md#adaptive-audio-buffer))
 
 **Video**
 - Vulkan video renderer (opt-in, Android 10+) with "Sync to host frame timing" frame pacing, a "Jitter buffer" setting and "Spatial Dithering" (off by default) — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android) ([how to use](adds-doc.md#vulkan-renderer-host-frame-timing-and-dithering))
