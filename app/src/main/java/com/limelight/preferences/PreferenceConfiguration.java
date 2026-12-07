@@ -129,6 +129,8 @@ public class PreferenceConfiguration {
     private static final String ENABLE_AUDIO_FX_PREF_STRING = "checkbox_enable_audiofx";
     static final String DOLBY_PASSTHROUGH_PREF_STRING = "checkbox_dolby_passthrough";
     static final String AUDIO_RENDERER_PREF_STRING = "list_audio_renderer";
+    // "Adaptive audio buffer" (alantian/moonlight-ios PR #1 idea, same name on Qt), default off
+    private static final String ADAPTIVE_AUDIO_BUFFER_PREF_STRING = "checkbox_adaptive_audio_buffer";
     private static final String REDUCE_REFRESH_RATE_PREF_STRING = "checkbox_reduce_refresh_rate";
     private static final String FULL_RANGE_PREF_STRING = "checkbox_full_range";
     private static final String GAMEPAD_TOUCHPAD_AS_MOUSE_PREF_STRING = "checkbox_gamepad_touchpad_as_mouse";
@@ -319,6 +321,7 @@ public class PreferenceConfiguration {
     public boolean enableAudioFx;
     public boolean dolbyPassthrough;
     public AudioRendererOption audioRenderer;
+    public boolean adaptiveAudioBuffer;
 
     // Which PCM (Opus) audio sink to use. AC-3/E-AC-3 passthrough always uses its own
     // AudioTrack regardless of this setting.
@@ -1072,6 +1075,7 @@ public class PreferenceConfiguration {
         config.absoluteMouseMode = prefs.getBoolean(ABSOLUTE_MOUSE_MODE_PREF_STRING, DEFAULT_ABSOLUTE_MOUSE_MODE);
         config.enableAudioFx = prefs.getBoolean(ENABLE_AUDIO_FX_PREF_STRING, DEFAULT_ENABLE_AUDIO_FX);
         config.dolbyPassthrough = prefs.getBoolean(DOLBY_PASSTHROUGH_PREF_STRING, false);
+        config.adaptiveAudioBuffer = prefs.getBoolean(ADAPTIVE_AUDIO_BUFFER_PREF_STRING, false);
         switch (prefs.getString(AUDIO_RENDERER_PREF_STRING, "audiotrack")) {
             case "auto":
                 config.audioRenderer = AudioRendererOption.AUTO;

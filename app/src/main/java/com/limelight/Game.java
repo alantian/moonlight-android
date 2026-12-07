@@ -3015,7 +3015,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         conn.prepareReconnect();
         decoderRenderer = createDecoderRenderer();
         decoderRenderer.setRenderTarget(streamView.getHolder());
-        conn.start(new LowLatencyAudioRenderer(Game.this, prefConfig.enableAudioFx, prefConfig.audioRenderer, false),
+        conn.start(new LowLatencyAudioRenderer(Game.this, prefConfig.enableAudioFx, prefConfig.audioRenderer, prefConfig.adaptiveAudioBuffer),
                 decoderRenderer, Game.this);
     }
 
@@ -3540,7 +3540,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             UiHelper.notifyStreamConnecting(Game.this);
 
             decoderRenderer.setRenderTarget(holder);
-            conn.start(new LowLatencyAudioRenderer(Game.this, prefConfig.enableAudioFx, prefConfig.audioRenderer, false),
+            conn.start(new LowLatencyAudioRenderer(Game.this, prefConfig.enableAudioFx, prefConfig.audioRenderer, prefConfig.adaptiveAudioBuffer),
                     decoderRenderer, Game.this);
         }
     }
