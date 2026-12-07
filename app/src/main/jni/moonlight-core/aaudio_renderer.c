@@ -88,6 +88,8 @@ static int ringCapacitySamples;
 static int ringReadIndex;
 static int ringWriteIndex;
 static int ringUsedSamples;
+// Adaptive audio buffer refill: the callback plays silence without consuming the ring
+static bool ringPaused;
 
 static const char* resultText(aaudio_result_t result) {
     if (p_AAudio_convertResultToText != NULL) {
@@ -189,7 +191,7 @@ static aaudio_data_callback_result_t dataCallback(AAudioStream* ignoredStream, v
     int copiedSamples = 0;
 
     if (pthread_mutex_trylock(&streamMutex) == 0) {
-        int samplesToCopy = minInt(requestedSamples, ringUsedSamples);
+        int samplesToCopy = ringPaused ? 0 : minInt(requestedSamples, ringUsedSamples);
         while (samplesToCopy > 0) {
             int chunk = minInt(samplesToCopy, ringCapacitySamples - ringReadIndex);
             memcpy(out + copiedSamples, ringBuffer + ringReadIndex, (size_t)chunk * sizeof(*out));
@@ -346,7 +348,7 @@ static void errorCallback(AAudioStream* errorStream, void* userData, aaudio_resu
     pthread_attr_destroy(&attr);
 }
 
-JNIEXPORT jint JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer_nativeSetup(JNIEnv* env, jclass clazz, jint requestedChannelCount, jint sampleRate, jint samplesPerFrame) {
+JNIEXPORT jint JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer_nativeSetup(JNIEnv* env, jclass clazz, jint requestedChannelCount, jint sampleRate, jint samplesPerFrame, jint minRingFrames) {
     (void)env;
     (void)clazz;
 
@@ -364,6 +366,7 @@ JNIEXPORT jint JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer_nat
     pthread_mutex_lock(&streamMutex);
     freeRingLocked();
     channelCount = requestedChannelCount;
+    ringPaused = false;
     pthread_mutex_unlock(&streamMutex);
 
     int burstFrames = 0, targetBufferFrames = 0;
@@ -374,6 +377,8 @@ JNIEXPORT jint JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer_nat
     }
 
     int ringCapacityFrames = maxInt(samplesPerFrame * 6, maxInt(burstFrames * 4, targetBufferFrames * 2));
+    // Adaptive audio buffer: room for its queue cap (0 when off)
+    ringCapacityFrames = maxInt(ringCapacityFrames, minRingFrames);
 
     pthread_mutex_lock(&streamMutex);
     ringCapacitySamples = ringCapacityFrames * channelCount;
@@ -494,4 +499,23 @@ JNIEXPORT void JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer_nat
     freeRingLocked();
     pthread_mutex_unlock(&streamMutex);
     pthread_mutex_unlock(&lifecycleMutex);
+}
+
+JNIEXPORT void JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer_nativeSetPaused(JNIEnv* env, jclass clazz, jboolean paused) {
+    (void)env;
+    (void)clazz;
+
+    pthread_mutex_lock(&streamMutex);
+    ringPaused = paused ? true : false;
+    pthread_mutex_unlock(&streamMutex);
+}
+
+JNIEXPORT jint JNICALL Java_com_limelight_binding_audio_NativeAAudioRenderer_nativeGetQueuedFrames(JNIEnv* env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+
+    pthread_mutex_lock(&streamMutex);
+    int frames = channelCount > 0 ? ringUsedSamples / channelCount : 0;
+    pthread_mutex_unlock(&streamMutex);
+    return frames;
 }

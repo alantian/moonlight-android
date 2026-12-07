@@ -9,10 +9,15 @@ import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.media.audiofx.AudioEffect;
 import android.os.Build;
+import android.os.Process;
+import android.os.SystemClock;
 
 import com.limelight.LimeLog;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.utils.DebugLogs;
+
+import java.util.ArrayDeque;
 
 public class AndroidAudioRenderer implements AudioRenderer {
 
@@ -21,6 +26,22 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     private AudioTrack track;
     private boolean passthrough;
+
+    // Settings > Audio Settings > "Adaptive audio buffer" (PCM only). Null when off: the PCM path
+    // is then exactly the stock one (decoder thread writes straight into the track, 40 ms rule).
+    // When on, decoded packets go into our own queue (like SDL_QueueAudio on iOS) and a writer
+    // thread feeds the unchanged small, low-latency AudioTrack from it with blocking writes;
+    // pausing just stops the writer, so the track itself never pauses and keeps its fast path.
+    private final AdaptiveAudioBufferPolicy adaptiveBuffer;
+    private final Object adaptiveLock = new Object();
+    private final ArrayDeque<short[]> adaptiveQueue = new ArrayDeque<>();
+    private final ArrayDeque<short[]> adaptiveFreeBuffers = new ArrayDeque<>();
+    private long adaptiveQueuedFrames; // queued or being written
+    private boolean adaptivePaused;
+    private boolean adaptiveRunning;
+    private Thread adaptiveWriter;
+    private int sampleRate;
+    private int channelCount;
 
     // Largest AC-3 frame Vibeshine produces (640 kbps, 1536 samples at 48 kHz)
     private static final int MAX_DOLBY_FRAME_BYTES = 2560;
@@ -144,8 +165,20 @@ public class AndroidAudioRenderer implements AudioRenderer {
     }
 
     public AndroidAudioRenderer(Context context, boolean enableAudioFx) {
+        this(context, enableAudioFx, false);
+    }
+
+    public AndroidAudioRenderer(Context context, boolean enableAudioFx, boolean adaptiveAudioBuffer) {
         this.context = context;
         this.enableAudioFx = enableAudioFx;
+        this.adaptiveBuffer = adaptiveAudioBuffer ? new AdaptiveAudioBufferPolicy(true) : null;
+    }
+
+    static void logAdaptiveRefill(String renderer, AdaptiveAudioBufferPolicy policy) {
+        if (DebugLogs.isEnabled()) {
+            LimeLog.info("Adaptive audio buffer (" + renderer + "): refill after a " +
+                    policy.getLastGapMs() + " ms gap, target " + policy.getTargetMs() + " ms");
+        }
     }
 
     private AudioTrack createAudioTrack(int channelConfig, int sampleRate, int bufferSize, boolean lowLatency) {
@@ -305,7 +338,77 @@ public class AndroidAudioRenderer implements AudioRenderer {
             return -2;
         }
 
+        if (adaptiveBuffer != null) {
+            startAdaptiveWriter(sampleRate, audioConfiguration.channelCount);
+        }
+
         return 0;
+    }
+
+    private void startAdaptiveWriter(int sampleRate, int channelCount) {
+        this.sampleRate = sampleRate;
+        this.channelCount = channelCount;
+
+        synchronized (adaptiveLock) {
+            // Each stream starts paused and primes the initial target first
+            adaptiveBuffer.reset();
+            adaptiveQueue.clear();
+            adaptiveQueuedFrames = 0;
+            adaptivePaused = adaptiveBuffer.isPaused();
+            adaptiveRunning = true;
+        }
+
+        final AudioTrack writerTrack = track;
+        adaptiveWriter = new Thread(() -> {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+            for (;;) {
+                short[] packet;
+                synchronized (adaptiveLock) {
+                    while (adaptiveRunning && (adaptivePaused || adaptiveQueue.isEmpty())) {
+                        try {
+                            adaptiveLock.wait();
+                        } catch (InterruptedException e) {
+                            return;
+                        }
+                    }
+                    if (!adaptiveRunning) {
+                        return;
+                    }
+                    packet = adaptiveQueue.poll();
+                }
+
+                // Blocks while the track's (small) buffer is full, i.e. at the playback rate
+                writerTrack.write(packet, 0, packet.length);
+
+                synchronized (adaptiveLock) {
+                    adaptiveQueuedFrames -= packet.length / channelCount;
+                    adaptiveFreeBuffers.push(packet);
+                }
+            }
+        }, "AdaptiveAudioWriter");
+        adaptiveWriter.start();
+        LimeLog.info("Adaptive audio buffer enabled (AudioTrack)");
+    }
+
+    private void stopAdaptiveWriter() {
+        if (adaptiveWriter == null) {
+            return;
+        }
+        synchronized (adaptiveLock) {
+            adaptiveRunning = false;
+            adaptiveLock.notifyAll();
+        }
+        // The track is still playing, so a blocked write returns within a buffer's worth of time
+        try {
+            adaptiveWriter.join(1000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (adaptiveWriter.isAlive()) {
+            adaptiveWriter.interrupt();
+            LimeLog.warning("Adaptive audio buffer: writer thread did not stop");
+        }
+        adaptiveWriter = null;
     }
 
     @Override
@@ -364,6 +467,11 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void playDecodedAudio(short[] audioData) {
+        if (adaptiveWriter != null) {
+            playDecodedAudioAdaptive(audioData);
+            return;
+        }
+
         // Only queue up to 40 ms of pending audio data in addition to what AudioTrack is buffering for us.
         if (MoonBridge.getPendingAudioDuration() < 40) {
             // This will block until the write is completed. That can cause a backlog
@@ -373,6 +481,41 @@ public class AndroidAudioRenderer implements AudioRenderer {
         }
         else {
             LimeLog.info("Too much pending audio data: " + MoonBridge.getPendingAudioDuration() +" ms");
+        }
+    }
+
+    // "Adaptive audio buffer": no pending-audio rule (this never blocks the decoder thread, so
+    // moonlight-common-c's queue doesn't build up); the policy bounds our queue at 220 ms instead.
+    private void playDecodedAudioAdaptive(short[] audioData) {
+        int frames = audioData.length / channelCount;
+        boolean refill;
+
+        synchronized (adaptiveLock) {
+            int decision = adaptiveBuffer.onPacket(frames * 1000000L / sampleRate,
+                    adaptiveQueuedFrames * 1000000L / sampleRate, SystemClock.uptimeMillis());
+
+            refill = (decision & AdaptiveAudioBufferPolicy.PAUSE) != 0;
+            if (refill) {
+                adaptivePaused = true;
+            }
+            if ((decision & AdaptiveAudioBufferPolicy.QUEUE) != 0) {
+                // audioData is reused for the next packet, so queue a copy
+                short[] packet = adaptiveFreeBuffers.poll();
+                if (packet == null || packet.length != audioData.length) {
+                    packet = new short[audioData.length];
+                }
+                System.arraycopy(audioData, 0, packet, 0, audioData.length);
+                adaptiveQueue.add(packet);
+                adaptiveQueuedFrames += frames;
+            }
+            if ((decision & AdaptiveAudioBufferPolicy.RESUME) != 0) {
+                adaptivePaused = false;
+            }
+            adaptiveLock.notifyAll();
+        }
+
+        if (refill) {
+            logAdaptiveRefill("AudioTrack", adaptiveBuffer);
         }
     }
 
@@ -401,6 +544,8 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void cleanup() {
+        stopAdaptiveWriter();
+
         // Immediately drop all pending data
         track.pause();
         track.flush();
