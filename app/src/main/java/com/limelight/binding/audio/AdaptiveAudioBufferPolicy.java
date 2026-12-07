@@ -18,6 +18,8 @@ package com.limelight.binding.audio;
  *
  * Pure logic (no Android APIs) so it can be unit tested on the JVM. Not thread-safe: call it from
  * the audio decoder thread only. When constructed disabled it never pauses, resumes or drops.
+ * Works in audio frames with the same rounding as the Qt client's AdaptiveAudioBufferPolicy
+ * (app/streaming/audio/adaptiveaudiobuffer.cpp), so both make the same decision for the same input.
  */
 public final class AdaptiveAudioBufferPolicy {
     public static final int INITIAL_TARGET_MS = 20;
@@ -33,14 +35,17 @@ public final class AdaptiveAudioBufferPolicy {
     public static final int RESUME = 4; // (re)start output after writing (target reached)
 
     private final boolean enabled;
+    private final int sampleRate;
     private boolean priming;
     private boolean havePrevious;
     private long previousPacketMs;
     private int targetMs;
     private long lastGapMs;
 
-    public AdaptiveAudioBufferPolicy(boolean enabled) {
+    /** @param sampleRate audio frames (samples per channel) per second */
+    public AdaptiveAudioBufferPolicy(boolean enabled, int sampleRate) {
         this.enabled = enabled;
+        this.sampleRate = sampleRate;
         reset();
     }
 
@@ -67,6 +72,20 @@ public final class AdaptiveAudioBufferPolicy {
         return targetMs;
     }
 
+    /**
+     * The caller skipped packets on purpose (not a network stall): the next packet's distance to
+     * the last one is not a delivery gap. Same as Qt's forgetLastPacket(), which Qt calls while
+     * the stream is muted in the background. Android currently has no such path (every decoded
+     * packet reaches the renderer; leaving the activity ends the stream).
+     */
+    public void forgetLastPacket() {
+        havePrevious = false;
+    }
+
+    private long msToFrames(long ms) {
+        return (long) sampleRate * ms / 1000;
+    }
+
     /** Gap before the latest packet in ms (for logging refills). */
     public long getLastGapMs() {
         return lastGapMs;
@@ -75,12 +94,12 @@ public final class AdaptiveAudioBufferPolicy {
     /**
      * Decides what to do with one decoded packet.
      *
-     * @param packetUs duration of the decoded packet in microseconds
-     * @param queuedUs audio already queued for output (not yet played) in microseconds
+     * @param packetFrames frames (samples per channel) in the decoded packet
+     * @param queuedFrames frames already queued for output (not yet played)
      * @param nowMs monotonic time in ms at which the packet arrived
      * @return a combination of {@link #QUEUE}, {@link #PAUSE} and {@link #RESUME}
      */
-    public int onPacket(long packetUs, long queuedUs, long nowMs) {
+    public int onPacket(long packetFrames, long queuedFrames, long nowMs) {
         if (!enabled) {
             return QUEUE;
         }
@@ -92,19 +111,19 @@ public final class AdaptiveAudioBufferPolicy {
         previousPacketMs = nowMs;
         lastGapMs = gapMs;
 
-        if (!priming && queuedUs <= 0 && gapMs >= GAP_THRESHOLD_MS) {
+        if (!priming && queuedFrames <= 0 && gapMs >= GAP_THRESHOLD_MS) {
             // Keep a margin beyond the observed gap for variation between bursts
             targetMs = Math.max(targetMs, (int) Math.min(gapMs, MAX_COUNTED_GAP_MS) + GAP_MARGIN_MS);
             priming = true;
             result |= PAUSE;
         }
 
-        if (queuedUs + packetUs > MAX_QUEUED_MS * 1000L) {
+        if (queuedFrames + packetFrames > msToFrames(MAX_QUEUED_MS)) {
             return result;
         }
         result |= QUEUE;
 
-        if (priming && queuedUs + packetUs >= targetMs * 1000L) {
+        if (priming && queuedFrames + packetFrames >= msToFrames(targetMs)) {
             priming = false;
             result |= RESUME;
         }

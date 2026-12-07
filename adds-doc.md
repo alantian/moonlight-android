@@ -389,8 +389,14 @@ most of the late audio is thrown away. With it on:
 - Audio starts about 20 ms after the stream instead of immediately.
 - After a stall, audio pauses briefly and refills a larger buffer sized to the stall (up to
   180 ms), so the next stall of that size is ridden out without a crackle.
-- The cost is audio latency: after a stall, sound can lag the picture by up to about 0.2 s
-  for the rest of the stream. A new stream starts small again.
+- The cost is audio latency: after a stall, sound can lag the picture by up to about 0.2 s.
+  The extra delay is not worked off again: it lasts until the stream ends (with **AAudio**
+  output also until Android switches the output device, e.g. headphones or Bluetooth connect,
+  which empties the buffer). A new stream starts small again.
+- Over a long stream the delay can also creep up slowly towards the 220 ms cap when the host's
+  and your device's audio clocks run at slightly different speeds.
+- Leaving the stream (Home, switching apps) ends it as before, or keeps audio playing in
+  Picture-in-Picture, so coming back never counts as a stall.
 
 On a good wired or stable Wi-Fi link nothing changes except the 20 ms start. If lip sync matters
 more to you than the occasional crackle, leave it off. With Settings > Debug logging > **Enable debug

@@ -10,6 +10,9 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public class AdaptiveAudioBufferPolicyTest {
+    // One frame per microsecond: the sizes below read as microseconds
+    private static final int US_RATE = 1_000_000;
+
     /**
      * An output that plays the queue in real time while not paused, driven by the policy.
      * Time advances in 1 ms steps; packets are handed to the policy at given arrival times.
@@ -24,7 +27,7 @@ public class AdaptiveAudioBufferPolicyTest {
         long maxQueuedUs;
 
         Sim(boolean enabled) {
-            policy = new AdaptiveAudioBufferPolicy(enabled);
+            policy = new AdaptiveAudioBufferPolicy(enabled, US_RATE);
             paused = policy.isPaused();
         }
 
@@ -188,7 +191,7 @@ public class AdaptiveAudioBufferPolicyTest {
 
     @Test
     public void noRefillWhenQueueNotEmptyOrGapSmall() {
-        AdaptiveAudioBufferPolicy p = new AdaptiveAudioBufferPolicy(true);
+        AdaptiveAudioBufferPolicy p = new AdaptiveAudioBufferPolicy(true, US_RATE);
         p.onPacket(20_000, 0, 0); // primed, playing
         // Gap but queue not empty: no refill
         assertEquals(QUEUE, p.onPacket(5000, 1000, 100));
@@ -201,7 +204,7 @@ public class AdaptiveAudioBufferPolicyTest {
 
     @Test
     public void queuedAudioIsCappedAt220Ms() {
-        AdaptiveAudioBufferPolicy p = new AdaptiveAudioBufferPolicy(true);
+        AdaptiveAudioBufferPolicy p = new AdaptiveAudioBufferPolicy(true, US_RATE);
         p.onPacket(20_000, 0, 0);
         assertEquals(QUEUE, p.onPacket(5000, 215_000, 1)); // exactly 220 ms: kept
         assertEquals(0, p.onPacket(5000, 216_000, 2));     // 221 ms: dropped
@@ -250,5 +253,33 @@ public class AdaptiveAudioBufferPolicyTest {
         assertEquals(0, sim.resumes);
         assertEquals(0, sim.dropped);
         assertEquals(AdaptiveAudioBufferPolicy.INITIAL_TARGET_MS, sim.policy.getTargetMs());
+    }
+
+    @Test
+    public void skippedPacketsAreNotAGap() {
+        // Same as the Qt test: a 2 s pause of the caller (packets skipped on purpose) is no refill
+        Sim sim = new Sim(true);
+        sim.steady(5, 1000);
+        sim.policy.forgetLastPacket();
+        sim.advanceTo(sim.nowMs + 2000);
+        assertEquals(QUEUE, sim.packet(5000));
+        assertEquals(0, sim.pauses);
+        assertEquals(AdaptiveAudioBufferPolicy.INITIAL_TARGET_MS, sim.policy.getTargetMs());
+
+        // A real 105 ms delivery gap afterwards still refills to min(105, 120) + 60
+        sim.steady(5, 200);
+        sim.gapThenBurst(105);
+        assertEquals(1, sim.pauses);
+        assertEquals(165, sim.policy.getTargetMs());
+    }
+
+    @Test
+    public void framesAtFortyEightKilohertzMatchQt() {
+        // Thresholds in frames, rounded like Qt's msToFrames(): 20 ms = 960, 220 ms = 10560 frames
+        AdaptiveAudioBufferPolicy p = new AdaptiveAudioBufferPolicy(true, 48000);
+        assertEquals(QUEUE, p.onPacket(1, 958, 0));             // 959 frames: still priming
+        assertEquals(QUEUE | RESUME, p.onPacket(1, 959, 1));    // 960 frames: target reached
+        assertEquals(QUEUE, p.onPacket(240, 10320, 2));         // exactly 10560: kept
+        assertEquals(0, p.onPacket(240, 10321, 3));             // 10561: dropped
     }
 }

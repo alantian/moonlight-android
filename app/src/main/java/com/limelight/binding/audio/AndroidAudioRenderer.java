@@ -32,15 +32,18 @@ public class AndroidAudioRenderer implements AudioRenderer {
     // When on, decoded packets go into our own queue (like SDL_QueueAudio on iOS) and a writer
     // thread feeds the unchanged small, low-latency AudioTrack from it with blocking writes;
     // pausing just stops the writer, so the track itself never pauses and keeps its fast path.
-    private final AdaptiveAudioBufferPolicy adaptiveBuffer;
+    private final boolean adaptiveAudioBuffer;
+    private AdaptiveAudioBufferPolicy adaptiveBuffer; // created in setup (needs the sample rate)
     private final Object adaptiveLock = new Object();
     private final ArrayDeque<short[]> adaptiveQueue = new ArrayDeque<>();
     private final ArrayDeque<short[]> adaptiveFreeBuffers = new ArrayDeque<>();
-    private long adaptiveQueuedFrames; // queued or being written
+    // Queued or being written. Like Qt/iOS (SDL queue without the device buffer), the audio
+    // already in the AudioTrack buffer is not counted: total delay = this queue (<= 220 ms) plus
+    // the track buffer (2 packets on the low-latency path, the platform minimum otherwise).
+    private long adaptiveQueuedFrames;
     private boolean adaptivePaused;
     private boolean adaptiveRunning;
     private Thread adaptiveWriter;
-    private int sampleRate;
     private int channelCount;
 
     // Largest AC-3 frame Vibeshine produces (640 kbps, 1536 samples at 48 kHz)
@@ -171,7 +174,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
     public AndroidAudioRenderer(Context context, boolean enableAudioFx, boolean adaptiveAudioBuffer) {
         this.context = context;
         this.enableAudioFx = enableAudioFx;
-        this.adaptiveBuffer = adaptiveAudioBuffer ? new AdaptiveAudioBufferPolicy(true) : null;
+        this.adaptiveAudioBuffer = adaptiveAudioBuffer;
     }
 
     static void logAdaptiveRefill(String renderer, AdaptiveAudioBufferPolicy policy) {
@@ -338,7 +341,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
             return -2;
         }
 
-        if (adaptiveBuffer != null) {
+        if (adaptiveAudioBuffer) {
             startAdaptiveWriter(sampleRate, audioConfiguration.channelCount);
         }
 
@@ -346,12 +349,11 @@ public class AndroidAudioRenderer implements AudioRenderer {
     }
 
     private void startAdaptiveWriter(int sampleRate, int channelCount) {
-        this.sampleRate = sampleRate;
         this.channelCount = channelCount;
 
         synchronized (adaptiveLock) {
             // Each stream starts paused and primes the initial target first
-            adaptiveBuffer.reset();
+            adaptiveBuffer = new AdaptiveAudioBufferPolicy(true, sampleRate);
             adaptiveQueue.clear();
             adaptiveQueuedFrames = 0;
             adaptivePaused = adaptiveBuffer.isPaused();
@@ -491,8 +493,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
         boolean refill;
 
         synchronized (adaptiveLock) {
-            int decision = adaptiveBuffer.onPacket(frames * 1000000L / sampleRate,
-                    adaptiveQueuedFrames * 1000000L / sampleRate, SystemClock.uptimeMillis());
+            int decision = adaptiveBuffer.onPacket(frames, adaptiveQueuedFrames, SystemClock.uptimeMillis());
 
             refill = (decision & AdaptiveAudioBufferPolicy.PAUSE) != 0;
             if (refill) {

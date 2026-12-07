@@ -22,8 +22,8 @@ public class LowLatencyAudioRenderer implements AudioRenderer {
 
     // "Adaptive audio buffer" on the AAudio path (null when off): the native ring buffer is the
     // queue, and pausing makes the AAudio callback play silence without consuming it.
-    private final AdaptiveAudioBufferPolicy adaptiveBuffer;
-    private int sampleRate;
+    private final boolean adaptiveAudioBuffer;
+    private AdaptiveAudioBufferPolicy adaptiveBuffer; // created when AAudio is set up
     private int channelCount;
 
     public LowLatencyAudioRenderer(Context context, boolean enableAudioFx, AudioRendererOption rendererOption,
@@ -31,7 +31,7 @@ public class LowLatencyAudioRenderer implements AudioRenderer {
         this.audioTrackRenderer = new AndroidAudioRenderer(context, enableAudioFx, adaptiveAudioBuffer);
         this.enableAudioFx = enableAudioFx;
         this.rendererOption = rendererOption != null ? rendererOption : AudioRendererOption.AUDIOTRACK;
-        this.adaptiveBuffer = adaptiveAudioBuffer ? new AdaptiveAudioBufferPolicy(true) : null;
+        this.adaptiveAudioBuffer = adaptiveAudioBuffer;
     }
 
     private boolean shouldTryAAudio() {
@@ -56,16 +56,15 @@ public class LowLatencyAudioRenderer implements AudioRenderer {
         if (shouldTryAAudio()) {
             if (NativeAAudioRenderer.isSupported()) {
                 // Ring room for the adaptive buffer's 220 ms cap plus a packet
-                int minRingFrames = adaptiveBuffer != null ?
+                int minRingFrames = adaptiveAudioBuffer ?
                         (int) ((long) sampleRate * AdaptiveAudioBufferPolicy.MAX_QUEUED_MS / 1000) + samplesPerFrame : 0;
                 int result = NativeAAudioRenderer.setup(audioConfiguration, sampleRate, samplesPerFrame, minRingFrames);
                 if (result == 0) {
                     useNativeAAudio = true;
-                    if (adaptiveBuffer != null) {
-                        this.sampleRate = sampleRate;
+                    if (adaptiveAudioBuffer) {
                         this.channelCount = audioConfiguration.channelCount;
                         // Each stream starts paused and primes the initial target first
-                        adaptiveBuffer.reset();
+                        adaptiveBuffer = new AdaptiveAudioBufferPolicy(true, sampleRate);
                         NativeAAudioRenderer.setPaused(adaptiveBuffer.isPaused());
                         LimeLog.info("Adaptive audio buffer enabled (AAudio)");
                     }
@@ -139,8 +138,7 @@ public class LowLatencyAudioRenderer implements AudioRenderer {
     // moonlight-common-c's queue doesn't build up); the policy bounds the ring at 220 ms instead.
     private void playDecodedAudioAdaptive(short[] audioData) {
         int frames = audioData.length / channelCount;
-        int decision = adaptiveBuffer.onPacket(frames * 1000000L / sampleRate,
-                NativeAAudioRenderer.getQueuedFrames() * 1000000L / sampleRate, SystemClock.uptimeMillis());
+        int decision = adaptiveBuffer.onPacket(frames, NativeAAudioRenderer.getQueuedFrames(), SystemClock.uptimeMillis());
 
         if ((decision & AdaptiveAudioBufferPolicy.PAUSE) != 0) {
             NativeAAudioRenderer.setPaused(true);
