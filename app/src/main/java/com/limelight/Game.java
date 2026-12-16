@@ -41,6 +41,7 @@ import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.SpinnerDialog;
 import com.limelight.utils.HostRuntimeControl;
 import com.limelight.utils.AutoReconnect;
+import com.limelight.utils.SurfaceSizing;
 import com.limelight.utils.UiHelper;
 
 import android.annotation.SuppressLint;
@@ -169,6 +170,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     // prepareDisplayForRendering() pinned the window's display mode (preferredDisplayModeId, or
     // preferredRefreshRate before M); a stream settings change must re-pin it for a new FPS
     private boolean displayModePinned;
+    // Physical size of the display mode chosen for the stream (M+), 0 when unknown
+    private int displayModeWidth;
+    private int displayModeHeight;
     // HDR types the pinned mode had to support (null: any mode)
     private int[] pinnedModeHdrTypes;
 
@@ -1084,8 +1088,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         WindowManager.LayoutParams windowLayoutParams = getWindow().getAttributes();
         float displayRefreshRate;
 
-        int maxSurfaceWidth = 0;
-        int maxSurfaceHeight = 0;
+        displayModeWidth = 0;
+        displayModeHeight = 0;
 
         // On M, we can explicitly set the optimal display mode
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -1239,13 +1243,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
 
             displayRefreshRate = bestMode.getRefreshRate();
-            maxSurfaceWidth = bestMode.getPhysicalWidth();
-            maxSurfaceHeight = bestMode.getPhysicalHeight();
-            if ((prefConfig.width > prefConfig.height) != (maxSurfaceWidth > maxSurfaceHeight)) {
-                int tmp = maxSurfaceWidth;
-                maxSurfaceWidth = maxSurfaceHeight;
-                maxSurfaceHeight = tmp;
-            }
+            displayModeWidth = bestMode.getPhysicalWidth();
+            displayModeHeight = bestMode.getPhysicalHeight();
         }
         // On L, we can at least tell the OS that we want a refresh rate
         else {
@@ -1296,17 +1295,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         sizeSurfaceForStream(aspectRatioMatch);
 
-        if (!prefConfig.stretchVideo && !aspectRatioMatch) {
-            // Size the backing surface to the stream resolution (capped to the physical display mode)
-            // so Android TV UI scaling (1080p view bounds on a 4K mode) doesn't clamp Vulkan's
-            // swapchain below the stream's resolution.
-            if (maxSurfaceWidth > 0 && maxSurfaceHeight > 0) {
-                int[] fixedSize = fitSurfaceSize(prefConfig.width, prefConfig.height,
-                        maxSurfaceWidth, maxSurfaceHeight);
-                streamView.getHolder().setFixedSize(fixedSize[0], fixedSize[1]);
-            }
-        }
-
         // Set the desired refresh rate that will get passed into setFrameRate() later
         desiredRefreshRate = displayRefreshRate;
 
@@ -1332,20 +1320,18 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         else {
             // Set the surface to scale based on the aspect ratio of the stream
             streamView.setDesiredAspectRatio((double)prefConfig.width / (double)prefConfig.height);
-        }
-    }
 
-    /** Fits stream dimensions within the physical display mode without upscaling past stream size. */
-    private static int[] fitSurfaceSize(int streamWidth, int streamHeight, int maxWidth, int maxHeight) {
-        if (streamWidth <= maxWidth && streamHeight <= maxHeight) {
-            return new int[] { streamWidth, streamHeight };
+            // Size the backing surface to the stream resolution (capped to the physical display mode)
+            // so Android TV UI scaling (1080p view bounds on a 4K mode) doesn't clamp Vulkan's
+            // swapchain below the stream's resolution. Uses the mode chosen in prepareDisplayForRendering(),
+            // which stays in place across a mid-stream resolution change.
+            int[] fixedSize = SurfaceSizing.fitStreamToMode(prefConfig.width, prefConfig.height,
+                    displayModeWidth, displayModeHeight);
+            if (fixedSize != null) {
+                LimeLog.info("Stream surface buffer size: "+fixedSize[0]+"x"+fixedSize[1]);
+                streamView.getHolder().setFixedSize(fixedSize[0], fixedSize[1]);
+            }
         }
-        if ((long) maxWidth * streamHeight > (long) maxHeight * streamWidth) {
-            int width = Math.max(1, (int) Math.round((double) maxHeight * streamWidth / streamHeight));
-            return new int[] { width, maxHeight };
-        }
-        int height = Math.max(1, (int) Math.round((double) maxWidth * streamHeight / streamWidth));
-        return new int[] { maxWidth, height };
     }
 
     @SuppressLint("InlinedApi")
