@@ -275,6 +275,52 @@ public class NvConnection {
         return StreamConfiguration.STREAM_CFG_AUTO;
     }
     
+    /**
+     * Asked after the control stream dropped with -1 (no termination message). Vibeshine (and
+     * Sunshine) send the termination and drop the ENet peer right after it when a game exits on
+     * the host; if both arrive in one ENet service round, ENet discards the termination and
+     * moonlight-common-c reports -1. Returns true if the host answers an authenticated
+     * /serverinfo (PairStatus 1; the unpaired HTTP view never reports a running game) with no
+     * running game: the game ended on the host. A non-zero game is asked about once more a
+     * second later (the host may still be tearing it down); no answer returns false right away
+     * so a reconnect isn't delayed. Blocking network I/O: never call it on the UI thread.
+     */
+    public boolean hostHasNoRunningGame() {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            if (attempt > 0) {
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+
+            String serverInfo;
+            int currentGame;
+            try {
+                NvHTTP h = new NvHTTP(context.serverAddress, context.httpsPort, uniqueId, context.serverCert, cryptoProvider);
+                serverInfo = h.getServerInfo(false);
+                if (h.getPairState(serverInfo) != PairingManager.PairState.PAIRED) {
+                    LimeLog.info("Connection dropped (-1); /serverinfo answer is not authenticated");
+                    return false;
+                }
+                currentGame = h.getCurrentGame(serverInfo);
+            } catch (Exception e) {
+                LimeLog.info("Connection dropped (-1) and the host did not answer /serverinfo: " + e);
+                return false;
+            }
+
+            if (currentGame == 0) {
+                LimeLog.info("Connection dropped (-1), but the host runs no game any more: the game ended on the host");
+                return true;
+            }
+            LimeLog.info("Connection dropped (-1); host current game: " + currentGame);
+        }
+
+        return false;
+    }
+
     private boolean startApp() throws XmlPullParserException, IOException
     {
         NvHTTP h = new NvHTTP(context.serverAddress, context.httpsPort, uniqueId, context.serverCert, cryptoProvider);
