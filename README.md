@@ -45,6 +45,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 
 **Audio**
 - Dolby AC-3 / E-AC-3 passthrough to receivers (off by default, Android 10+) ([how to use](adds-doc.md#dolby-audio-passthrough))
+- "High-quality Dolby audio" (off by default): asks a Vibeshine host for the higher Dolby bitrate during passthrough (the host-side `high_quality_audio` setting moved to the client) ([how to use](adds-doc.md#high-quality-dolby-audio))
 - AAudio low-latency output (opt-in) — from [Artemide](https://github.com/derflacco/moonlight-android) ([how to use](adds-doc.md#aaudio-low-latency-audio-output))
 - "Adaptive audio buffer" (off by default): fewer audio crackles when Wi-Fi delivers audio in bursts, at the cost of some audio latency after a network stall; works with AudioTrack and AAudio, same setting as our Qt client — from [Aixile/moonlight-ios PR #1](https://github.com/alantian/moonlight-ios/pull/1) ([how to use](adds-doc.md#adaptive-audio-buffer))
 

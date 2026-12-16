@@ -128,6 +128,8 @@ public class PreferenceConfiguration {
     private static final String ABSOLUTE_MOUSE_MODE_PREF_STRING = "checkbox_absolute_mouse_mode";
     private static final String ENABLE_AUDIO_FX_PREF_STRING = "checkbox_enable_audiofx";
     static final String DOLBY_PASSTHROUGH_PREF_STRING = "checkbox_dolby_passthrough";
+    // "High-quality Dolby audio" (Vibeshine client-selected AudioQuality), default off
+    private static final String DOLBY_HIGH_QUALITY_PREF_STRING = "checkbox_dolby_high_quality";
     static final String AUDIO_RENDERER_PREF_STRING = "list_audio_renderer";
     // "Adaptive audio buffer" (alantian/moonlight-ios PR #1 idea, same name on Qt), default off
     private static final String ADAPTIVE_AUDIO_BUFFER_PREF_STRING = "checkbox_adaptive_audio_buffer";
@@ -320,6 +322,7 @@ public class PreferenceConfiguration {
     public boolean absoluteMouseMode;
     public boolean enableAudioFx;
     public boolean dolbyPassthrough;
+    public boolean dolbyHighQuality;
     public AudioRendererOption audioRenderer;
     public boolean adaptiveAudioBuffer;
 
@@ -1075,6 +1078,7 @@ public class PreferenceConfiguration {
         config.absoluteMouseMode = prefs.getBoolean(ABSOLUTE_MOUSE_MODE_PREF_STRING, DEFAULT_ABSOLUTE_MOUSE_MODE);
         config.enableAudioFx = prefs.getBoolean(ENABLE_AUDIO_FX_PREF_STRING, DEFAULT_ENABLE_AUDIO_FX);
         config.dolbyPassthrough = prefs.getBoolean(DOLBY_PASSTHROUGH_PREF_STRING, false);
+        config.dolbyHighQuality = prefs.getBoolean(DOLBY_HIGH_QUALITY_PREF_STRING, false);
         config.adaptiveAudioBuffer = prefs.getBoolean(ADAPTIVE_AUDIO_BUFFER_PREF_STRING, false);
         switch (prefs.getString(AUDIO_RENDERER_PREF_STRING, "audiotrack")) {
             case "auto":
