@@ -280,7 +280,7 @@ public class NvConnection {
      * Sunshine) send the termination and drop the ENet peer right after it when a game exits on
      * the host; if both arrive in one ENet service round, ENet discards the termination and
      * moonlight-common-c reports -1. Returns true if the host answers an authenticated
-     * /serverinfo (PairStatus 1; the unpaired HTTP view never reports a running game) with no
+     * /serverinfo (pinned HTTPS, PairStatus 1; no HTTP fallback) with no
      * running game: the game ended on the host. A non-zero game is asked about once more a
      * second later (the host may still be tearing it down); no answer returns false right away
      * so a reconnect isn't delayed. Blocking network I/O: never call it on the UI thread.
@@ -300,7 +300,8 @@ public class NvConnection {
             int currentGame;
             try {
                 NvHTTP h = new NvHTTP(context.serverAddress, context.httpsPort, uniqueId, context.serverCert, cryptoProvider);
-                serverInfo = h.getServerInfo(false);
+                // Pinned HTTPS only: getServerInfo() falls back to HTTP on a cert mismatch
+                serverInfo = h.getServerInfoPinnedHttps(false);
                 if (h.getPairState(serverInfo) != PairingManager.PairState.PAIRED) {
                     LimeLog.info("Connection dropped (-1); /serverinfo answer is not authenticated");
                     return false;

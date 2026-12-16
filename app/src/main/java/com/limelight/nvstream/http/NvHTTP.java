@@ -334,6 +334,26 @@ public class NvHTTP {
         return serverInfo;
     }
 
+    /**
+     * /serverinfo over HTTPS with the pinned server certificate only: unlike getServerInfo(),
+     * no HTTP fallback on a certificate mismatch, so the answer (PairStatus, currentgame) comes
+     * from the paired host. Throws if there is no pinned cert or the request fails.
+     */
+    public String getServerInfoPinnedHttps(boolean likelyOnline) throws IOException, XmlPullParserException {
+        if (serverCert == null) {
+            throw new IOException("No pinned server certificate");
+        }
+
+        OkHttpClient client = likelyOnline ? httpClientLongConnectTimeout : httpClientShortConnectTimeout;
+        String serverInfo = openHttpConnectionToString(client, getHttpsUrl(likelyOnline), "serverinfo");
+
+        // Throws if the request came back with a failure status
+        getServerVersion(serverInfo);
+
+        updateUniqueId(serverInfo);
+        return serverInfo;
+    }
+
     private void updateUniqueId(String serverInfo) {
         String state;
         try {
