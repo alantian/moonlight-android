@@ -226,6 +226,7 @@ public class PreferenceConfiguration {
     private static final boolean DEFAULT_FLIP_FACE_BUTTONS = false;
     private static final boolean DEFAULT_TOUCHSCREEN_TRACKPAD = true;
     private static final String DEFAULT_AUDIO_CONFIG = "2"; // Stereo
+    public static final String AUDIO_CONFIG_AUTO = "auto";
     private static final boolean DEFAULT_LATENCY_TOAST = false;
     private static final String DEFAULT_FRAME_PACING = "latency";
     private static final boolean DEFAULT_ABSOLUTE_MOUSE_MODE = false;
@@ -315,6 +316,9 @@ public class PreferenceConfiguration {
     public int controllerRumbleIntensity; // percent, 0-200; 100 = stock
     public boolean touchscreenTrackpad;
     public MoonBridge.AudioConfiguration audioConfiguration;
+    // Surround sound "Auto": Game resolves audioConfiguration from the device's output at stream
+    // start (SurroundAuto); until then audioConfiguration is stereo.
+    public boolean audioConfigAuto;
     public int framePacing;
     public int jitterBuffer;
     public int pyrowaveLateFrames;
@@ -984,6 +988,7 @@ public class PreferenceConfiguration {
                 prefs.getInt(METERED_BITRATE_PREF_STRING, DEFAULT_METERED_BITRATE_KBPS));
 
         String audioConfig = prefs.getString(AUDIO_CONFIG_PREF_STRING, DEFAULT_AUDIO_CONFIG);
+        config.audioConfigAuto = audioConfig.equals(AUDIO_CONFIG_AUTO);
         if (audioConfig.equals("71")) {
             config.audioConfiguration = MoonBridge.AUDIO_CONFIGURATION_71_SURROUND;
         }
