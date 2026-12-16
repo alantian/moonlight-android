@@ -375,6 +375,9 @@ audio passthrough (AC-3/E-AC-3)** and greyed out until that is on): turn it on.
 | AC-3 5.1 | 384 kbit/s | 640 kbit/s |
 | E-AC-3 5.1 | 192 kbit/s | 384 kbit/s |
 
+With 5.1 audio and a video bitrate of 15 Mbps or more the client already asks for high-quality
+surround audio, so a 5.1 Dolby stream gets the high bitrate then even with this option off.
+
 **What to expect.** Nothing changes audibly on most receivers except slightly better detail; the
 stream uses a little more network bandwidth. It only applies while Dolby passthrough is actually in
 use; Opus audio (other hosts, other outputs, 7.1) is not affected. If you used
