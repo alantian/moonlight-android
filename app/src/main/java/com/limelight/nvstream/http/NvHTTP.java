@@ -516,6 +516,14 @@ public class NvHTTP {
                 .build();
     }
 
+    // A complete URL without our unique ID, which must not end up in logs
+    private static HttpUrl getLoggableUrl(HttpUrl completeUrl) {
+        return completeUrl.newBuilder()
+                .removeAllQueryParameters("uniqueid")
+                .removeAllQueryParameters("uuid")
+                .build();
+    }
+
     private ResponseBody openHttpConnection(OkHttpClient client, HttpUrl baseUrl, String path) throws IOException {
         return openHttpConnection(client, baseUrl, path, null);
     }
@@ -552,7 +560,7 @@ public class NvHTTP {
         }
         
         if (response.code() == 404) {
-            throw new FileNotFoundException(getLoggableUrl(baseUrl, path, query).toString());
+            throw new FileNotFoundException(getLoggableUrl(completeUrl).toString());
         }
         else {
             throw new HostHttpResponseException(response.code(), response.message());

@@ -95,7 +95,7 @@ public class CapabilityVectorsTest {
         public X509Certificate getClientCertificate() { return null; }
         public PrivateKey getClientPrivateKey() { return null; }
         public byte[] getPemEncodedClientCertificate() { return null; }
-        public String encodeBase64String(byte[] data) { return null; }
+        public byte[] getPemEncodedClientPrivateKey() { return null; }
     };
 
     @Test
