@@ -36,6 +36,7 @@ import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
 import com.limelight.utils.PyroWaveLinkCalibrator;
 import com.limelight.utils.Dialog;
+import com.limelight.utils.NetHelper;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.SpinnerDialog;
@@ -63,7 +64,6 @@ import android.graphics.Point;
 import android.graphics.Rect;
 import android.hardware.input.InputManager;
 import android.media.AudioManager;
-import android.net.ConnectivityManager;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -377,8 +377,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Warn the user if they're on a metered connection. The answer also picks the metered
         // network bitrate (when enabled) for this stream and all its reconnects.
-        ConnectivityManager connMgr = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-        launchNetworkMetered = connMgr.isActiveNetworkMetered();
+        launchNetworkMetered = NetHelper.isActiveNetworkMetered(this);
         if (launchNetworkMetered && !(prefConfig.meteredBitrateEnabled &&
                 prefConfig.videoFormat != PreferenceConfiguration.FormatOption.FORCE_PYROWAVE)) {
             displayTransientMessage(getResources().getString(R.string.conn_metered));
@@ -755,7 +754,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     }
                 },
                 tombstonePrefs.getInt("CrashCount", 0),
-                ((ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE)).isActiveNetworkMetered(),
+                launchNetworkMetered,
                 decoderWillStreamHdr,
                 decoderGlRenderer,
                 this);
