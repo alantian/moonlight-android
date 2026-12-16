@@ -27,7 +27,7 @@ Contents:
 - PyroWave: [codec](#pyrowave-codec) · [link calibration](#pyrowave-link-calibration) ·
   [late frames](#pyrowave-late-frames) · [Hold Last Good PyroWave Frame](#hold-last-good-pyrowave-frame) ·
   [YUV 4:4:4](#yuv-444-pyrowave) · [GPU boost](#pyrowave-gpu-boost)
-- Audio: [Dolby passthrough](#dolby-audio-passthrough) · [AAudio output](#aaudio-low-latency-audio-output) ·
+- Audio: [Dolby passthrough](#dolby-audio-passthrough) · [High-quality Dolby audio](#high-quality-dolby-audio) · [AAudio output](#aaudio-low-latency-audio-output) ·
   [Adaptive audio buffer](#adaptive-audio-buffer)
 - Video: [Video bitrate range](#video-bitrate-range) · [Metered network bitrate](#metered-network-bitrate) · [Ultra Low Latency](#ultra-low-latency-decoder-options) ·
   [Vulkan renderer, host frame timing and dithering](#vulkan-renderer-host-frame-timing-and-dithering)
@@ -358,6 +358,27 @@ is sent to the receiver undecoded and the receiver shows a Dolby Digital or Dolb
 indicator. In every other case (other host, other output, 7.1) the stream uses normal Opus audio as
 before; nothing breaks. On Android 9 and older the option is greyed out with "Requires Android 10
 or later".
+
+## High-quality Dolby audio
+
+*Vibeshine hosts only, together with [Dolby audio passthrough](#dolby-audio-passthrough).*
+
+Newer Vibeshine versions no longer have a host-side "high quality audio" setting; the client picks
+the Dolby bitrate for each stream instead.
+
+Settings > Audio Settings > **High-quality Dolby audio** (off by default, directly below **Dolby
+audio passthrough (AC-3/E-AC-3)** and greyed out until that is on): turn it on.
+
+| Stream | Off (standard) | On (high) |
+|---|---:|---:|
+| AC-3 or E-AC-3 stereo | 128 kbit/s | 192 kbit/s |
+| AC-3 5.1 | 384 kbit/s | 640 kbit/s |
+| E-AC-3 5.1 | 192 kbit/s | 384 kbit/s |
+
+**What to expect.** Nothing changes audibly on most receivers except slightly better detail; the
+stream uses a little more network bandwidth. It only applies while Dolby passthrough is actually in
+use; Opus audio (other hosts, other outputs, 7.1) is not affected. If you used
+`high_quality_audio = enabled` on the host before, turn this option on to keep that quality.
 
 ## AAudio low-latency audio output
 

@@ -15,6 +15,9 @@ public class MoonBridge {
     public static final int AUDIO_CODEC_OPUS = 0x00;
     public static final int AUDIO_CODEC_AC3 = 0x01;
     public static final int AUDIO_CODEC_EAC3 = 0x02;
+    // supportedAudioCodecs flag: request the high Dolby bitrate (AudioQuality=1) when
+    // AC-3/E-AC-3 is accepted; no effect on Opus sessions or stock hosts
+    public static final int AUDIO_CODEC_FLAG_DOLBY_HIGH_QUALITY = 0x100;
 
     public static final int VIDEO_FORMAT_H264 = 0x0001;
     public static final int VIDEO_FORMAT_H265 = 0x0100;

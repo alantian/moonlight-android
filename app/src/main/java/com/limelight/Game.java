@@ -272,6 +272,19 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         return activeInstances > 0;
     }
 
+    // Dolby passthrough codecs the current output can play, plus the high-quality
+    // Dolby request when enabled. 0 (Opus only, stock behaviour) when passthrough is off.
+    private int getSupportedAudioCodecs() {
+        if (!prefConfig.dolbyPassthrough) {
+            return 0;
+        }
+        int codecs = AndroidAudioRenderer.getSupportedPassthroughCodecs(prefConfig.audioConfiguration);
+        if (codecs != 0 && prefConfig.dolbyHighQuality) {
+            codecs |= MoonBridge.AUDIO_CODEC_FLAG_DOLBY_HIGH_QUALITY;
+        }
+        return codecs;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -617,8 +630,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setAttachedPlayStationGamepadMask(playStationGamepadMask)
                 .setClientRefreshRateX100((int)(displayRefreshRate * 100))
                 .setAudioConfiguration(prefConfig.audioConfiguration)
-                .setSupportedAudioCodecs(prefConfig.dolbyPassthrough ?
-                        AndroidAudioRenderer.getSupportedPassthroughCodecs(prefConfig.audioConfiguration) : 0)
+                .setSupportedAudioCodecs(getSupportedAudioCodecs())
                 .setColorSpace(decoderRenderer.getPreferredColorSpace())
                 .setColorRange(decoderRenderer.getPreferredColorRange())
                 .setPersistGamepadsAfterDisconnect(!prefConfig.multiController)
