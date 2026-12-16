@@ -2874,8 +2874,20 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
-    public void connectionTerminated(final int errorCode) {
+    public void connectionTerminated(final int reportedErrorCode) {
         final int generation = connectionGeneration;
+
+        // A -1 (control stream dropped without a termination message) can also be a game that
+        // exited on the host (see NvConnection.hostHasNoRunningGame()). If the host runs no game
+        // any more, end the stream like a normal game exit: no reconnect, no error dialog.
+        // Asked before the reconnect decision; network I/O, so not on the main thread.
+        final int errorCode;
+        if (reportedErrorCode == -1 && !isFinishing() && conn.hostHasNoRunningGame()) {
+            errorCode = MoonBridge.ML_ERROR_GRACEFUL_TERMINATION;
+        }
+        else {
+            errorCode = reportedErrorCode;
+        }
 
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.

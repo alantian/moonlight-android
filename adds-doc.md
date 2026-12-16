@@ -166,6 +166,10 @@ It only reconnects after a network failure on a stream that was already showing 
 reconnects when you quit the stream or when the host ends it. Turn the setting off to have a lost
 connection end the stream immediately, as in upstream Moonlight.
 
+If the connection drops because the game exited on the host (for example you quit it from inside the game),
+Moonlight asks the host whether a game is still running. If none is, the stream ends like a normal game exit,
+without reconnecting and without an error message.
+
 ## Performance overlay: host metrics and latency
 
 Settings > Advanced Settings > **Show performance stats while streaming** (off by default). Turn it
