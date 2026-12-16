@@ -1103,12 +1103,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         int currentBatteryStatus;
         float currentBatteryCapacity;
 
-        // Use the BatteryState object introduced in Android S, if it's available and present.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && context.inputDevice.getBatteryState().isPresent()) {
-            currentBatteryStatus = context.inputDevice.getBatteryState().getStatus();
-            currentBatteryCapacity = context.inputDevice.getBatteryState().getCapacity();
-        }
-        else if (sceManager.isRecognizedDevice(context.inputDevice)) {
+        if (sceManager.isRecognizedDevice(context.inputDevice)) {
             // On the SHIELD Android TV, we can use a proprietary API to access battery/charge state.
             // We will convert it to the same form used by BatteryState to share code.
             int batteryPercentage = sceManager.getBatteryPercentage(context.inputDevice);
@@ -1157,6 +1152,14 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                     currentBatteryStatus = BatteryState.STATUS_UNKNOWN;
                 }
             }
+        }
+        // Use the BatteryState object introduced in Android S, if it's available and present.
+        // Each query is a Binder call into the input system, so this is only done when the
+        // controller arrives (see batteryStateUpdateRunnable).
+        else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && context.inputDevice.getBatteryState().isPresent()) {
+            BatteryState batteryState = context.inputDevice.getBatteryState();
+            currentBatteryStatus = batteryState.getStatus();
+            currentBatteryCapacity = batteryState.getCapacity();
         }
         else {
             return;
@@ -3011,8 +3014,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             public void run() {
                 sendControllerBatteryPacket(InputDeviceContext.this);
 
-                // Requeue the callback
-                backgroundThreadHandler.postDelayed(this, BATTERY_RECHECK_INTERVAL_MS);
+                // Only poll SHIELD controllers, whose battery state comes from SceManager.
+                // Polling InputDevice.getBatteryState() can stall input system-wide on some
+                // devices, so other controllers only report their battery state on arrival.
+                if (sceManager.isRecognizedDevice(inputDevice)) {
+                    backgroundThreadHandler.postDelayed(this, BATTERY_RECHECK_INTERVAL_MS);
+                }
             }
         };
 
@@ -3214,7 +3221,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             conn.sendControllerArrivalEvent((byte)controllerNumber, getActiveControllerMask(),
                     reportedType, supportedButtonFlags, capabilities);
 
-            // After reporting arrival to the host, send initial battery state and begin monitoring
+            // After reporting arrival to the host, send initial battery state (and begin monitoring
+            // for SHIELD controllers)
             backgroundThreadHandler.post(batteryStateUpdateRunnable);
         }
 
@@ -3255,7 +3263,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 backgroundThreadHandler.post(setLedStateRunnable);
             }
 
-            // Refresh battery state and start the battery state polling again
+            // Refresh battery state (and start polling again for SHIELD controllers)
             backgroundThreadHandler.post(batteryStateUpdateRunnable);
         }
 
