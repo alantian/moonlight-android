@@ -31,6 +31,7 @@
     <string name="pcview_menu_unpair_pc">Unpair</string>
     <string name="pcview_menu_send_wol">Send Wake-On-LAN request</string>
     <string name="pcview_menu_sleep_host">Sleep Host</string>
+    <string name="pcview_menu_quit_and_sleep_host">Quit App and Sleep Host</string>
     <string name="pcview_menu_delete_pc">Delete PC</string>
     <string name="pcview_menu_test_network">Test Network Connection</string>
     <string name="pcview_menu_details">View Details</string>
@@ -484,6 +485,9 @@
 
     <!-- Vibeshine host actions -->
     <string name="sleep_host_confirmation">Put this PC to sleep? The host refuses while any app or stream session is still running on it.</string>
+    <string name="sleep_host_quit_confirmation">Quit the running app on this PC and then put it to sleep? Any unsaved progress in the app will be lost.</string>
+    <string name="sleep_host_quit_failed">Quitting the running app failed, so the host was not put to sleep: %1$s</string>
+    <string name="sleep_host_quit_not_owner">The running app wasn\'t started by this device. Quit it on the original device or on the PC itself.</string>
     <string name="sleep_host_accepted">The host accepted the sleep request</string>
     <string name="sleep_host_not_allowed">This device is not allowed to put the host to sleep. Enable it for this device in the host\'s paired device settings.</string>
     <string name="sleep_host_busy">The host is busy (an app or stream session is still active). End it and try again.</string>

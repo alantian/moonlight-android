@@ -1378,22 +1378,59 @@ public class NvHTTP {
         return new SleepResult(false, resp.code, message);
     }
 
+    // Granted (PowerActionVersion=1, SleepSupported=1, SleepAllowed=1) but SleepAvailable != 1:
+    // an app retained for Resume or a session still starting/tearing down blocks sleep.
+    static boolean isSleepGranted(String capsBody) throws XmlPullParserException, IOException {
+        return parseXmlInt(getXmlString(new StringReader(capsBody), "PowerActionVersion", false, false)) == 1 &&
+                parseXmlInt(getXmlString(new StringReader(capsBody), "SleepSupported", false, false)) == 1 &&
+                parseXmlInt(getXmlString(new StringReader(capsBody), "SleepAllowed", false, false)) == 1;
+    }
+
+    static boolean isSleepAvailable(String capsBody) throws XmlPullParserException, IOException {
+        return parseXmlInt(getXmlString(new StringReader(capsBody), "SleepAvailable", false, false)) == 1;
+    }
+
+    // Quit and Sleep: discovery is re-read (never the sleep POST) this often while waiting
+    private static final long SLEEP_AVAILABILITY_POLL_MS = 500;
+
+    public SleepResult requestHostSleep() throws IOException, XmlPullParserException {
+        return requestHostSleep(0);
+    }
+
     /**
      * Vibeshine power action v1: fetch a fresh single-use token from GET /power-actions/v1,
      * then send exactly one empty POST /power-actions/v1/sleep?token=... (no other query
      * arguments, no body, no redirects, no automatic retries). Only call this after an
      * explicit user confirmation and only if serverinfo advertised PowerActionVersion=1,
      * SleepSupported=1 and SleepAllowed=1.
+     *
+     * availabilityWaitMs > 0 (Quit and Sleep, right after quitting the app): while the host
+     * grants sleep but reports SleepAvailable=0, re-read discovery for up to that long. A newer
+     * discovery replaces the host's previous token, so only the last one is used.
      */
-    public SleepResult requestHostSleep() throws IOException, XmlPullParserException {
+    public SleepResult requestHostSleep(long availabilityWaitMs) throws IOException, XmlPullParserException {
         HttpUrl httpsUrl = getHttpsUrl(true);
 
-        HttpsResponse caps = requestHttps(httpClientLongConnectTimeout,
-                httpsUrl.newBuilder()
-                        .addPathSegments("power-actions/v1")
-                        .addQueryParameter("uniqueid", uniqueId)
-                        .addQueryParameter("uuid", UUID.randomUUID().toString())
-                        .build(), false);
+        long deadline = System.nanoTime() / 1000000 + availabilityWaitMs;
+        HttpsResponse caps;
+        for (;;) {
+            caps = requestHttps(httpClientLongConnectTimeout,
+                    httpsUrl.newBuilder()
+                            .addPathSegments("power-actions/v1")
+                            .addQueryParameter("uniqueid", uniqueId)
+                            .addQueryParameter("uuid", UUID.randomUUID().toString())
+                            .build(), false);
+            if (caps.code != 200 || !isSleepGranted(caps.body) || isSleepAvailable(caps.body) ||
+                    System.nanoTime() / 1000000 + SLEEP_AVAILABILITY_POLL_MS > deadline) {
+                break;
+            }
+            try {
+                Thread.sleep(SLEEP_AVAILABILITY_POLL_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
         if (caps.code == 404) {
             throw new FileNotFoundException("power-actions/v1");
         }
@@ -1401,12 +1438,10 @@ public class NvHTTP {
             return parsePowerActionError(caps);
         }
 
-        if (parseXmlInt(getXmlString(new StringReader(caps.body), "PowerActionVersion", false, false)) != 1 ||
-                parseXmlInt(getXmlString(new StringReader(caps.body), "SleepSupported", false, false)) != 1 ||
-                parseXmlInt(getXmlString(new StringReader(caps.body), "SleepAllowed", false, false)) != 1) {
+        if (!isSleepGranted(caps.body)) {
             return new SleepResult(false, 403, null);
         }
-        if (parseXmlInt(getXmlString(new StringReader(caps.body), "SleepAvailable", false, false)) != 1) {
+        if (!isSleepAvailable(caps.body)) {
             return new SleepResult(false, 409, null);
         }
         String token = getXmlString(new StringReader(caps.body), "SleepToken", false, false);

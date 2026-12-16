@@ -99,6 +99,11 @@ The host shows it for sessions and virtual displays. Leave it empty to use the d
 2. In Moonlight, open the PC menu of an online, paired PC and choose **Sleep Host**.
 3. Confirm the question "Put this PC to sleep?".
 
+If an app is still running on the host (for example the game you just streamed, kept open for Resume),
+the entry is called **Quit App and Sleep Host** instead. It quits that app first (unsaved progress in it
+is lost) and asks the host to sleep only if quitting worked; otherwise Moonlight shows "Quitting the
+running app failed, so the host was not put to sleep" with the reason.
+
 The entry is missing from the PC menu when the host does not offer sleeping to this device.
 
 **What to expect.** Moonlight shows "The host accepted the sleep request". The host refuses while an

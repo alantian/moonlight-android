@@ -12,6 +12,7 @@ import com.limelight.grid.PcGridAdapter;
 import com.limelight.grid.assets.DiskAssetLoader;
 import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.HostHttpResponseException;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
@@ -123,6 +124,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     private final static int GAMESTREAM_EOL_ID = 11;
     private final static int SLEEP_ID = 12;
     private final static int CALIBRATE_PYROWAVE_ID = 13;
+    private final static int QUIT_AND_SLEEP_ID = 14;
 
     private void initializeViews() {
         setContentView(R.layout.activity_pc_view);
@@ -383,8 +385,15 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
             menu.add(Menu.NONE, FULL_APP_LIST_ID, 4, getResources().getString(R.string.pcview_menu_app_list));
 
             // Vibeshine power action v1: only offered when the host says this client may
+            // The host refuses sleep while an app is kept running for Resume, so with an app
+            // running offer to quit it first instead
             if (computer.details.canRequestHostSleep()) {
-                menu.add(Menu.NONE, SLEEP_ID, 4, getResources().getString(R.string.pcview_menu_sleep_host));
+                if (computer.details.runningGameId != 0) {
+                    menu.add(Menu.NONE, QUIT_AND_SLEEP_ID, 4, getResources().getString(R.string.pcview_menu_quit_and_sleep_host));
+                }
+                else {
+                    menu.add(Menu.NONE, SLEEP_ID, 4, getResources().getString(R.string.pcview_menu_sleep_host));
+                }
             }
 
             // Vibeshine PyroWave link calibration: only for hosts advertising PyroWave unambiguously
@@ -544,7 +553,10 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         }).start();
     }
 
-    private void doSleepHost(final ComputerDetails computer) {
+    // Quit and Sleep: how long to wait for the host to finish tearing down the quit app
+    private static final long QUIT_AND_SLEEP_AVAILABILITY_WAIT_MS = 5000;
+
+    private void doSleepHost(final ComputerDetails computer, final boolean quitFirst) {
         if (computer.state != ComputerDetails.State.ONLINE || computer.activeAddress == null) {
             Toast.makeText(PcView.this, getResources().getString(R.string.error_pc_offline), Toast.LENGTH_SHORT).show();
             return;
@@ -556,7 +568,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
         UiHelper.displayConfirmationDialog(PcView.this,
                 computer.name,
-                getResources().getString(R.string.sleep_host_confirmation),
+                getResources().getString(quitFirst ? R.string.sleep_host_quit_confirmation : R.string.sleep_host_confirmation),
                 getResources().getString(R.string.yes),
                 getResources().getString(R.string.no),
                 () -> {
@@ -573,7 +585,30 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                             NvHTTP httpConn = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer),
                                     computer.httpsPort, uniqueId, computer.serverCert,
                                     PlatformBinding.getCryptoProvider(PcView.this));
-                            NvHTTP.SleepResult result = httpConn.requestHostSleep();
+                            if (quitFirst) {
+                                // Only ask for a sleep token once the quit has succeeded
+                                String quitError = null;
+                                try {
+                                    if (!httpConn.quitApp()) {
+                                        quitError = getResources().getString(R.string.applist_quit_fail);
+                                    }
+                                } catch (HostHttpResponseException e) {
+                                    quitError = e.getErrorCode() == 599 ?
+                                            getResources().getString(R.string.sleep_host_quit_not_owner) : e.getMessage();
+                                } catch (UnknownHostException e) {
+                                    quitError = getResources().getString(R.string.error_unknown_host);
+                                } catch (XmlPullParserException | IOException e) {
+                                    // Never reported as a sleep outcome: no sleep request was sent
+                                    quitError = e.getMessage();
+                                    e.printStackTrace();
+                                }
+                                if (quitError != null) {
+                                    final String toastMessage = getResources().getString(R.string.sleep_host_quit_failed, quitError);
+                                    runOnUiThread(() -> Toast.makeText(PcView.this, toastMessage, Toast.LENGTH_LONG).show());
+                                    return;
+                                }
+                            }
+                            NvHTTP.SleepResult result = httpConn.requestHostSleep(quitFirst ? QUIT_AND_SLEEP_AVAILABILITY_WAIT_MS : 0);
                             if (result.accepted) {
                                 message = getResources().getString(R.string.sleep_host_accepted);
                             }
@@ -701,7 +736,11 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                 return true;
 
             case SLEEP_ID:
-                doSleepHost(computer.details);
+                doSleepHost(computer.details, false);
+                return true;
+
+            case QUIT_AND_SLEEP_ID:
+                doSleepHost(computer.details, true);
                 return true;
 
             case CALIBRATE_PYROWAVE_ID:
