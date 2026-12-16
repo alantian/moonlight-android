@@ -45,6 +45,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - "Bitrate" and "PyroWave frames with missing packets" lines in the performance overlay, as our Qt/iOS clients ([how to use](adds-doc.md#performance-overlay-host-metrics-and-latency))
 
 **Audio**
+- "Auto" surround sound choice (Stereo stays the default): each stream asks for 7.1, 5.1 or stereo depending on the current output's channels and Android 13+ spatial audio; the setting shows what Auto gives now — from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#surround-sound-auto))
 - Dolby AC-3 / E-AC-3 passthrough to receivers (off by default, Android 10+) ([how to use](adds-doc.md#dolby-audio-passthrough))
 - "High-quality Dolby audio" (off by default): asks a Vibeshine host for the higher Dolby bitrate during passthrough (the host-side `high_quality_audio` setting moved to the client) ([how to use](adds-doc.md#high-quality-dolby-audio))
 - AAudio low-latency output (opt-in) — from [Artemide](https://github.com/derflacco/moonlight-android) ([how to use](adds-doc.md#aaudio-low-latency-audio-output))
