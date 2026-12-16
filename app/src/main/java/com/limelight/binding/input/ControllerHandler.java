@@ -2746,14 +2746,20 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private void sendArrival(GenericControllerContext context, byte type, int supportedButtonFlags,
                              short capabilities) {
         long speakerOwner = claimSpeakerPcm(context, type);
+        // The model (high nibble) reaches only hosts that advertise it; moonlight-common-c sends
+        // everyone else the plain family.
+        byte arrivalType = ControllerModel.pack(type,
+                MoonBridge.guessControllerModel(context.vendorId, context.productId));
+        LimeLog.info("Controller " + context.controllerNumber + " arrival: type " + type +
+                " model " + ControllerModel.modelOf(arrivalType));
         if (speakerOwner != 0) {
             conn.sendControllerSpeakerArrivalEvent((byte)context.controllerNumber, getActiveControllerMask(),
-                    type, supportedButtonFlags, (short)(capabilities | MoonBridge.LI_CCAP_PS_SPEAKER_PCM),
+                    arrivalType, supportedButtonFlags, (short)(capabilities | MoonBridge.LI_CCAP_PS_SPEAKER_PCM),
                     speakerOwner);
         }
         else {
             conn.sendControllerArrivalEvent((byte)context.controllerNumber, getActiveControllerMask(),
-                    type, supportedButtonFlags, capabilities);
+                    arrivalType, supportedButtonFlags, capabilities);
         }
     }
 
