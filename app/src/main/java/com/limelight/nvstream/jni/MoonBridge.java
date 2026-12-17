@@ -149,6 +149,18 @@ public class MoonBridge {
     public static final byte LI_CTYPE_NINTENDO = 0x03;
     public static final byte LI_CTYPE_STEAM    = 0x04;
 
+    // Optional controller model in the high nibble of the arrival type (SunshineStream/Sunshine#6251).
+    // Wire values follow Sunshine's platf::gamepad_model_t. moonlight-common-c sends it only to hosts
+    // that advertise LI_FF_CONTROLLER_MODEL; every other host gets the plain LI_CTYPE_* family.
+    // Packed by ControllerModel.pack().
+    public static final byte LI_CMODEL_UNSPECIFIED = 0x0;
+    public static final byte LI_CMODEL_XBOX_360    = 0x1;
+    public static final byte LI_CMODEL_XBOX_ONE    = 0x2;
+    public static final byte LI_CMODEL_XBOX_SERIES = 0x3;
+    public static final byte LI_CMODEL_DUALSHOCK4  = 0x4;
+    public static final byte LI_CMODEL_DUALSENSE   = 0x5;
+    public static final byte LI_CMODEL_SWITCH_PRO  = 0x6;
+
     public static final short LI_CCAP_ANALOG_TRIGGERS = 0x01;
     public static final short LI_CCAP_RUMBLE          = 0x02;
     public static final short LI_CCAP_TRIGGER_RUMBLE  = 0x04;
@@ -646,6 +658,9 @@ public class MoonBridge {
     public static native boolean guessControllerHasPaddles(int vendorId, int productId);
 
     public static native boolean guessControllerHasShareButton(int vendorId, int productId);
+
+    // LI_CMODEL_* from SDL's controller list (unspecified when unknown)
+    public static native byte guessControllerModel(int vendorId, int productId);
 
     public static native long allocatePairingContext(String pin, String clientCertPem, String clientKeyPem,
                                                      String uniqueId, String clientDeviceName, String appVersion);

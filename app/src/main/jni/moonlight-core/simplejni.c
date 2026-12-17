@@ -382,6 +382,37 @@ Java_com_limelight_nvstream_jni_MoonBridge_guessControllerHasPaddles(JNIEnv *env
     return SDL_IsJoystickXboxOneElite(vendorId, productId) || SDL_IsJoystickDualSenseEdge(vendorId, productId);
 }
 
+// LI_CMODEL_* for SunshineStream/Sunshine#6251 (packed into the arrival type by
+// ControllerModel.pack(); common-c strips it for hosts that don't advertise it)
+JNIEXPORT jbyte JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_guessControllerModel(JNIEnv *env, jclass clazz, jint vendorId, jint productId) {
+    unsigned int unDeviceID = MAKE_CONTROLLER_ID(vendorId, productId);
+    for (int i = 0; i < sizeof(arrControllers) / sizeof(arrControllers[0]); i++) {
+        if (unDeviceID == arrControllers[i].m_unDeviceID) {
+            switch (arrControllers[i].m_eControllerType) {
+                case k_eControllerType_XBox360Controller:
+                    return LI_CMODEL_XBOX_360;
+                case k_eControllerType_XBoxOneController:
+                    // Xbox Series pads are listed as Xbox One; the Share button tells them apart
+                    return SDL_IsJoystickXboxSeriesX(vendorId, productId) ? LI_CMODEL_XBOX_SERIES : LI_CMODEL_XBOX_ONE;
+                case k_eControllerType_XBoxEliteController:
+                    return LI_CMODEL_XBOX_ONE;
+                case k_eControllerType_PS4Controller:
+                    return LI_CMODEL_DUALSHOCK4;
+                case k_eControllerType_PS5Controller:
+                case k_eControllerType_PS5EdgeController:
+                    return LI_CMODEL_DUALSENSE;
+                case k_eControllerType_SwitchProController:
+                case k_eControllerType_Switch2ProController:
+                    return LI_CMODEL_SWITCH_PRO;
+                default:
+                    return LI_CMODEL_UNSPECIFIED;
+            }
+        }
+    }
+    return LI_CMODEL_UNSPECIFIED;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_guessControllerHasShareButton(JNIEnv *env, jclass clazz, jint vendorId, jint productId) {
     // Xbox Series X controllers have a share button
