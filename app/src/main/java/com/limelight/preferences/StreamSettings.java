@@ -30,6 +30,8 @@ import android.view.WindowInsets;
 import com.limelight.LimeLog;
 import com.limelight.PcView;
 import com.limelight.R;
+import com.limelight.binding.audio.AutoAudioWatch;
+import com.limelight.binding.audio.SurroundAutoPolicy;
 import com.limelight.binding.input.driver.ble.SteamControllerBleManager;
 import com.limelight.binding.video.MediaCodecHelper;
 import com.limelight.utils.Dialog;
@@ -305,6 +307,63 @@ public class StreamSettings extends Activity {
             updateBitrateSlider(false, PreferenceConfiguration.getDefaultBitrate(res, fps));
         }
 
+        // Surround sound "Auto": the choice shows what it gives on the current output
+        // ("Auto (7.1 \u00b7 spatial audio)"), refreshed on output and spatial audio changes while shown.
+        private AutoAudioWatch autoAudioWatch;
+        private SurroundAutoPolicy.Result autoAudioNow;
+
+        private void updateAutoAudioPreference(String value) {
+            ListPreference pref = (ListPreference) findPreference(PreferenceConfiguration.AUDIO_CONFIG_PREF_STRING);
+            if (pref == null || autoAudioNow == null) {
+                return;
+            }
+            String now = SurroundAutoPolicy.preview(autoAudioNow,
+                    getString(R.string.audioconf_spatial_audio), getString(R.string.audioconf_auto_stereo));
+            String autoLabel = getString(R.string.audioconf_auto_preview, getString(R.string.audioconf_auto), now);
+
+            CharSequence[] entries = pref.getEntries().clone();
+            CharSequence[] values = pref.getEntryValues();
+            for (int i = 0; i < values.length; i++) {
+                if (PreferenceConfiguration.AUDIO_CONFIG_AUTO.contentEquals(values[i])) {
+                    entries[i] = autoLabel;
+                }
+            }
+            pref.setEntries(entries);
+
+            if (value == null) {
+                value = pref.getValue();
+            }
+            if (PreferenceConfiguration.AUDIO_CONFIG_AUTO.equals(value)) {
+                pref.setSummary(getString(R.string.summary_audio_config_list) + "\n" +
+                        getString(R.string.summary_audio_config_auto_now, autoLabel));
+            }
+            else {
+                pref.setSummary(R.string.summary_audio_config_list);
+            }
+        }
+
+        @Override
+        public void onResume() {
+            super.onResume();
+            if (autoAudioWatch == null) {
+                autoAudioWatch = new AutoAudioWatch(getActivity(), result -> {
+                    autoAudioNow = result;
+                    if (isAdded()) {
+                        updateAutoAudioPreference(null);
+                    }
+                });
+            }
+        }
+
+        @Override
+        public void onPause() {
+            if (autoAudioWatch != null) {
+                autoAudioWatch.close();
+                autoAudioWatch = null;
+            }
+            super.onPause();
+        }
+
         @Override
         public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
             View view = super.onCreateView(inflater, container, savedInstanceState);
@@ -375,6 +434,11 @@ public class StreamSettings extends Activity {
                         (PreferenceCategory) findPreference("category_onscreen_controls");
                 screen.removePreference(category);
             }
+
+            findPreference(PreferenceConfiguration.AUDIO_CONFIG_PREF_STRING).setOnPreferenceChangeListener((preference, newValue) -> {
+                updateAutoAudioPreference((String) newValue);
+                return true;
+            });
 
             // Dolby passthrough needs AudioTrack.isDirectPlaybackSupported() (Android 10)
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {

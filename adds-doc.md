@@ -27,7 +27,7 @@ Contents:
 - PyroWave: [codec](#pyrowave-codec) · [link calibration](#pyrowave-link-calibration) ·
   [late frames](#pyrowave-late-frames) · [Hold Last Good PyroWave Frame](#hold-last-good-pyrowave-frame) ·
   [YUV 4:4:4](#yuv-444-pyrowave) · [GPU boost](#pyrowave-gpu-boost)
-- Audio: [Dolby passthrough](#dolby-audio-passthrough) · [High-quality Dolby audio](#high-quality-dolby-audio) · [AAudio output](#aaudio-low-latency-audio-output) ·
+- Audio: [Surround sound Auto](#surround-sound-auto) · [Dolby passthrough](#dolby-audio-passthrough) · [High-quality Dolby audio](#high-quality-dolby-audio) · [AAudio output](#aaudio-low-latency-audio-output) ·
   [Adaptive audio buffer](#adaptive-audio-buffer)
 - Video: [Video bitrate range](#video-bitrate-range) · [Metered network bitrate](#metered-network-bitrate) · [Ultra Low Latency](#ultra-low-latency-decoder-options) ·
   [Vulkan renderer, host frame timing and dithering](#vulkan-renderer-host-frame-timing-and-dithering)
@@ -352,13 +352,48 @@ This option gives the GPU a little work between frames so it stays fast. It uses
 warmer and drains the battery faster. Try it if the decoding time in the performance overlay is
 high or jumpy with PyroWave.
 
+## Surround sound Auto
+
+*Any host. Uses the standard 5.1 / 7.1 audio every host already supports; nothing changes unless you
+choose Auto.*
+
+Settings > Audio Settings > **Surround sound configuration**: choose **Auto** (Stereo stays the
+default).
+
+At each stream start Auto asks the host for:
+
+| Your audio output right now | Auto asks for |
+|---|---|
+| An output with 8 or more channels (HDMI to a TV or receiver, a USB audio interface) | 7.1 |
+| Android 13+ spatial audio is on and can render 7.1 (supported headphones or built-in speakers) | 7.1, spatialized by Android |
+| An output with 6 channels, or spatial audio that only renders 5.1 | 5.1 |
+| Anything else (phone speaker, normal headphones, Bluetooth without spatial audio) | Stereo |
+
+While the settings screen is open, the Auto choice shows what it would give now, for example
+**Auto (7.1 · spatial audio)**, **Auto (5.1)** or **Auto (stereo)**, and the summary line under the
+setting says **Now: …** while Auto is selected. It updates when you plug in or remove an output or
+turn spatial audio on or off. On Android 12 and older there is no spatial audio and no per-app
+routing query, so Auto looks only at whether an HDMI, USB or digital output is connected.
+
+Notes:
+
+- With [Dolby audio passthrough](#dolby-audio-passthrough) on, Auto asks for 5.1 instead of 7.1
+  when your output accepts Dolby at 5.1, so passthrough can still be used (hosts only encode Dolby
+  for stereo and 5.1).
+- Spatial audio is applied by Android to the default **AudioTrack** output. With
+  [AAudio](#aaudio-low-latency-audio-output) the system may play the surround stream downmixed to
+  stereo instead of spatialized.
+- The choice is made once per stream; plugging in another output during a stream does not change
+  it. The chosen layout is logged ("Auto surround: …") in the [debug log](#debug-logging-and-log-export).
+
 ## Dolby audio passthrough
 
 *Vibeshine hosts only. Needs Android 10 or later and an audio output that accepts Dolby bitstreams,
 such as an AV receiver or soundbar connected over HDMI.*
 
-1. Settings > Audio Settings > **Surround sound configuration**: choose **Stereo** or
-   **5.1 Surround Sound**. Passthrough is not used with 7.1.
+1. Settings > Audio Settings > **Surround sound configuration**: choose **Stereo**,
+   **5.1 Surround Sound** or **Auto** ([Auto](#surround-sound-auto) then asks for 5.1 rather than
+   7.1 when the output takes Dolby). Passthrough is not used with 7.1.
 2. Settings > Audio Settings > **Dolby audio passthrough (AC-3/E-AC-3)** (off by default): turn it on.
 3. Make sure the receiver is the current audio output of your device, then start a stream.
 

@@ -615,6 +615,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         LimeLog.info("DualSense haptic PCM: " + (dualSenseHapticsPcm ? "offered" :
                 (prefConfig.dualSenseHaptics ? "no wired DualSense with 4-channel audio" : "disabled")));
 
+        // Surround sound "Auto": pick the channels from the device's output now. Before building the
+        // configuration, so the Dolby passthrough probe sees the resolved layout too.
+        if (prefConfig.audioConfigAuto) {
+            prefConfig.audioConfiguration = com.limelight.binding.audio.SurroundAuto.configuration(
+                    this, prefConfig.dolbyPassthrough);
+        }
+
         StreamConfiguration config = new StreamConfiguration.Builder()
                 .setResolution(prefConfig.width, prefConfig.height)
                 .setLaunchRefreshRate(prefConfig.fps)
