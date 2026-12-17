@@ -470,6 +470,11 @@ stream starts: changing networks mid-stream, or an auto-reconnect, does not swit
 Vibeshine host with runtime bitrate, the [stream menu](#stream-menu-and-runtime-bitrate) starts
 from this bitrate and changes it for the current stream only.
 
+A VPN (Tailscale, WireGuard and others) counts as metered only when it runs over a metered network:
+over unmetered Wi-Fi or Ethernet it gets the Video bitrate, although Android 10 and newer report
+most VPNs as metered. When Moonlight can't tell which network the VPN uses (mobile data, several
+networks at once), it treats it as metered.
+
 PyroWave streams keep the Video bitrate (PyroWave needs a wired LAN anyway); if a stream with
 PyroWave chosen ends up on H.264, HEVC or AV1 on a metered network, it uses the Metered network
 bitrate.
