@@ -712,7 +712,8 @@ pick the `ROMs` and `ES-DE` folders themselves.
 with action `android.intent.action.VIEW` and the file's content URI. Daijisho player:
 `-n com.limelight/com.limelight.ShortcutTrampoline -a android.intent.action.VIEW -d {file.uri}`
 (accepted files `^(.*)\.(?:art)$`). Pegasus:
-`launch: am start -n com.limelight/com.limelight.ShortcutTrampoline -a android.intent.action.VIEW -d {file.uri}`.
+`launch: am start -n com.limelight/com.limelight.ShortcutTrampoline -a android.intent.action.VIEW -d {file.documenturi}`
+(Pegasus' `{file.uri}` is a plain `file://` path, which Moonlight does not open).
 
 **Keeping it current.** Export again after adding or removing games on the host. Entries are updated
 in place, and entries an earlier export wrote for this PC whose game is gone or hidden are removed.
