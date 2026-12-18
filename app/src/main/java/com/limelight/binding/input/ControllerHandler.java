@@ -145,6 +145,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private final NvConnection conn;
     private final Activity activityContext;
     private final double stickDeadzone;
+    // "Stick outer dead zone" (0 = off) and "Trigger dead zone" (-1 = Automatic: the device's
+    // flat or 13%, 30% on pads with false-pressing triggers), as fractions
+    private final float stickOuterDeadzone;
+    private final float userTriggerDeadzone;
     private final InputDeviceContext defaultContext = new InputDeviceContext();
     private final GameGestures gestures;
     private final InputManager inputManager;
@@ -237,6 +241,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         this.stickDeadzone = (double)deadzonePercentage / 100.0;
+        this.stickOuterDeadzone = prefConfig.stickOuterDeadzonePercentage / 100f;
+        this.userTriggerDeadzone = prefConfig.triggerDeadzonePercentage < 0 ?
+                -1f : prefConfig.triggerDeadzonePercentage / 100f;
 
         // Initialize the default context for events with no device
         defaultContext.leftStickXAxis = MotionEvent.AXIS_X;
@@ -258,6 +265,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         // consume these. Instead, let's ignore them since that's probably the
         // most likely case.
         defaultContext.ignoreBack = true;
+        applyUserTriggerDeadzone(defaultContext);
 
         // Get the initially attached set of gamepads. As each gamepad receives
         // its initial InputEvent, we will move these from this set onto the
@@ -750,6 +758,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         context.leftStickDeadzoneRadius = (float) stickDeadzone;
         context.rightStickDeadzoneRadius = (float) stickDeadzone;
         context.triggerDeadzone = 0.13f;
+        applyUserTriggerDeadzone(context);
 
         return context;
     }
@@ -1132,7 +1141,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         if (dev.getVendorId() == 0x18d1 && dev.getProductId() == 0x2c40) {
             context.backIsStart = true;
             context.modeIsSelect = true;
-            context.triggerDeadzone = 0.30f;
+            context.triggerDeadzone = QUIRK_TRIGGER_DEADZONE;
+            context.triggerDeadzoneQuirk = true;
             context.hasSelect = true;
             context.hasMode = false;
         }
@@ -1154,7 +1164,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
                 // The ASUS Gamepad has triggers that sit far forward and are prone to false presses
                 // so we increase the deadzone on them to minimize this
-                context.triggerDeadzone = 0.30f;
+                context.triggerDeadzone = QUIRK_TRIGGER_DEADZONE;
+                context.triggerDeadzoneQuirk = true;
             }
             // SHIELD controllers will use small stick deadzones
             else if (devName.contains("SHIELD") || devName.contains("NVIDIA Controller")) {
@@ -1198,8 +1209,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             context.hasMode = false;
         }
 
+        applyUserTriggerDeadzone(context);
+
         LimeLog.info("Analog stick deadzone: "+context.leftStickDeadzoneRadius+" "+context.rightStickDeadzoneRadius);
-        LimeLog.info("Trigger deadzone: "+context.triggerDeadzone);
+        LimeLog.info("Stick outer deadzone: "+stickOuterDeadzone);
+        LimeLog.info("Trigger deadzone: "+context.triggerDeadzone+(context.triggerDeadzoneRescale ? " (set, rescaled)" : " (automatic)"));
 
         return context;
     }
@@ -1794,6 +1808,52 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         // We're not normalizing here because we let the computer handle the deadzones.
         // Normalizing can make the deadzones larger than they should be after the computer also
         // evaluates the deadzone.
+
+        applyStickOuterDeadzone(stickVector, stickOuterDeadzone);
+    }
+
+    // Pads whose triggers sit far forward and false-press (ASUS Gamepad, ADT-1) never go below this
+    static final float QUIRK_TRIGGER_DEADZONE = 0.30f;
+    static final int MAX_STICK_OUTER_DEADZONE_PERCENT = 50;
+    static final int MAX_TRIGGER_DEADZONE_PERCENT = 30;
+
+    // Port: RamazanKara/nightjar@1e6fb4d27 "Trigger dead zone". Automatic (the default) keeps the
+    // device's own trigger dead zone. A set value replaces it (quirk pads keep at least 30%) and
+    // stretches the travel above it, so a full pull still sends full (same rule as Qt and iOS).
+    private void applyUserTriggerDeadzone(GenericControllerContext context) {
+        if (userTriggerDeadzone < 0) {
+            return;
+        }
+        context.triggerDeadzone = context.triggerDeadzoneQuirk ?
+                Math.max(userTriggerDeadzone, QUIRK_TRIGGER_DEADZONE) : userTriggerDeadzone;
+        context.triggerDeadzoneRescale = true;
+    }
+
+    static float applyTriggerDeadzone(float value, float deadzone, boolean rescale) {
+        if (value <= deadzone) {
+            return 0;
+        }
+        if (!rescale) {
+            return value;
+        }
+        return Math.min(1f, (value - deadzone) / (1f - deadzone));
+    }
+
+    // Port: RamazanKara/nightjar@70fae2398 "Stick outer dead zone" (0 = off). Below full travel a
+    // stick's deflection is divided by (1 - outer), capped at full, so (1 - outer) of the travel
+    // already sends full deflection; the direction is kept. Input at or beyond full travel (square
+    // gate corners) is left as is. Applied after the inner dead zone, same rule as Qt and iOS.
+    static void applyStickOuterDeadzone(Vector2d stickVector, float outer) {
+        if (outer <= 0) {
+            return;
+        }
+        outer = Math.min(outer, MAX_STICK_OUTER_DEADZONE_PERCENT / 100f);
+        double magnitude = stickVector.getMagnitude();
+        if (magnitude <= 0 || magnitude >= 1) {
+            return;
+        }
+        double target = Math.min(1.0, magnitude / (1.0 - outer));
+        stickVector.scalarMultiply(target / magnitude);
     }
 
     private void handleAxisSet(InputDeviceContext context, float lsX, float lsY, float rsX,
@@ -1837,12 +1897,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 }
             }
 
-            if (lt <= context.triggerDeadzone) {
-                lt = 0;
-            }
-            if (rt <= context.triggerDeadzone) {
-                rt = 0;
-            }
+            lt = applyTriggerDeadzone(lt, context.triggerDeadzone, context.triggerDeadzoneRescale);
+            rt = applyTriggerDeadzone(rt, context.triggerDeadzone, context.triggerDeadzoneRescale);
 
             context.leftTrigger = (byte)(lt * 0xFF);
             context.rightTrigger = (byte)(rt * 0xFF);
@@ -3620,12 +3676,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             context.rightStickX = driverStickAxis(rightStickVector.getX());
             context.rightStickY = driverStickAxis(-rightStickVector.getY());
 
-            if (leftTrigger <= context.triggerDeadzone) {
-                leftTrigger = 0;
-            }
-            if (rightTrigger <= context.triggerDeadzone) {
-                rightTrigger = 0;
-            }
+            leftTrigger = applyTriggerDeadzone(leftTrigger, context.triggerDeadzone, context.triggerDeadzoneRescale);
+            rightTrigger = applyTriggerDeadzone(rightTrigger, context.triggerDeadzone, context.triggerDeadzoneRescale);
 
             context.leftTrigger = (byte)(leftTrigger * 0xFF);
             context.rightTrigger = (byte)(rightTrigger * 0xFF);
@@ -3788,6 +3840,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         public float leftStickDeadzoneRadius;
         public float rightStickDeadzoneRadius;
         public float triggerDeadzone;
+        // The ASUS Gamepad / ADT-1 30% trigger fixup applies; "Trigger dead zone" keeps at least that
+        public boolean triggerDeadzoneQuirk;
+        // "Trigger dead zone" is set (not Automatic): travel above it is stretched to full
+        public boolean triggerDeadzoneRescale;
 
         public boolean assignedControllerNumber;
         public boolean reservedControllerNumber;
