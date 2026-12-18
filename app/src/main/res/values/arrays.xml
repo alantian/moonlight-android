@@ -139,7 +139,7 @@
         <item>vulkan</item>
     </string-array>
 
-    <!-- "Use a virtual display on the host", same choices as Qt and iOS -->
+    <!-- "TV display keepalive" (Android only, see docs/PARITY.md) -->
     <string-array name="tv_display_keepalive_names">
         <item>@string/tv_display_keepalive_auto</item>
         <item>@string/tv_display_keepalive_always</item>
@@ -151,6 +151,7 @@
         <item>off</item>
     </string-array>
 
+    <!-- "Use a virtual display on the host", same choices as Qt and iOS -->
     <string-array name="virtual_display_names">
         <item>@string/virtual_display_automatic</item>
         <item>@string/virtual_display_always</item>
