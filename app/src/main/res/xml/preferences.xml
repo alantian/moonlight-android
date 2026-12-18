@@ -487,6 +487,13 @@
             android:title="@string/title_full_range"
             android:summary="@string/summary_full_range"
             android:defaultValue="false" />
+        <!-- Default (Automatic on TVs, Off elsewhere) written by PreferenceConfiguration -->
+        <ListPreference
+            android:key="list_tv_display_keepalive"
+            android:title="@string/title_tv_display_keepalive"
+            android:summary="@string/summary_tv_display_keepalive"
+            android:entries="@array/tv_display_keepalive_names"
+            android:entryValues="@array/tv_display_keepalive_values" />
         <CheckBoxPreference
             android:key="checkbox_enable_perf_overlay"
             android:title="@string/title_enable_perf_overlay"
