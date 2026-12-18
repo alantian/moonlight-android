@@ -34,6 +34,7 @@ Contents:
 - Controllers: [Steam Controller (2026)](#steam-controller-2026) ·
   [DualSense haptics over USB](#dualsense-haptics-over-usb) ·
   [rumble feel and intensity](#rumble-feel-and-intensity)
+- [Other Wake Addresses](#other-wake-addresses)
 - [moonlight:// links](#moonlight-links)
 - [Debug logging and log export](#debug-logging-and-log-export)
 
@@ -648,6 +649,25 @@ offer the controller's 4-channel audio output, you get normal rumble instead.
 - Settings > Gamepad Settings > **Controller rumble intensity**: 0% to 200% in steps of 5% (default
   100%). It scales controller and trigger rumble after **Rumble feel**. 0% turns rumble off. It does
   not change the vibration of the device itself.
+
+## Other Wake Addresses
+
+*Any host; this happens only on your device.*
+
+**Wake PC** sends a Wake-on-LAN packet to the MAC address the host reported while it was online. If
+the PC has another network adapter that can wake it while the one used for streaming cannot (for
+example a wired port next to the Wi-Fi card that you stream over), add that adapter's MAC address
+and **Wake PC** wakes the PC through both. Home-screen shortcuts to an offline PC use them too.
+
+1. Open the PC menu and choose **Other Wake Addresses**.
+2. Type the MAC addresses, one per line (commas or spaces work too): `00:11:22:33:44:55`,
+   `00-11-22-33-44-55` and `001122334455` all work, up to 8.
+3. Tap **OK**. Leave the field empty to remove them.
+
+A MAC address that is not valid is marked in the field and nothing is saved until you fix it. The
+addresses are listed in the PC menu's **View Details** and are removed with the PC. On Windows, the
+MAC address of an adapter is the "Physical address" in `ipconfig /all`; the adapter must have
+Wake-on-LAN turned on.
 
 ## moonlight links
 

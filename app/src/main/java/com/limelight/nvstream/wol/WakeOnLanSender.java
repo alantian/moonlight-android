@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Scanner;
 
 import com.limelight.LimeLog;
@@ -21,35 +24,38 @@ public class WakeOnLanSender {
         47998, 47999, 48000, 48002, 48010, // Ports opened by GFE
     };
 
-    private static void sendPacketsForAddress(InetAddress address, int httpPort, DatagramSocket sock, byte[] payload) throws IOException {
+    private static void sendPacketsForAddress(InetAddress address, int httpPort, DatagramSocket sock, List<byte[]> payloads) throws IOException {
         IOException lastException = null;
         boolean sentWolPacket = false;
 
-        // Try the static ports
-        for (int port : STATIC_PORTS_TO_TRY) {
-            try {
-                DatagramPacket dp = new DatagramPacket(payload, payload.length);
-                dp.setAddress(address);
-                dp.setPort(port);
-                sock.send(dp);
-                sentWolPacket = true;
-            } catch (IOException e) {
-                e.printStackTrace();
-                lastException = e;
+        // Every MAC on every port
+        for (byte[] payload : payloads) {
+            // Try the static ports
+            for (int port : STATIC_PORTS_TO_TRY) {
+                try {
+                    DatagramPacket dp = new DatagramPacket(payload, payload.length);
+                    dp.setAddress(address);
+                    dp.setPort(port);
+                    sock.send(dp);
+                    sentWolPacket = true;
+                } catch (IOException e) {
+                    e.printStackTrace();
+                    lastException = e;
+                }
             }
-        }
 
-        // Try the dynamic ports
-        for (int port : DYNAMIC_PORTS_TO_TRY) {
-            try {
-                DatagramPacket dp = new DatagramPacket(payload, payload.length);
-                dp.setAddress(address);
-                dp.setPort((port - 47989) + httpPort);
-                sock.send(dp);
-                sentWolPacket = true;
-            } catch (IOException e) {
-                e.printStackTrace();
-                lastException = e;
+            // Try the dynamic ports
+            for (int port : DYNAMIC_PORTS_TO_TRY) {
+                try {
+                    DatagramPacket dp = new DatagramPacket(payload, payload.length);
+                    dp.setAddress(address);
+                    dp.setPort((port - 47989) + httpPort);
+                    sock.send(dp);
+                    sentWolPacket = true;
+                } catch (IOException e) {
+                    e.printStackTrace();
+                    lastException = e;
+                }
             }
         }
 
@@ -59,7 +65,21 @@ public class WakeOnLanSender {
     }
     
     public static void sendWolPacket(ComputerDetails computer) throws IOException {
-        byte[] payload = createWolPayload(computer);
+        sendWolPacket(computer, Collections.<String>emptyList());
+    }
+
+    /**
+     * Wakes the PC through its serverinfo MAC and the user's "Other wake addresses"
+     * ({@link WakeAddresses}), each on every address and port tried.
+     */
+    public static void sendWolPacket(ComputerDetails computer, List<String> extraMacs) throws IOException {
+        List<byte[]> payloads = new ArrayList<>();
+        for (String mac : WakeAddresses.allMacs(computer.macAddress, extraMacs)) {
+            payloads.add(createWolPayload(mac));
+        }
+        if (payloads.isEmpty()) {
+            throw new IOException("No MAC address to wake " + computer.name);
+        }
         IOException lastException = null;
         boolean sentWolPacket = false;
 
@@ -76,7 +96,7 @@ public class WakeOnLanSender {
                 }
 
                 try {
-                    sendPacketsForAddress(InetAddress.getByName("255.255.255.255"), address.port, sock, payload);
+                    sendPacketsForAddress(InetAddress.getByName("255.255.255.255"), address.port, sock, payloads);
                     sentWolPacket = true;
                 } catch (IOException e) {
                     e.printStackTrace();
@@ -86,7 +106,7 @@ public class WakeOnLanSender {
                 try {
                     for (InetAddress resolvedAddress : InetAddress.getAllByName(address.address)) {
                         try {
-                            sendPacketsForAddress(resolvedAddress, address.port, sock, payload);
+                            sendPacketsForAddress(resolvedAddress, address.port, sock, payloads);
                             sentWolPacket = true;
                         } catch (IOException e) {
                             e.printStackTrace();
@@ -128,9 +148,9 @@ public class WakeOnLanSender {
         }
     }
     
-    private static byte[] createWolPayload(ComputerDetails computer) {
+    static byte[] createWolPayload(String mac) {
         byte[] payload = new byte[102];
-        byte[] macAddress = macStringToBytes(computer.macAddress);
+        byte[] macAddress = macStringToBytes(mac);
         int i;
         
         // 6 bytes of FF
