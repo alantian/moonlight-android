@@ -3,6 +3,7 @@ package com.limelight.binding.video;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
@@ -501,6 +502,58 @@ public class MediaCodecHelper {
     }
 
     public static boolean setDecoderLowLatencyOptions(MediaFormat videoFormat, MediaCodecInfo decoderInfo, boolean ultraLowLatency, int tryNumber) {
+        return setDecoderLowLatencyOptions(videoFormat, decoderInfo, ultraLowLatency, tryNumber, true);
+    }
+
+    // The vendor-defined "vendor.*" low-latency keys set below, for telling which of them a
+    // configured format carries. Keep in sync with the vendor block of setDecoderLowLatencyOptions().
+    private static final String[] vendorLowLatencyKeys = {
+            "vendor.qti-ext-dec-picture-order.enable",
+            "vendor.qti-ext-dec-low-latency.enable",
+            "vendor.qti-ext-output-sw-fence-enable.value",
+            "vendor.qti-ext-output-fence.enable",
+            "vendor.qti-ext-output-fence.fence_type",
+            "vendor.mtk.vdec.low-latency.mode",
+            "vendor.mtk.vdec.ultra-low-latency",
+            "vendor.mtk.vdec.disable-idle",
+            "vendor.mtk.vdec.vsync.adjust.enable",
+            "vendor.mtk.vdec.preload.frame.count",
+            "vendor.mtk.vdec.input.max.queue.depth",
+            "vendor.mtk.vdec.output.max.queue.depth",
+            "vendor.mtk.vdec.buffer.fetch.timeout.ms",
+            "vendor.mtk.vdec.buffer.fetch.timeout.ms.value",
+            "vendor.mtk.vdec.bq.guard.interval.time",
+            "vendor.mtk.vdec.bq.guard.interval.time.value",
+            "vendor.mtk.vdec.cpu.boost.mode",
+            "vendor.mtk.vdec.cpu.boost.mode.value",
+            "vendor.mtk.vdec.dvfs.mode",
+            "vendor.mtk.vdec.dvfs.level",
+            "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-req",
+            "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-rdy",
+            "vendor.rtc-ext-dec-low-latency.enable",
+            "vendor.low-latency.enable",
+    };
+
+    /** The vendor-defined low-latency keys this format carries, in the order they are known. */
+    public static List<String> vendorLowLatencyKeysIn(MediaFormat format) {
+        List<String> keys = new ArrayList<>();
+        if (format == null) {
+            return keys;
+        }
+        for (String key : vendorLowLatencyKeys) {
+            if (format.containsKey(key)) {
+                keys.add(key);
+            }
+        }
+        return keys;
+    }
+
+    /**
+     * As above. Without vendorKeys the vendor-defined "vendor.*" keys stay out, for a decoder that
+     * took no input with them: Android's own low-latency flag, MediaTek/Amlogic's vdec-lowlatency
+     * and the operating rate or priority hint are still set.
+     */
+    public static boolean setDecoderLowLatencyOptions(MediaFormat videoFormat, MediaCodecInfo decoderInfo, boolean ultraLowLatency, int tryNumber, boolean vendorKeys) {
         // Options here should be tried in the order of most to least risky. The decoder will use
         // the first MediaFormat that doesn't fail in configure().
 
@@ -554,8 +607,10 @@ public class MediaCodecHelper {
         //
         // MediaCodec vendor extension support was introduced in Android 8.0:
         // https://cs.android.com/android/_/android/platform/frameworks/av/+/01c10f8cdcd58d1e7025f426a72e6e75ba5d7fc2
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (vendorKeys && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             // Try vendor-specific low latency options
+            //
+            // NOTE: Update vendorLowLatencyKeys if you add a key here!
             //
             // NOTE: Update knownVendorLowLatencyOptions if you modify this code!
             if (isDecoderInList(qualcommDecoderPrefixes, decoderInfo.getName())) {
