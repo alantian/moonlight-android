@@ -34,6 +34,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.util.LongSparseArray;
 import android.util.Range;
 import android.view.Choreographer;
@@ -86,6 +87,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private static final int CR_RECOVERY_TYPE_FLUSH = 1;
     private static final int CR_RECOVERY_TYPE_RESTART = 2;
     private static final int CR_RECOVERY_TYPE_RESET = 3;
+    // Set the decoder up again on a new codec without its vendor low-latency keys (a hang)
+    private static final int CR_RECOVERY_TYPE_REBUILD = 4;
     private AtomicInteger codecRecoveryType = new AtomicInteger(CR_RECOVERY_TYPE_NONE);
     private final Object codecRecoveryMonitor = new Object();
 
@@ -97,6 +100,17 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private static final int CR_FLAG_ALL = CR_FLAG_INPUT_THREAD | CR_FLAG_RENDER_THREAD | CR_FLAG_CHOREOGRAPHER;
     private int codecRecoveryThreadQuiescedFlags = 0;
     private int codecRecoveryAttempts = 0;
+
+    // A decoder that takes no input for this long after start() is hung
+    private static final int DECODER_HANG_MS = 5000;
+    private final DecoderHangPolicy hangPolicy = new DecoderHangPolicy(SystemClock.uptimeMillis());
+    // An earlier stream's vendor key hang record was looked up
+    private boolean hangRecordChecked;
+    // The decoder and MIME type in use, for the vendor key hang record
+    private String decoderName;
+    private String decoderMimeType;
+    // The vendor keys dropped after a hang in this stream, or those an earlier stream's record dropped
+    private volatile String vendorKeysDropped;
 
     private MediaFormat inputFormat;
     private MediaFormat outputFormat;
@@ -784,17 +798,38 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         adaptivePlayback = MediaCodecHelper.decoderSupportsAdaptivePlayback(selectedDecoderInfo, mimeType);
         fusedIdrFrame = MediaCodecHelper.decoderSupportsFusedIdrFrame(selectedDecoderInfo, mimeType);
 
+        decoderName = selectedDecoderInfo.getName();
+        decoderMimeType = mimeType;
+        if (!hangRecordChecked) {
+            hangRecordChecked = true;
+            String recorded = VendorKeyHangs.recorded(context, VendorKeyHangs.key(decoderName, mimeType));
+            if (recorded != null) {
+                hangPolicy.startWithoutVendorKeys();
+                vendorKeysDropped = recorded;
+            }
+        }
+        boolean vendorKeys = !hangPolicy.vendorKeysOff();
+        if (!vendorKeys) {
+            LimeLog.warning("Decoder " + decoderName + " gets no vendor low-latency keys: it took no input with them" +
+                    " (" + vendorKeysDropped + ")");
+        }
+
         for (int tryNumber = 0;; tryNumber++) {
             LimeLog.info("Decoder configuration try: "+tryNumber);
 
             MediaFormat mediaFormat = createBaseMediaFormat(mimeType);
 
             // This will try low latency options until we find one that works (or we give up).
-            boolean newFormat = MediaCodecHelper.setDecoderLowLatencyOptions(mediaFormat, selectedDecoderInfo, prefs.enableUltraLowLatency, tryNumber);
+            boolean newFormat = MediaCodecHelper.setDecoderLowLatencyOptions(mediaFormat, selectedDecoderInfo, prefs.enableUltraLowLatency, tryNumber, vendorKeys);
 
             // Throw the underlying codec exception on the last attempt if the caller requested it
             if (tryConfigureDecoder(selectedDecoderInfo, mediaFormat, !newFormat && throwOnCodecError)) {
                 // Success!
+                List<String> appliedVendorKeys = MediaCodecHelper.vendorLowLatencyKeysIn(mediaFormat);
+                if (!appliedVendorKeys.isEmpty()) {
+                    LimeLog.info("Decoder " + decoderName + " vendor low-latency keys applied: " +
+                            TextUtils.join(", ", appliedVendorKeys));
+                }
                 break;
             }
 
@@ -915,6 +950,37 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 if (codecRecoveryType.get() != CR_RECOVERY_TYPE_NONE) {
                     codecRecoveryAttempts++;
                     LimeLog.info("Codec recovery attempt: "+codecRecoveryAttempts);
+
+                    // Whether the decoder runs well again is measured from here
+                    hangPolicy.onRecovery(SystemClock.uptimeMillis());
+                }
+
+                // A decoder that hung with its vendor low-latency keys, again after a reset: set it
+                // up from scratch without them. If that fails, the stream ends.
+                if (codecRecoveryType.get() == CR_RECOVERY_TYPE_REBUILD) {
+                    LimeLog.warning("Setting the decoder up again without its vendor low-latency keys");
+                    videoDecoder.release();
+
+                    try {
+                        int err = initializeDecoder(true);
+                        if (err != 0) {
+                            throw new IllegalStateException("Decoder setup without vendor keys failed: " + err);
+                        }
+                        hangPolicy.onSetUpWithoutVendorKeys(SystemClock.uptimeMillis());
+                        codecRecoveryType.set(CR_RECOVERY_TYPE_NONE);
+                    } catch (IllegalArgumentException e) {
+                        e.printStackTrace();
+
+                        // Our Surface is probably invalid, so just stop
+                        stopping = true;
+                        codecRecoveryType.set(CR_RECOVERY_TYPE_NONE);
+                    } catch (IllegalStateException e) {
+                        if (!reportedCrash) {
+                            reportedCrash = true;
+                            crashListener.notifyCrash(e);
+                        }
+                        throw new RendererException(this, e);
+                    }
                 }
 
                 // For "recoverable" exceptions, we can just stop, reconfigure, and restart.
@@ -1048,7 +1114,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         LimeLog.info("Decoder flush promoted to restart for recoverable CodecException");
                         e.printStackTrace();
                     }
-                    else if (codecRecoveryType.get() != CR_RECOVERY_TYPE_RESET && codecRecoveryType.get() != CR_RECOVERY_TYPE_RESTART) {
+                    else if (codecRecoveryType.get() != CR_RECOVERY_TYPE_RESET && codecRecoveryType.get() != CR_RECOVERY_TYPE_RESTART &&
+                            codecRecoveryType.get() != CR_RECOVERY_TYPE_REBUILD) {
                         throw new IllegalStateException("Unexpected codec recovery type: " + codecRecoveryType.get());
                     }
                 }
@@ -1065,7 +1132,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         LimeLog.info("Decoder restart promoted to reset for non-recoverable CodecException");
                         e.printStackTrace();
                     }
-                    else if (codecRecoveryType.get() != CR_RECOVERY_TYPE_RESET) {
+                    else if (codecRecoveryType.get() != CR_RECOVERY_TYPE_RESET && codecRecoveryType.get() != CR_RECOVERY_TYPE_REBUILD) {
                         throw new IllegalStateException("Unexpected codec recovery type: " + codecRecoveryType.get());
                     }
                 }
@@ -1092,7 +1159,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     LimeLog.info("Decoder restart promoted to reset for IllegalStateException");
                     e.printStackTrace();
                 }
-                else if (codecRecoveryType.get() != CR_RECOVERY_TYPE_RESET) {
+                else if (codecRecoveryType.get() != CR_RECOVERY_TYPE_RESET && codecRecoveryType.get() != CR_RECOVERY_TYPE_REBUILD) {
                     throw new IllegalStateException("Unexpected codec recovery type: " + codecRecoveryType.get());
                 }
 
@@ -1215,6 +1282,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
                             numFramesOut++;
                             heartbeat.countDecoded();
+                            if (hangPolicy.onFrameOut(SystemClock.uptimeMillis())) {
+                                recordVendorKeyHang();
+                            }
                             if (outputStallStage > 0) {
                                 LimeLog.info("Decoder output resumed");
                                 outputStallStage = 0;
@@ -1330,9 +1400,19 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         startTime = SystemClock.uptimeMillis();
 
         try {
-            // If we don't have an input buffer index yet, fetch one now
-            while (nextInputBufferIndex < 0 && !stopping) {
+            // If we don't have an input buffer index yet, fetch one now. Stop waiting for a
+            // recovery another thread asked for, which needs this thread too, or for a hang.
+            long waitedMs = 0;
+            while (nextInputBufferIndex < 0 && !stopping &&
+                    codecRecoveryType.get() == CR_RECOVERY_TYPE_NONE &&
+                    (waitedMs = SystemClock.uptimeMillis() - startTime) < DECODER_HANG_MS) {
                 nextInputBufferIndex = videoDecoder.dequeueInputBuffer(10000);
+            }
+
+            // We've been hung for 5 seconds and no other exception was reported
+            if (nextInputBufferIndex < 0 && !stopping && waitedMs >= DECODER_HANG_MS &&
+                    codecRecoveryType.get() == CR_RECOVERY_TYPE_NONE && initialException == null) {
+                handleDecoderHang((int) waitedMs);
             }
 
             // Get the backing ByteBuffer for the input buffer index
@@ -1367,21 +1447,51 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
 
         if (nextInputBuffer == null) {
-            // We've been hung for 5 seconds and no other exception was reported,
-            // so generate a decoder hung exception
-            if (deltaMs >= 5000 && initialException == null) {
-                DecoderHungException decoderHungException = new DecoderHungException(deltaMs);
+            return false;
+        }
+
+        return true;
+    }
+
+    // The decoder took no input for DECODER_HANG_MS. Input thread only, before it quiesces.
+    private void handleDecoderHang(int hangTimeMs) {
+        List<String> vendorKeys = MediaCodecHelper.vendorLowLatencyKeysIn(configuredFormat);
+        switch (hangPolicy.onHang(codecRecoveryAttempts < CR_MAX_TRIES, !vendorKeys.isEmpty())) {
+            case RESET:
+                // No recovery runs until this thread quiesces, so nothing else changes the type now
+                LimeLog.warning(decoderName + " took no input for " + hangTimeMs + " ms; resetting it");
+                codecRecoveryType.set(CR_RECOVERY_TYPE_RESET);
+                break;
+
+            case DROP_VENDOR_KEYS:
+                vendorKeysDropped = TextUtils.join(", ", vendorKeys);
+                LimeLog.warning(decoderName + " took no input for " + hangTimeMs +
+                        " ms with its vendor low-latency keys, again after a reset; setting it up again without them: " +
+                        vendorKeysDropped);
+                codecRecoveryType.set(CR_RECOVERY_TYPE_REBUILD);
+                break;
+
+            case END_STREAM:
+            default:
+                DecoderHungException decoderHungException = new DecoderHungException(hangTimeMs);
                 if (!reportedCrash) {
                     reportedCrash = true;
                     crashListener.notifyCrash(decoderHungException);
                 }
                 throw new RendererException(this, decoderHungException);
-            }
-
-            return false;
         }
+    }
 
-        return true;
+    // The decoder set up without its vendor keys after a hang has run well: start it without them
+    // in later streams. Output thread.
+    private void recordVendorKeyHang() {
+        String keys = vendorKeysDropped;
+        if (decoderName == null || keys == null) {
+            return;
+        }
+        LimeLog.info("Decoder " + decoderName + " ran well without its vendor low-latency keys;" +
+                " later streams start it without them until the app or system is updated");
+        VendorKeyHangs.record(context, VendorKeyHangs.key(decoderName, decoderMimeType), keys);
     }
 
     @Override
@@ -2455,6 +2565,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             str += "Input format: "+renderer.inputFormat+DELIMITER;
             str += "Output format: "+renderer.outputFormat+DELIMITER;
             str += "Adaptive playback: "+renderer.adaptivePlayback+DELIMITER;
+            if (renderer.vendorKeysDropped != null) {
+                str += "Vendor low-latency keys dropped after a hang: "+renderer.vendorKeysDropped+DELIMITER;
+            }
             str += "GL Renderer: "+renderer.glRenderer+DELIMITER;
             //str += "Build fingerprint: "+Build.FINGERPRINT+DELIMITER;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
