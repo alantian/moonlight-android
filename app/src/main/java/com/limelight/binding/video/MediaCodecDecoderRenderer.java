@@ -1541,22 +1541,34 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private boolean queueNextInputBuffer(long timestampUs, int codecFlags) {
         boolean codecRecovered;
 
+        // Track enqueue time for this PTS (codec config buffers produce no output). Recorded
+        // before the buffer is queued: a fast decoder can output the frame before
+        // queueInputBuffer() returns, and an entry put after that would stay behind, stale, for
+        // the next output frame to count as one the decoder dropped (a needless key frame request).
+        boolean trackPts = (codecFlags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0;
+        if (trackPts) {
+            synchronized (enqueueNsByPtsUs) {
+                enqueueNsByPtsUs.put(timestampUs, System.nanoTime());
+            }
+        }
+
         try {
             videoDecoder.queueInputBuffer(nextInputBufferIndex,
                     0, nextInputBuffer.position(),
                     timestampUs, codecFlags);
 
-            // Track enqueue time for this PTS (codec config buffers produce no output)
-            if ((codecFlags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                synchronized (enqueueNsByPtsUs) {
-                    enqueueNsByPtsUs.put(timestampUs, System.nanoTime());
-                }
-            }
-
             // We need a new buffer now
             nextInputBufferIndex = -1;
             nextInputBuffer = null;
         } catch (IllegalStateException e) {
+            if (trackPts) {
+                // Not queued, so no output will come for it
+                synchronized (enqueueNsByPtsUs) {
+                    enqueueNsByPtsUs.delete(timestampUs);
+                    captureHostUsByPtsUs.delete(timestampUs);
+                }
+            }
+
             if (handleDecoderException(e)) {
                 // We encountered a transient error. In this case, just hold onto the buffer
                 // (to avoid leaking it), clear it, and keep it for the next frame. We'll return
