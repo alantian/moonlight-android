@@ -130,6 +130,16 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private HandlerThread choreographerHandlerThread;
     private Handler choreographerHandler;
 
+    // Fractional V-Sync (Lowest latency pacing only): the Choreographer thread only samples the
+    // refresh grid (vsync time and interval), and the renderer thread stamps each frame for the
+    // refresh its turn comes at (FractionalVsync.targetNs).
+    private volatile boolean fractionalVsyncClock;
+    private volatile long fractionalVsyncNs;
+    private volatile long fractionalIntervalNs;
+    private volatile int fractionalRefreshes = 1;
+    private int fractionalRefreshPollCountdown;
+    private long fractionalTargetNs; // renderer thread
+
     private int numSpsIn;
     private int numPpsIn;
     private int numVpsIn;
@@ -1140,6 +1150,15 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         frameTimeNanos -= UiHelper.getDisplay(activity).getAppVsyncOffsetNanos();
 
+        if (fractionalVsyncClock) {
+            // Lowest latency with Fractional V-Sync: the renderer thread releases the frames,
+            // this callback only keeps the refresh grid current.
+            noteFractionalVsync(frameTimeNanos);
+            doCodecRecoveryIfRequired(CR_FLAG_CHOREOGRAPHER);
+            Choreographer.getInstance().postFrameCallback(this);
+            return;
+        }
+
         // Don't render unless a new frame is due. This prevents microstutter when streaming
         // at a frame rate that doesn't match the display (such as 60 FPS on 120 Hz).
         long actualFrameTimeDeltaNs = frameTimeNanos - lastRenderedFrameTimeNanos;
@@ -1179,8 +1198,49 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         Choreographer.getInstance().postFrameCallback(this);
     }
 
+    private void noteFractionalVsync(long vsyncNs) {
+        // The display's refresh can change during a stream (mode switches), so re-read it about
+        // once a second; Display caches it, so this is cheap.
+        if (--fractionalRefreshPollCountdown <= 0) {
+            float displayHz = getDisplayRefreshRate();
+            int refreshes = FractionalVsync.refreshesPerFrame(displayHz, refreshRate, false, true);
+            if (refreshes != fractionalRefreshes) {
+                LimeLog.info("Fractional V-Sync: " + (refreshes > 1 ?
+                        "holding each frame for " + refreshes + " refreshes" : "inactive") +
+                        " (" + displayHz + " Hz display, " + refreshRate + " FPS stream)");
+            }
+            fractionalIntervalNs = displayHz > 0 ? Math.round(1e9 / displayHz) : 0;
+            fractionalRefreshes = refreshes;
+            fractionalRefreshPollCountdown = Math.max(1, Math.round(displayHz));
+        }
+        fractionalVsyncNs = vsyncNs;
+    }
+
+    /**
+     * The presentation time for a Lowest latency frame released now: now (stock), or with
+     * Fractional V-Sync on a whole-multiple display the refresh its turn comes at, stamped half
+     * a refresh ahead of it so the compositor never rounds it to the next one.
+     */
+    private long lowLatencyDisplayNs(long nowNs) {
+        int refreshes = fractionalRefreshes;
+        long vsyncNs = fractionalVsyncNs;
+        long intervalNs = fractionalIntervalNs;
+        if (!fractionalVsyncClock || refreshes <= 1 || vsyncNs == 0 || intervalNs <= 0) {
+            fractionalTargetNs = 0;
+            return nowNs;
+        }
+        long targetNs = FractionalVsync.targetNs(nowNs, fractionalTargetNs, vsyncNs, intervalNs, refreshes);
+        fractionalTargetNs = targetNs;
+        return targetNs - intervalNs / 2;
+    }
+
     private void startChoreographerThread() {
-        if (prefs.framePacing != PreferenceConfiguration.FRAME_PACING_BALANCED || vulkanRenderer != null) {
+        // Fractional V-Sync needs the refresh grid in Lowest latency pacing. Balanced already
+        // holds each frame for whole refreshes (doFrame), and the other modes don't use "now".
+        fractionalVsyncClock = prefs.fractionalVsync && vulkanRenderer == null && hostFrameTimeline == null &&
+                prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
+        if (!fractionalVsyncClock &&
+                (prefs.framePacing != PreferenceConfiguration.FRAME_PACING_BALANCED || vulkanRenderer != null)) {
             // Not using Choreographer in this pacing mode, or the Vulkan renderer paces frames
             return;
         }
@@ -1259,8 +1319,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 }
                                 else {
                                     // Use a PTS that will cause this frame to be dropped if another comes in within
-                                    // the same V-sync period
-                                    videoDecoder.releaseOutputBuffer(lastIndex, System.nanoTime());
+                                    // the same V-sync period (with Fractional V-Sync: within its turn)
+                                    videoDecoder.releaseOutputBuffer(lastIndex, lowLatencyDisplayNs(System.nanoTime()));
                                 }
 
                                 activeWindowVideoStats.totalFramesRendered++;

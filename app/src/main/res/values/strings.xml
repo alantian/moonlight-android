@@ -434,6 +434,8 @@
 
     <string name="title_frame_pacing">Video frame pacing</string>
     <string name="summary_frame_pacing">Specify how to balance video latency and smoothness</string>
+    <string name="title_fractional_vsync">Fractional V-Sync</string>
+    <string name="summary_fractional_vsync">With \"Prefer lowest latency\" frame pacing on a screen at 2 to 4 times the stream\'s frame rate (60 FPS on 120 Hz), shows every frame for the same number of refreshes, so motion stays even. Adds a few milliseconds of delay. Balanced pacing already does this.</string>
     <string name="pacing_latency">Prefer lowest latency</string>
     <string name="pacing_balanced">Balanced</string>
     <string name="pacing_balanced_alt">Balanced with FPS limit</string>
