@@ -76,6 +76,11 @@ public class PreferenceConfiguration {
     private static final String DISABLE_TOASTS_PREF_STRING = "checkbox_disable_warnings";
     private static final String HOST_AUDIO_PREF_STRING = "checkbox_host_audio";
     private static final String DEADZONE_PREF_STRING = "seekbar_deadzone";
+    static final String STICK_OUTER_DEADZONE_PREF_STRING = "seekbar_stick_outer_deadzone";
+    static final String TRIGGER_DEADZONE_PREF_STRING = "list_trigger_deadzone";
+    public static final int MAX_STICK_OUTER_DEADZONE = 50, MAX_TRIGGER_DEADZONE = 30;
+    // "Trigger dead zone" Automatic: the controller's own (flat or 13%, 30% on quirk pads)
+    public static final int TRIGGER_DEADZONE_AUTO = -1;
     private static final String OSC_OPACITY_PREF_STRING = "seekbar_osc_opacity";
     private static final String LANGUAGE_PREF_STRING = "list_languages";
     private static final String SMALL_ICONS_PREF_STRING = "checkbox_small_icon_mode";
@@ -282,6 +287,9 @@ public class PreferenceConfiguration {
     public VideoRendererOption videoRenderer;
     public SpatialDitheringOption spatialDithering;
     public int deadzonePercentage;
+    // "Stick outer dead zone" 0-50 (0 = off); "Trigger dead zone" 0-30 or TRIGGER_DEADZONE_AUTO
+    public int stickOuterDeadzonePercentage;
+    public int triggerDeadzonePercentage = TRIGGER_DEADZONE_AUTO;
     public int oscOpacity;
     public boolean stretchVideo, useVirtualDisplay, enableSops, playHostAudio, disableWarnings;
     // StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT (Automatic), _ON (Always) or _OFF (Never)
@@ -654,6 +662,31 @@ public class PreferenceConfiguration {
 
     public static boolean useMeteredBitrate(boolean meteredBitrateEnabled, boolean networkMetered) {
         return meteredBitrateEnabled && networkMetered;
+    }
+
+    // "Stick outer dead zone": 0-50 %, anything else stored reads as the nearest end
+    static int readStickOuterDeadzone(SharedPreferences prefs) {
+        int v;
+        try {
+            v = prefs.getInt(STICK_OUTER_DEADZONE_PREF_STRING, 0);
+        } catch (ClassCastException e) {
+            v = 0;
+        }
+        return Math.max(0, Math.min(MAX_STICK_OUTER_DEADZONE, v));
+    }
+
+    // "Trigger dead zone": Automatic (-1, the default) or 0-30 %; garbage reads as Automatic
+    static int readTriggerDeadzone(SharedPreferences prefs) {
+        try {
+            int v = Integer.parseInt(prefs.getString(TRIGGER_DEADZONE_PREF_STRING,
+                    String.valueOf(TRIGGER_DEADZONE_AUTO)));
+            if (v < 0) {
+                return TRIGGER_DEADZONE_AUTO;
+            }
+            return Math.min(MAX_TRIGGER_DEADZONE, v);
+        } catch (NumberFormatException | ClassCastException e) {
+            return TRIGGER_DEADZONE_AUTO;
+        }
     }
 
     // Any stored metered bitrate, within the stock codecs' range (0 or unset: the default)
@@ -1080,6 +1113,8 @@ public class PreferenceConfiguration {
         config.analogStickForScrolling = getAnalogStickForScrollingValue(context);
 
         config.deadzonePercentage = prefs.getInt(DEADZONE_PREF_STRING, DEFAULT_DEADZONE);
+        config.stickOuterDeadzonePercentage = readStickOuterDeadzone(prefs);
+        config.triggerDeadzonePercentage = readTriggerDeadzone(prefs);
 
         config.oscOpacity = prefs.getInt(OSC_OPACITY_PREF_STRING, DEFAULT_OPACITY);
 
