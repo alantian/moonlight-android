@@ -25,6 +25,7 @@ import com.limelight.preferences.StreamSettings;
 import com.limelight.ui.AdapterFragment;
 import com.limelight.ui.AdapterFragmentCallbacks;
 import com.limelight.utils.Dialog;
+import com.limelight.utils.FrontendExporter;
 import com.limelight.utils.HelpLauncher;
 import com.limelight.utils.PyroWaveCalibrationDialog;
 import com.limelight.utils.ServerHelper;
@@ -33,11 +34,14 @@ import com.limelight.utils.UiHelper;
 
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.AlertDialog;
 import android.app.Service;
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.res.Configuration;
+import android.net.Uri;
 import android.opengl.GLSurfaceView;
 import android.os.Build;
 import android.os.Bundle;
@@ -125,6 +129,17 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     private final static int SLEEP_ID = 12;
     private final static int CALIBRATE_PYROWAVE_ID = 13;
     private final static int QUIT_AND_SLEEP_ID = 14;
+    private final static int FRONTEND_EXPORT_ID = 15;
+
+    // Frontend export: the PC and the picked ROMs folder survive the folder pickers
+    // (the activity may be recreated meanwhile)
+    private final static int PICK_ROMS_REQUEST = 101;
+    private final static int PICK_ESDE_REQUEST = 102;
+    private final static String STATE_EXPORT_UUID = "FrontendExportUuid";
+    private final static String STATE_EXPORT_NAME = "FrontendExportName";
+    private final static String STATE_EXPORT_ROMS = "FrontendExportRoms";
+    private String exportHostUuid, exportHostName;
+    private Uri exportRomsTree;
 
     private void initializeViews() {
         setContentView(R.layout.activity_pc_view);
@@ -191,6 +206,12 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        if (savedInstanceState != null) {
+            exportHostUuid = savedInstanceState.getString(STATE_EXPORT_UUID);
+            exportHostName = savedInstanceState.getString(STATE_EXPORT_NAME);
+            exportRomsTree = savedInstanceState.getParcelable(STATE_EXPORT_ROMS);
+        }
 
         // Assume we're in the foreground when created to avoid a race
         // between binding to CMS and onResume()
@@ -297,6 +318,102 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     }
 
     @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(STATE_EXPORT_UUID, exportHostUuid);
+        outState.putString(STATE_EXPORT_NAME, exportHostName);
+        outState.putParcelable(STATE_EXPORT_ROMS, exportRomsTree);
+    }
+
+    // "Export Games for Frontends": one .art entry per game in a folder that ES-DE, Daijisho or
+    // Pegasus scan; they start the stream through ShortcutTrampoline. Port of
+    // RamazanKara/nightjar@1a9f6ac11.
+    private void startFrontendExport(ComputerDetails computer) {
+        if (new FrontendExporter(this, computer.uuid, computer.name).loadApps().isEmpty()) {
+            Toast.makeText(this, R.string.frontend_export_no_apps, Toast.LENGTH_LONG).show();
+            return;
+        }
+        exportHostUuid = computer.uuid;
+        exportHostName = computer.name;
+        exportRomsTree = null;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.frontend_export_roms_title)
+                .setMessage(R.string.frontend_export_roms_message)
+                .setPositiveButton(R.string.frontend_export_pick, (dialog, which) -> pickFolder(PICK_ROMS_REQUEST))
+                .setNegativeButton(android.R.string.cancel, (dialog, which) -> exportHostUuid = null)
+                .show();
+    }
+
+    private void pickFolder(int request) {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), request);
+        } catch (ActivityNotFoundException e) {
+            // Common on Android TV
+            exportHostUuid = null;
+            Toast.makeText(this, R.string.frontend_export_no_picker, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_ROMS_REQUEST && requestCode != PICK_ESDE_REQUEST) {
+            return;
+        }
+        Uri picked = resultCode == RESULT_OK && data != null ? data.getData() : null;
+        if (exportHostUuid == null) {
+            return;
+        }
+        if (requestCode == PICK_ROMS_REQUEST) {
+            if (picked == null) {
+                exportHostUuid = null;
+                return;
+            }
+            exportRomsTree = picked;
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.frontend_export_esde_title)
+                    .setMessage(R.string.frontend_export_esde_message)
+                    .setPositiveButton(R.string.frontend_export_pick, (dialog, which) -> pickFolder(PICK_ESDE_REQUEST))
+                    .setNegativeButton(R.string.frontend_export_skip, (dialog, which) -> runFrontendExport(null))
+                    .setOnCancelListener(dialog -> runFrontendExport(null))
+                    .show();
+        }
+        else if (exportRomsTree != null) {
+            // Cancelling the ES-DE picker still exports the entries
+            runFrontendExport(picked);
+        }
+    }
+
+    private void runFrontendExport(final Uri esdeTree) {
+        final String hostUuid = exportHostUuid;
+        final String hostName = exportHostName;
+        final Uri romsTree = exportRomsTree;
+        exportHostUuid = null;
+        exportHostName = null;
+        exportRomsTree = null;
+        if (hostUuid == null || romsTree == null) {
+            return;
+        }
+        Toast.makeText(this, R.string.frontend_export_working, Toast.LENGTH_SHORT).show();
+        final android.content.Context appContext = getApplicationContext();
+        new Thread(() -> {
+            String message;
+            try {
+                FrontendExporter exporter = new FrontendExporter(appContext, hostUuid, hostName);
+                FrontendExporter.Result result = exporter.export(exporter.loadApps(), romsTree, esdeTree);
+                message = appContext.getResources().getQuantityString(esdeTree != null ?
+                                R.plurals.frontend_export_done_esde : R.plurals.frontend_export_done,
+                        result.written, result.written);
+            } catch (IOException | RuntimeException e) {
+                LimeLog.warning("Frontend export failed: " + e);
+                message = appContext.getString(R.string.frontend_export_failed);
+            }
+            final String text = message;
+            runOnUiThread(() -> Toast.makeText(appContext, text, Toast.LENGTH_LONG).show());
+        }, "Frontend export").start();
+    }
+
+    @Override
     public void onDestroy() {
         super.onDestroy();
 
@@ -383,6 +500,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
             }
 
             menu.add(Menu.NONE, FULL_APP_LIST_ID, 4, getResources().getString(R.string.pcview_menu_app_list));
+            menu.add(Menu.NONE, FRONTEND_EXPORT_ID, 4, getResources().getString(R.string.pcview_menu_frontend_export));
 
             // Vibeshine power action v1: only offered when the host says this client may
             // The host refuses sleep while an app is kept running for Resume, so with an app
@@ -741,6 +859,10 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
             case QUIT_AND_SLEEP_ID:
                 doSleepHost(computer.details, true);
+                return true;
+
+            case FRONTEND_EXPORT_ID:
+                startFrontendExport(computer.details);
                 return true;
 
             case CALIBRATE_PYROWAVE_ID:

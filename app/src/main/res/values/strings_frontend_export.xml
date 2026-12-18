@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Export Games for Frontends (PC menu) and opening their game entry files.
+     Port of RamazanKara/nightjar@1a9f6ac11. -->
+<resources>
+    <string name="pcview_menu_frontend_export">Export Games for Frontends</string>
+    <string name="frontend_export_roms_title">Pick your ROMs folder</string>
+    <string name="frontend_export_roms_message">Moonlight puts one .art file per game into a moonlight_vibe folder there. ES-DE, Daijisho and Pegasus start the stream from that file.</string>
+    <string name="frontend_export_esde_title">Pick your ES-DE folder</string>
+    <string name="frontend_export_esde_message">This adds a Moonlight system and the game covers to ES-DE. Skip it if you use another frontend.</string>
+    <string name="frontend_export_pick">Pick folder</string>
+    <string name="frontend_export_skip">Skip</string>
+    <string name="frontend_export_no_apps">Open this PC\'s app list once, then try again.</string>
+    <string name="frontend_export_no_picker">No folder picker is available on this device.</string>
+    <string name="frontend_export_working">Exporting games…</string>
+    <plurals name="frontend_export_done">
+        <item quantity="one">%1$d game exported.</item>
+        <item quantity="other">%1$d games exported.</item>
+    </plurals>
+    <plurals name="frontend_export_done_esde">
+        <item quantity="one">%1$d game exported. Restart ES-DE to see it.</item>
+        <item quantity="other">%1$d games exported. Restart ES-DE to see them.</item>
+    </plurals>
+    <string name="frontend_export_failed">Couldn\'t export the games. Pick a folder on your device or SD card.</string>
+    <string name="scut_invalid_entry">This game file can\'t be opened. Export the games again from Moonlight.</string>
+</resources>
