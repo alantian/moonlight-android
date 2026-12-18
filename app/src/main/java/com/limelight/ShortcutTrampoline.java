@@ -5,6 +5,7 @@ import android.app.Service;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
 
@@ -21,6 +22,7 @@ import com.limelight.nvstream.wol.WakeAddresses;
 import com.limelight.nvstream.wol.WakeOnLanSender;
 import com.limelight.utils.CacheHelper;
 import com.limelight.utils.Dialog;
+import com.limelight.utils.FrontendEntry;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.SpinnerDialog;
 import com.limelight.utils.UiHelper;
@@ -28,9 +30,13 @@ import com.limelight.utils.UiHelper;
 import org.xmlpull.v1.XmlPullParserException;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public class ShortcutTrampoline extends Activity {
@@ -182,6 +188,10 @@ public class ShortcutTrampoline extends Activity {
                                                 // Take this intent's data and create an intent to start the app view
                                                 i = new Intent(getIntent());
                                                 i.setClass(ShortcutTrampoline.this, AppView.class);
+                                                if (i.getStringExtra(AppView.NAME_EXTRA) == null) {
+                                                    // Frontend entries may name the PC by UUID only
+                                                    i.putExtra(AppView.NAME_EXTRA, details.name);
+                                                }
                                                 intentStack.add(i);
 
                                                 // If a game is running, we'll make the stream the top level activity
@@ -296,6 +306,22 @@ public class ShortcutTrampoline extends Activity {
         ComputerDatabaseManager dbManager = new ComputerDatabaseManager(this);
         ComputerDetails _computer = null;
 
+        // ES-DE, Daijisho, Pegasus and other frontends hand us a game entry file (.art, see
+        // FrontendEntry) as a content URI instead of extras
+        Map<String, String> frontendEntry = null;
+        if (Intent.ACTION_VIEW.equals(getIntent().getAction()) && getIntent().getData() != null) {
+            frontendEntry = readFrontendEntry(getIntent().getData());
+            if (frontendEntry == null) {
+                return;
+            }
+            // Only what the file says: no extras from the caller's intent
+            Intent entryIntent = new Intent(this, ShortcutTrampoline.class);
+            entryIntent.setAction(Intent.ACTION_DEFAULT);
+            putIfPresent(entryIntent, AppView.UUID_EXTRA, frontendEntry.get(FrontendEntry.KEY_HOST_UUID));
+            putIfPresent(entryIntent, AppView.NAME_EXTRA, frontendEntry.get(FrontendEntry.KEY_HOST_NAME));
+            setIntent(entryIntent);
+        }
+
         // PC arguments, both are optional, but at least one must be provided
         uuidString = getIntent().getStringExtra(AppView.UUID_EXTRA);
         String nameString = getIntent().getStringExtra(AppView.NAME_EXTRA);
@@ -327,7 +353,20 @@ public class ShortcutTrampoline extends Activity {
             setIntent(new Intent(getIntent()).putExtra(AppView.UUID_EXTRA, uuidString));
         }
 
-        if (appIdString != null && !appIdString.isEmpty()) {
+        if (frontendEntry != null) {
+            if (FrontendEntry.namesApp(frontendEntry)) {
+                app = findFrontendEntryApp(frontendEntry);
+                if (app == null) {
+                    Dialog.displayDialog(ShortcutTrampoline.this,
+                            getResources().getString(R.string.conn_error_title),
+                            getResources().getString(R.string.scut_invalid_app_id),
+                            true);
+                    return;
+                }
+            }
+            // Without app fields the entry opens the PC's app list, like a PC shortcut
+        }
+        else if (appIdString != null && !appIdString.isEmpty()) {
             app = new NvApp(getIntent().getStringExtra(Game.EXTRA_APP_NAME),
                     Integer.parseInt(appIdString),
                     getIntent().getBooleanExtra(Game.EXTRA_APP_HDR, false));
@@ -380,6 +419,74 @@ public class ShortcutTrampoline extends Activity {
 
         blockingLoadSpinner = SpinnerDialog.displayDialog(this, getResources().getString(R.string.conn_establishing_title),
                 getResources().getString(R.string.applist_connect_msg), true);
+    }
+
+    // Reads a frontend's game entry file; shows an error and returns null if it isn't one
+    private Map<String, String> readFrontendEntry(Uri uri) {
+        // Only content URIs: the frontend grants us read access to that one file
+        if (!"content".equals(uri.getScheme())) {
+            LimeLog.warning("Ignoring frontend entry with scheme " + uri.getScheme());
+            finish();
+            return null;
+        }
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) {
+                throw new IOException("No data");
+            }
+            return FrontendEntry.parse(new InputStreamReader(in, StandardCharsets.UTF_8));
+        } catch (IOException | RuntimeException e) {
+            LimeLog.warning("Unreadable frontend entry: " + e.getMessage());
+            Dialog.displayDialog(this,
+                    getResources().getString(R.string.conn_error_title),
+                    getResources().getString(R.string.scut_invalid_entry),
+                    true);
+            return null;
+        }
+    }
+
+    private static void putIfPresent(Intent intent, String key, String value) {
+        if (value != null && !value.isEmpty()) {
+            intent.putExtra(key, value);
+        }
+    }
+
+    // Resolves the entry's app in the PC's cached app list (app UUID, then app id, then name), so
+    // the launch carries the current numeric id on every host, stock Sunshine/GFE included.
+    // Entries naming only an app id still launch by that id when no list is cached yet.
+    // Vibeshine host-control tiles are never started from a file.
+    private NvApp findFrontendEntryApp(Map<String, String> entry) {
+        String appUuid = entry.get(FrontendEntry.KEY_APP_UUID);
+        String appId = entry.get(FrontendEntry.KEY_APP_ID);
+        String appName = entry.get(FrontendEntry.KEY_APP_NAME);
+
+        List<NvApp> apps = new ArrayList<>();
+        try {
+            String rawAppList = CacheHelper.readInputStreamToString(
+                    CacheHelper.openCacheFileForInput(getCacheDir(), "applist", uuidString));
+            if (!rawAppList.isEmpty()) {
+                apps = NvHTTP.getAppListByReader(new StringReader(rawAppList));
+            }
+        } catch (IOException | XmlPullParserException e) {
+            // No cached list yet
+        }
+
+        NvApp found = FrontendEntry.findApp(apps, appUuid, appId, appName);
+        if (found != null) {
+            return found.isHostControl() ? null : found;
+        }
+        if (apps.isEmpty() && appId != null) {
+            try {
+                int id = Integer.parseInt(appId);
+                if (id > 0) {
+                    NvApp byId = new NvApp(appName, id, false);
+                    byId.setUuid(appUuid);
+                    return byId.isHostControl() ? null : byId;
+                }
+            } catch (NumberFormatException ignored) {
+                // Falls through to "invalid app"
+            }
+        }
+        return null;
     }
 
     @Override

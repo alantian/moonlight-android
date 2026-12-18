@@ -38,6 +38,7 @@ Contents:
   [stick outer dead zone and trigger dead zone](#stick-outer-dead-zone-and-trigger-dead-zone)
 - [Other Wake Addresses](#other-wake-addresses)
 - [moonlight:// links](#moonlight-links)
+- [Export Games for Frontends](#export-games-for-frontends)
 - [Debug logging and log export](#debug-logging-and-log-export)
 
 ---
@@ -800,6 +801,58 @@ running on the host, you are asked before it is quit.
 host that is not paired is never contacted. Such links show "Cannot Open Link" with the reason, for
 example that the computer has not been paired, that more than one paired computer matches the name
 (use the computer's UUID instead), that the app was not found, or that a stream is already running.
+
+## Export Games for Frontends
+
+*Any paired host. Needs a device with a folder picker (most phones and handhelds; often missing on Android TV).*
+
+Frontends such as ES-DE, Daijisho and Pegasus can list your PC's games next to your other systems
+and start a stream with one tap. Moonlight writes one small `.art` file per game; the frontend opens
+that file with Moonlight, which wakes the PC if needed, connects and starts the game (asking first
+if another game is running). When the stream ends you are back in the frontend.
+
+**ES-DE**
+
+1. Open the PC's app list once in Moonlight, so it knows the games. Hide games you don't want
+   exported (long-press a game > **Hide App**); hidden games and the Vibeshine Remote Monitor /
+   Remote Input tiles are skipped.
+2. Long-press the PC > **Export Games for Frontends**.
+3. **Pick your ROMs folder** (the one ES-DE uses, e.g. `ROMs` on internal storage or the SD card).
+   Moonlight creates `ROMs/moonlight_vibe/` with one `.art` file per game.
+4. **Pick your ES-DE folder** (usually `ES-DE` on internal storage). Moonlight adds a Moonlight system
+   to `ES-DE/custom_systems/es_systems.xml` and `es_find_rules.xml` (your other custom systems are
+   kept) and copies the covers it has into `ES-DE/downloaded_media/moonlight_vibe/covers/`.
+5. Restart ES-DE. A **Moonlight** system appears (Windows theme art; it scrapes as PC games).
+
+On Android 11 and later the picker can't select the root of internal storage or `Download`;
+pick the `ROMs` and `ES-DE` folders themselves.
+
+**Daijisho, Pegasus and others.** Choose **Skip** at step 4, then point the frontend at
+`ROMs/moonlight_vibe` and have it open `.art` files with Moonlight's
+`com.limelight.ShortcutTrampoline` activity (package `com.limelight`, root build `com.limelight.root`)
+with action `android.intent.action.VIEW` and the file's content URI. Daijisho player:
+`-n com.limelight/com.limelight.ShortcutTrampoline -a android.intent.action.VIEW -d {file.uri}`
+(accepted files `^(.*)\.(?:art)$`). Pegasus:
+`launch: am start -n com.limelight/com.limelight.ShortcutTrampoline -a android.intent.action.VIEW -d {file.documenturi}`
+(Pegasus' `{file.uri}` is a plain `file://` path, which Moonlight does not open).
+
+**Keeping it current.** Export again after adding or removing games on the host. Entries are updated
+in place, and entries an earlier export wrote for this PC whose game is gone or hidden are removed.
+Files Moonlight didn't write (or wrote for another PC) are never changed: if two PCs have a game with
+the same name, the second gets the PC name in brackets.
+
+**How a file is matched.** An entry names the PC by UUID (or name) and the game by app UUID (Vibeshine/
+Apollo hosts), app id and name; Moonlight looks the game up in the PC's app list in that order, so
+renaming a game on a Vibeshine host doesn't break it. The PC must already be paired here. `.art`
+files made for Artemis (e.g. by ApolloLauncherExport) work the same way.
+
+**If it doesn't work.** "This game file can't be opened": the file is not a game entry, or the
+frontend did not pass it as a content URI (ES-DE: the command must use `%ROMPROVIDER%`). "PC not
+found": the entry was made on another device or the PC was removed; pair it here and export again.
+"Provided App is not valid": the game is gone from the PC; export again. No Moonlight system in
+ES-DE: restart ES-DE and check that `ES-DE/custom_systems/` has both XML files. If Moonlight can't
+read your existing `es_systems.xml` or `es_find_rules.xml` it leaves them alone and the export
+reports a failure; fix or move the file and export again.
 
 ## Debug logging and log export
 
