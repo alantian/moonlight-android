@@ -45,6 +45,7 @@ public class StreamConfiguration {
     private int pyrowavePaceMbps;
     private int pyrowaveBitrate;
     private int pyrowaveFallbackBitrate;
+    private int networkGracePeriodMs;
 
     public static class Builder {
         private StreamConfiguration config = new StreamConfiguration();
@@ -199,6 +200,13 @@ public class StreamConfiguration {
             return this;
         }
 
+        // "Wait through network dropouts": control peer timeout in ms for LiSetNetworkGracePeriodMs();
+        // 0 keeps moonlight-common-c's 10 s default
+        public StreamConfiguration.Builder setNetworkGracePeriodMs(int gracePeriodMs) {
+            config.networkGracePeriodMs = Math.max(0, gracePeriodMs);
+            return this;
+        }
+
         public StreamConfiguration build() {
             return config;
         }
@@ -333,6 +341,10 @@ public class StreamConfiguration {
 
     public int getPyrowavePaceMbps() {
         return pyrowavePaceMbps;
+    }
+
+    public int getNetworkGracePeriodMs() {
+        return networkGracePeriodMs;
     }
 
     public int getSupportedVideoFormats() {

@@ -21,7 +21,7 @@ Contents:
 - Host features: [virtual display and host display scale](#virtual-display-and-host-display-scale) ·
   [request VRR from host](#request-vrr-from-host) · [client name](#client-name) ·
   [Sleep Host](#sleep-host) · [stream menu](#stream-menu-and-runtime-bitrate) ·
-  [auto-reconnect](#auto-reconnect) ·
+  [auto-reconnect](#auto-reconnect) · [wait through network dropouts](#wait-through-network-dropouts) ·
   [performance overlay](#performance-overlay-host-metrics-and-latency) ·
   [Remote Monitor and Remote Input](#remote-monitor-and-remote-input-tiles)
 - PyroWave: [codec](#pyrowave-codec) · [link calibration](#pyrowave-link-calibration) ·
@@ -174,6 +174,32 @@ connection end the stream immediately, as in upstream Moonlight.
 If the connection drops because the game exited on the host (for example you quit it from inside the game),
 Moonlight asks the host whether a game is still running. If none is, the stream ends like a normal game exit,
 without reconnecting and without an error message.
+
+## Wait through network dropouts
+
+*Any host, but it only helps when the host also waits longer (see below).*
+
+Settings > Host Settings > **Wait through network dropouts**: Off (10 seconds), 15, 20, 30 or 60
+seconds. Off by default.
+
+Normally a stream ends (or, with [auto-reconnect](#auto-reconnect), starts reconnecting) after 10
+seconds without any contact with the host. With a longer wait, Moonlight keeps the stream open
+through a short network outage, for example while Wi-Fi roams between access points or a VPN moves
+between Wi-Fi and mobile data. The picture freezes and input does not reach the host until the
+network returns; then the stream continues where it was, without a reconnect.
+
+**The host must wait too.** The host has its own timeout and ends the session when that runs out
+first. In Sunshine and Vibeshine this is **Ping Timeout** (`ping_timeout`, in milliseconds, 10000 by
+default; Web UI **Configuration > Network**, or e.g. `ping_timeout = 30000` in `sunshine.conf`). Set it
+at least as long as the wait you choose here, otherwise the host drops the session after 10 seconds
+and Moonlight waits for nothing (with auto-reconnect on, a longer wait then only delays the
+reconnect). For waits above 30 seconds on Vibeshine, also raise `control_peer_timeout` (its control
+connection gives up after at most 30 seconds by default).
+
+If the wait runs out, the error says "The connection stayed silent for longer than the N-second
+wait set in "Wait through network dropouts", or the host ended the session". With [debug
+logging](#debug-logging-and-log-export) on, the log shows `Wait through network dropouts: N s` at
+the start of each connection.
 
 ## Performance overlay: host metrics and latency
 

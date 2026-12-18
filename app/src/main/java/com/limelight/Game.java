@@ -37,6 +37,7 @@ import com.limelight.ui.StreamView;
 import com.limelight.utils.PyroWaveLinkCalibrator;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.NetHelper;
+import com.limelight.utils.NetworkGrace;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.SpinnerDialog;
@@ -647,6 +648,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 .setClientName(PreferenceConfiguration.getClientName(this, prefConfig))
                 .setClientVrrRequested(prefConfig.clientVrrRequested)
                 .setControllerHapticsPcm(dualSenseHapticsPcm)
+                .setNetworkGracePeriodMs(NetworkGrace.nativeMilliseconds(prefConfig.networkGraceSeconds))
                 // The Video bitrate while PyroWave is chosen; NvConnection uses it only for a PyroWave host
                 .setPyrowaveBitrate(usePyrowave ? prefConfig.bitrate : 0)
                 // Only a pace calibrated against this host (Calibrate PyroWave Link); 0 is not sent
@@ -2985,6 +2987,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                                     }
                                     message = getResources().getString(R.string.conn_terminated_msg) + "\n\n" +
                                             getResources().getString(R.string.error_code_prefix) + " " + errorCodeString;
+                                    if (prefConfig != null &&
+                                            NetworkGrace.mayHaveGivenUp(prefConfig.networkGraceSeconds, errorCode)) {
+                                        message = getResources().getString(R.string.network_grace_gave_up,
+                                                prefConfig.networkGraceSeconds) + "\n\n" + message;
+                                    }
                                     break;
                             }
                         }

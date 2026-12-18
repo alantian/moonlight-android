@@ -152,6 +152,20 @@
     </string-array>
 
     <!-- "Host display scale": 50-300% in 25% steps, as Qt and iOS -->
+    <string-array name="network_grace_names">
+        <item>@string/network_grace_off</item>
+        <item>@string/network_grace_15</item>
+        <item>@string/network_grace_20</item>
+        <item>@string/network_grace_30</item>
+        <item>@string/network_grace_60</item>
+    </string-array>
+    <string-array name="network_grace_values" translatable="false">
+        <item>0</item>
+        <item>15</item>
+        <item>20</item>
+        <item>30</item>
+        <item>60</item>
+    </string-array>
     <string-array name="host_display_scale_names" translatable="false">
         <item>50%</item>
         <item>75%</item>
