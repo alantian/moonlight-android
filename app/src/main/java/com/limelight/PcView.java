@@ -3,6 +3,7 @@ package com.limelight;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.net.UnknownHostException;
+import java.util.List;
 
 import com.limelight.binding.PlatformBinding;
 import com.limelight.binding.crypto.AndroidCryptoProvider;
@@ -17,6 +18,7 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.http.PairingManager.PairState;
+import com.limelight.nvstream.wol.WakeAddresses;
 import com.limelight.nvstream.wol.WakeOnLanSender;
 import com.limelight.preferences.AddComputerManually;
 import com.limelight.preferences.GlPreferences;
@@ -31,6 +33,7 @@ import com.limelight.utils.PyroWaveCalibrationDialog;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.UiHelper;
+import com.limelight.utils.WakeAddressesDialog;
 
 import android.app.Activity;
 import android.app.ActivityManager;
@@ -129,7 +132,8 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     private final static int SLEEP_ID = 12;
     private final static int CALIBRATE_PYROWAVE_ID = 13;
     private final static int QUIT_AND_SLEEP_ID = 14;
-    private final static int FRONTEND_EXPORT_ID = 15;
+    private final static int WAKE_ADDRESSES_ID = 15;
+    private final static int FRONTEND_EXPORT_ID = 16;
 
     // Frontend export: the PC and the picked ROMs folder survive the folder pickers
     // (the activity may be recreated meanwhile)
@@ -521,6 +525,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         }
 
         menu.add(Menu.NONE, TEST_NETWORK_ID, 5, getResources().getString(R.string.pcview_menu_test_network));
+        menu.add(Menu.NONE, WAKE_ADDRESSES_ID, 5, getResources().getString(R.string.pcview_menu_wake_addresses));
         menu.add(Menu.NONE, DELETE_ID, 6, getResources().getString(R.string.pcview_menu_delete_pc));
         menu.add(Menu.NONE, VIEW_DETAILS_ID, 7,  getResources().getString(R.string.pcview_menu_details));
     }
@@ -644,7 +649,9 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
             return;
         }
 
-        if (computer.macAddress == null) {
+        // The serverinfo MAC plus the user's "Other wake addresses"
+        final List<String> extraMacs = new WakeAddresses(this).load(computer.uuid);
+        if (WakeAddresses.allMacs(computer.macAddress, extraMacs).isEmpty()) {
             Toast.makeText(PcView.this, getResources().getString(R.string.wol_no_mac), Toast.LENGTH_SHORT).show();
             return;
         }
@@ -654,7 +661,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
             public void run() {
                 String message;
                 try {
-                    WakeOnLanSender.sendWolPacket(computer);
+                    WakeOnLanSender.sendWolPacket(computer, extraMacs);
                     message = getResources().getString(R.string.wol_waking_msg);
                 } catch (IOException e) {
                     message = getResources().getString(R.string.wol_fail);
@@ -919,8 +926,19 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                 }, null);
                 return true;
 
-            case VIEW_DETAILS_ID:
-                Dialog.displayDialog(PcView.this, getResources().getString(R.string.title_details), computer.details.toString(), false);
+            case VIEW_DETAILS_ID: {
+                String details = computer.details.toString();
+                List<String> wakeMacs = new WakeAddresses(this).load(computer.details.uuid);
+                if (!wakeMacs.isEmpty()) {
+                    // Not translated, like the rest of the details text
+                    details += "Other Wake Addresses: " + WakeAddresses.toText(wakeMacs, ", ") + "\n";
+                }
+                Dialog.displayDialog(PcView.this, getResources().getString(R.string.title_details), details, false);
+                return true;
+            }
+
+            case WAKE_ADDRESSES_ID:
+                WakeAddressesDialog.show(this, computer.details);
                 return true;
 
             case TEST_NETWORK_ID:
@@ -940,6 +958,9 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         managerBinder.removeComputer(details);
 
         new DiskAssetLoader(this).deleteAssetsForComputer(details.uuid);
+
+        // Forget the user's "Other wake addresses" of this PC
+        new WakeAddresses(this).forget(details.uuid);
 
         // Delete hidden games preference value
         getSharedPreferences(AppView.HIDDEN_APPS_PREF_FILENAME, MODE_PRIVATE)

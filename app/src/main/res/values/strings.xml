@@ -33,6 +33,9 @@
     <string name="pcview_menu_sleep_host">Sleep Host</string>
     <string name="pcview_menu_quit_and_sleep_host">Quit App and Sleep Host</string>
     <string name="pcview_menu_delete_pc">Delete PC</string>
+    <string name="pcview_menu_wake_addresses">Other Wake Addresses</string>
+    <string name="wake_addresses_help">Wake PC also sends Wake-on-LAN packets to these MAC addresses, for a network adapter of the PC that can wake it when the one used for streaming cannot. One per line (commas or spaces work too). Leave empty to remove them.</string>
+    <string name="wake_addresses_invalid">Enter up to 8 MAC addresses, such as 00:11:22:33:44:55</string>
     <string name="pcview_menu_test_network">Test Network Connection</string>
     <string name="pcview_menu_details">View Details</string>
     <string name="pcview_menu_eol">NVIDIA GameStream End-of-Service</string>
@@ -234,6 +237,11 @@
     <string name="title_seekbar_deadzone">Adjust analog stick deadzone</string>
     <string name="summary_seekbar_deadzone">Note: Some games can enforce a larger deadzone than what Moonlight is configured to use.</string>
     <string name="suffix_seekbar_deadzone">%</string>
+    <string name="title_seekbar_stick_outer_deadzone">Stick outer dead zone</string>
+    <string name="summary_seekbar_stick_outer_deadzone">Reaches full stick deflection before the physical edge. Raise it if a worn stick falls short of full speed at the rim; it leaves less room for fine aim near the edge, so leave it at 0% otherwise.</string>
+    <string name="title_list_trigger_deadzone">Trigger dead zone</string>
+    <string name="summary_list_trigger_deadzone">Ignores light trigger presses; with a set value the rest of the travel is stretched so a full pull still sends full. Raise it if a resting trigger presses by itself. Automatic uses the controller\'s own dead zone (13% on most controllers).</string>
+    <string name="trigger_deadzone_auto">Automatic</string>
     <string name="title_checkbox_xb1_driver">Xbox 360/One USB gamepad driver</string>
     <string name="summary_checkbox_xb1_driver">Enables a built-in USB driver for devices without native Xbox controller support, and for the Steam Controller (2026) connected by puck or USB cable</string>
     <string name="title_checkbox_steam_controller_ble">Steam Controller (2026) over Bluetooth</string>
