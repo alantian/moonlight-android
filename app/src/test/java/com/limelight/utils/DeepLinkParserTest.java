@@ -78,6 +78,9 @@ public class DeepLinkParserTest {
         // The host is echoed in error dialogs
         invalid("%20");
         invalid("%20%20%20");
+        invalid("%C2%A0");            // U+00A0 only
+        invalid("%E3%80%80");         // U+3000 only
+        invalid("%20%C2%A0%E2%80%83"); // mixed Unicode spaces
         invalid("Gaming%E2%80%A8PC"); // U+2028
         invalid("Gaming%E2%80%A9PC"); // U+2029
         invalid("Gaming%E2%80%AEPC"); // U+202E
@@ -95,5 +98,12 @@ public class DeepLinkParserTest {
         assertNull(DeepLinkParser.parse("moonlight://pair?host=Gaming%20PC&app=Desktop"));
         assertNull(DeepLinkParser.parse("moonlight:stream?host=Gaming%20PC&app=Desktop"));
         assertNull(DeepLinkParser.parse("moonlight://stream?host=Gaming%20PC"));
+    }
+
+    @Test
+    public void unicodeSpacesInsideNamesAreFineButNotBlankNames() {
+        valid("Gaming%C2%A0PC", "Gaming\u00A0PC");
+        assertNull(DeepLinkParser.parse("moonlight://stream?host=Gaming%20PC&app=%C2%A0"));
+        assertNull(DeepLinkParser.parse("moonlight://stream?host=Gaming%20PC&app=%E3%80%80"));
     }
 }
