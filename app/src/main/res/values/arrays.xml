@@ -151,7 +151,7 @@
         <item>never</item>
     </string-array>
 
-    <!-- "Host display scale": 50-300% in 25% steps, as Qt and iOS -->
+    <!-- "Wait through network dropouts" in seconds (0 = Off), as Qt and iOS -->
     <string-array name="network_grace_names">
         <item>@string/network_grace_off</item>
         <item>@string/network_grace_15</item>
@@ -166,6 +166,7 @@
         <item>30</item>
         <item>60</item>
     </string-array>
+    <!-- "Host display scale": 50-300% in 25% steps, as Qt and iOS -->
     <string-array name="host_display_scale_names" translatable="false">
         <item>50%</item>
         <item>75%</item>

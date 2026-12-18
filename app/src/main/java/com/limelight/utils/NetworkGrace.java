@@ -4,7 +4,8 @@ package com.limelight.utils;
  * "Wait through network dropouts": how long a running stream waits for a silent network (a Wi-Fi
  * roam or dropout, a VPN moving between Wi-Fi and mobile data) before it ends. Off by default:
  * moonlight-common-c then keeps its own 10 second control peer timeout. Only the client side is
- * covered; the host ends the session after its own timeout (Sunshine/Vibeshine ping_timeout).
+ * covered; the host ends the session after its own timeouts (ping_timeout; on Vibeshine also
+ * control_peer_timeout).
  * Same choices and rules as Qt (app/streaming/networkgrace.h).
  */
 public final class NetworkGrace {

@@ -465,13 +465,13 @@
     <string name="title_checkbox_client_vrr">Request VRR from host</string>
     <string name="title_checkbox_auto_reconnect">Reconnect automatically if the connection drops</string>
     <string name="title_network_grace">Wait through network dropouts</string>
-    <string name="summary_network_grace">How long a stream waits when the network goes silent, for example while Wi-Fi roams between access points or a VPN moves between Wi-Fi and mobile data. The picture freezes until the network returns. Off ends the stream after 10 seconds without contact. Longer waits only help if the host waits that long too: raise its client timeout (ping_timeout in Sunshine/Vibeshine) as well.</string>
+    <string name="summary_network_grace">How long a stream waits when the network goes silent, for example while Wi-Fi roams between access points or a VPN moves between Wi-Fi and mobile data. The picture freezes until the network returns. Off ends the stream after 10 seconds without contact. Longer waits only help if the host waits that long too: raise its Ping Timeout and, on Vibeshine, its Control Peer Timeout as well.</string>
     <string name="network_grace_off">Off (10 seconds)</string>
     <string name="network_grace_15">15 seconds</string>
     <string name="network_grace_20">20 seconds</string>
     <string name="network_grace_30">30 seconds</string>
     <string name="network_grace_60">60 seconds</string>
-    <string name="network_grace_gave_up">The connection stayed silent for longer than the %1$d-second wait set in \"Wait through network dropouts\", or the host ended the session. If the host gave up first, raise its own client timeout (ping_timeout) as well.</string>
+    <string name="network_grace_gave_up">The connection stayed silent for longer than the %1$d-second wait set in \"Wait through network dropouts\", or the host ended the session. If the host gave up first, raise its Ping Timeout and, on Vibeshine, its Control Peer Timeout as well.</string>
     <string name="summary_checkbox_auto_reconnect">If the network connection to the host is lost mid-stream, retry resuming the game a few times before giving up. Quitting the stream or the host ending it never triggers a reconnect.</string>
     <string name="reconnect_title">Reconnecting</string>
     <string name="reconnect_attempt">Connection lost. Reconnecting (attempt %1$d of %2$d)…</string>
