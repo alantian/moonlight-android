@@ -33,7 +33,8 @@ Contents:
   [Vulkan renderer, host frame timing and dithering](#vulkan-renderer-host-frame-timing-and-dithering)
 - Controllers: [Steam Controller (2026)](#steam-controller-2026) ·
   [DualSense haptics over USB](#dualsense-haptics-over-usb) ·
-  [rumble feel and intensity](#rumble-feel-and-intensity)
+  [rumble feel and intensity](#rumble-feel-and-intensity) ·
+  [stick outer dead zone and trigger dead zone](#stick-outer-dead-zone-and-trigger-dead-zone)
 - [Other Wake Addresses](#other-wake-addresses)
 - [moonlight:// links](#moonlight-links)
 - [Debug logging and log export](#debug-logging-and-log-export)
@@ -649,6 +650,25 @@ offer the controller's 4-channel audio output, you get normal rumble instead.
 - Settings > Gamepad Settings > **Controller rumble intensity**: 0% to 200% in steps of 5% (default
   100%). It scales controller and trigger rumble after **Rumble feel**. 0% turns rumble off. It does
   not change the vibration of the device itself.
+
+## Stick outer dead zone and trigger dead zone
+
+*Any host.* Both are in Settings > Gamepad Settings, below **Adjust analog stick deadzone**, and take
+effect at the next stream. They apply to every physical controller (Android's own and the built-in USB
+drivers), not to the on-screen controls.
+
+- **Stick outer dead zone**: 0% to 50% (default 0%, off). A stick pushed to (100% − the setting) of
+  its travel already sends full deflection, and the travel between the (inner) stick deadzone and there
+  is stretched to match; the direction is kept. Raise it if a worn stick never reaches full speed or a
+  full diagonal (example: at 10%, a stick that only gets to 90% still reaches full). Leave it at 0%
+  otherwise: it leaves less room for fine aim near the edge.
+- **Trigger dead zone**: **Automatic** (default) keeps the controller's own dead zone, as before (the
+  controller's reported flat zone, or 13%; 30% on the ASUS Gamepad and ADT-1, whose triggers press by
+  themselves). A percentage from 0% to 30% replaces it: presses up to it read as released and the rest
+  of the pull is stretched so a full pull still sends full. The ASUS Gamepad and ADT-1 never go below
+  30%. Choose a higher value if a resting trigger presses by itself, 0% to send even the lightest press.
+
+To check it, open a gamepad tester on the host (for example the controller page in Steam's settings).
 
 ## Other Wake Addresses
 

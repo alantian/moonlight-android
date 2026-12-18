@@ -314,4 +314,28 @@
         <item>6</item>
         <item>12</item>
     </string-array>
+    <string-array name="trigger_deadzone_names" translatable="false">
+        <item>@string/trigger_deadzone_auto</item>
+        <item>0%</item>
+        <item>2%</item>
+        <item>5%</item>
+        <item>10%</item>
+        <item>13%</item>
+        <item>15%</item>
+        <item>20%</item>
+        <item>25%</item>
+        <item>30%</item>
+    </string-array>
+    <string-array name="trigger_deadzone_values" translatable="false">
+        <item>-1</item>
+        <item>0</item>
+        <item>2</item>
+        <item>5</item>
+        <item>10</item>
+        <item>13</item>
+        <item>15</item>
+        <item>20</item>
+        <item>25</item>
+        <item>30</item>
+    </string-array>
 </resources>
