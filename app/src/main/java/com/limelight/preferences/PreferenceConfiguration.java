@@ -624,7 +624,6 @@ public class PreferenceConfiguration {
         return meteredBitrateEnabled && networkMetered;
     }
 
-    // Any stored metered bitrate, within the stock codecs' range (0 or unset: the default)
     // "Stick outer dead zone": 0-50 %, anything else stored reads as the nearest end
     static int readStickOuterDeadzone(SharedPreferences prefs) {
         int v;
@@ -650,6 +649,7 @@ public class PreferenceConfiguration {
         }
     }
 
+    // Any stored metered bitrate, within the stock codecs' range (0 or unset: the default)
     static int normalizeMeteredBitrate(int kbps) {
         if (kbps <= 0) {
             return DEFAULT_METERED_BITRATE_KBPS;
