@@ -135,7 +135,7 @@ public final class DeepLinkParser {
     // multi-line or reordered text into them.
     static boolean isValidPcName(String host) {
         int count = host.codePointCount(0, host.length());
-        if (count < 1 || count > 64 || host.trim().isEmpty()) {
+        if (count < 1 || count > 64 || isBlank(host)) {
             return false;
         }
         for (int i = 0; i < host.length(); ) {
@@ -155,13 +155,27 @@ public final class DeepLinkParser {
 
     // App names are free text, but reject control characters and absurd lengths
     static boolean isValidAppName(String app) {
-        if (app == null || app.isEmpty() || app.length() > 256 || app.trim().isEmpty()) {
+        if (app == null || app.isEmpty() || app.length() > 256 || isBlank(app)) {
             return false;
         }
         for (int i = 0; i < app.length(); i++) {
             int type = Character.getType(app.charAt(i));
             if (type == Character.CONTROL || type == Character.FORMAT ||
                     type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Only whitespace, in the Unicode sense (like Qt's QString::trimmed() and iOS's
+    // whitespaceAndNewlineCharacterSet): String.trim() only strips <= U+0020, so it would
+    // let an NBSP-only (U+00A0) or ideographic-space-only (U+3000) name through.
+    static boolean isBlank(String s) {
+        for (int i = 0; i < s.length(); ) {
+            int c = s.codePointAt(i);
+            i += Character.charCount(c);
+            if (!Character.isWhitespace(c) && !Character.isSpaceChar(c)) {
                 return false;
             }
         }
