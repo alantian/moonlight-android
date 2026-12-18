@@ -102,6 +102,11 @@ public class PreferenceConfiguration {
     private static final String ENABLE_HDR_PREF_STRING = "checkbox_enable_hdr";
     private static final String ENABLE_PIP_PREF_STRING = "checkbox_enable_pip";
     private static final String ENABLE_PERF_OVERLAY_STRING = "checkbox_enable_perf_overlay";
+    // TV display keepalive (backlog and-tv-compositor-keepalive): off / auto / always
+    static final String TV_KEEPALIVE_PREF_STRING = "list_tv_display_keepalive";
+    public static final String TV_KEEPALIVE_OFF = "off";
+    public static final String TV_KEEPALIVE_AUTO = "auto";
+    public static final String TV_KEEPALIVE_ALWAYS = "always";
     private static final String BIND_ALL_USB_STRING = "checkbox_usb_bind_all";
     private static final String MOUSE_EMULATION_STRING = "checkbox_mouse_emulation";
     private static final String ANALOG_SCROLLING_PREF_STRING = "analog_scrolling";
@@ -302,6 +307,8 @@ public class PreferenceConfiguration {
     public boolean enableHdr;
     public boolean enablePip;
     public boolean enablePerfOverlay;
+    // TV_KEEPALIVE_OFF, _AUTO or _ALWAYS
+    public String tvDisplayKeepalive;
     public boolean enableLatencyToast;
     public boolean bindAllUsb;
     public boolean mouseEmulation;
@@ -513,6 +520,30 @@ public class PreferenceConfiguration {
         }
 
         return (int)Math.round(resolutionFactor * frameRateFactor) * 1000;
+    }
+
+    // TV display keepalive defaults to Automatic on TVs (it only acts when the display's frame
+    // callbacks die or the picture judders) and Off elsewhere
+    public static String getDefaultTvKeepalive(Context context) {
+        return isTelevision(context) ? TV_KEEPALIVE_AUTO : TV_KEEPALIVE_OFF;
+    }
+
+    static String normalizeTvKeepalive(String value) {
+        if (TV_KEEPALIVE_AUTO.equals(value) || TV_KEEPALIVE_ALWAYS.equals(value)) {
+            return value;
+        }
+        return TV_KEEPALIVE_OFF;
+    }
+
+    private static boolean isTelevision(Context context) {
+        PackageManager manager = context.getPackageManager();
+        if (manager == null) {
+            return false;
+        }
+        // API 21 uses LEANBACK instead of TELEVISION
+        return manager.hasSystemFeature(PackageManager.FEATURE_TELEVISION) ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1 &&
+                        manager.hasSystemFeature(PackageManager.FEATURE_LEANBACK));
     }
 
     public static boolean getDefaultSmallMode(Context context) {
@@ -988,6 +1019,11 @@ public class PreferenceConfiguration {
             config.fps = Integer.parseInt(prefs.getString(FPS_PREF_STRING, PreferenceConfiguration.DEFAULT_FPS));
         }
 
+        if (!prefs.contains(TV_KEEPALIVE_PREF_STRING)) {
+            // Like small icon mode, the device-dependent default is stored for the settings page
+            prefs.edit().putString(TV_KEEPALIVE_PREF_STRING, getDefaultTvKeepalive(context)).apply();
+        }
+
         if (!prefs.contains(SMALL_ICONS_PREF_STRING)) {
             // We need to write small icon mode's default to disk for the settings page to display
             // the current state of the option properly
@@ -1090,6 +1126,8 @@ public class PreferenceConfiguration {
         config.enableHdr = prefs.getBoolean(ENABLE_HDR_PREF_STRING, DEFAULT_ENABLE_HDR) && !isShieldAtvFirmwareWithBrokenHdr();
         config.enablePip = prefs.getBoolean(ENABLE_PIP_PREF_STRING, DEFAULT_ENABLE_PIP);
         config.enablePerfOverlay = prefs.getBoolean(ENABLE_PERF_OVERLAY_STRING, DEFAULT_ENABLE_PERF_OVERLAY);
+        config.tvDisplayKeepalive = normalizeTvKeepalive(
+                prefs.getString(TV_KEEPALIVE_PREF_STRING, getDefaultTvKeepalive(context)));
         config.bindAllUsb = prefs.getBoolean(BIND_ALL_USB_STRING, DEFAULT_BIND_ALL_USB);
         config.mouseEmulation = prefs.getBoolean(MOUSE_EMULATION_STRING, DEFAULT_MOUSE_EMULATION);
         config.mouseNavButtons = prefs.getBoolean(MOUSE_NAV_BUTTONS_STRING, DEFAULT_MOUSE_NAV_BUTTONS);

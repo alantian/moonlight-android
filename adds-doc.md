@@ -30,7 +30,8 @@ Contents:
 - Audio: [Surround sound Auto](#surround-sound-auto) · [Dolby passthrough](#dolby-audio-passthrough) · [High-quality Dolby audio](#high-quality-dolby-audio) · [AAudio output](#aaudio-low-latency-audio-output) ·
   [Adaptive audio buffer](#adaptive-audio-buffer)
 - Video: [Video bitrate range](#video-bitrate-range) · [Metered network bitrate](#metered-network-bitrate) · [Ultra Low Latency](#ultra-low-latency-decoder-options) ·
-  [Vulkan renderer, host frame timing and dithering](#vulkan-renderer-host-frame-timing-and-dithering)
+  [Vulkan renderer, host frame timing and dithering](#vulkan-renderer-host-frame-timing-and-dithering) ·
+  [TV display keepalive](#tv-display-keepalive)
 - Controllers: [Steam Controller (2026)](#steam-controller-2026) ·
   [DualSense haptics over USB](#dualsense-haptics-over-usb) ·
   [rumble feel and intensity](#rumble-feel-and-intensity)
@@ -584,6 +585,36 @@ These settings work together:
 
 **What to expect.** With **Show performance stats while streaming** on, the "Decoder" line also
 describes the Vulkan renderer, and a "Frame pacing" line shows the buffer in use.
+
+## TV display keepalive
+
+*Any host. Mainly for Android TV devices and TV boxes.*
+
+Settings > Advanced Settings > **TV display keepalive**: **Automatic (when the display stalls)**,
+**Always** or **Off**. The default is Automatic on TVs and TV boxes and Off on phones and tablets.
+
+Some TV firmware composites the screen differently when the video is the only thing on it. The
+picture then stutters, freezes, flashes, or the TV even restarts, and it all goes away while
+**Show performance stats while streaming** is on. This setting adds an invisible layer over the
+video instead (Android 10+: a transparent 1x1 layer that is redrawn once a second; older Android: a
+nearly transparent dot in the top-left corner), so the display keeps compositing as it does with the
+overlay.
+
+- **Automatic** watches the display's frame reports while streaming and adds the layer only when they
+  stop arriving, or when the picture judders although frames come out of the decoder evenly. A short
+  0.5 s burst comes first, then a few seconds of trial. If the layer helps, it stays on for the rest of
+  the stream. Healthy streams never get it.
+- **Always** keeps the layer on for the whole stream. Choose it if the TV misbehaves right from the
+  start, or if Automatic doesn't catch it.
+- **Off** behaves like upstream Moonlight.
+
+Automatic does not watch PyroWave streams or streams in the Vulkan renderer, because the decoder
+doesn't see those frames reach the screen. Use **Always** there if needed. Automatic also waits
+while the performance stats are shown.
+
+**How to tell it works.** With [debug logging](#debug-logging-and-log-export) on, the log says
+"TV display keepalive: auto" or "always" at stream start, "Compositor keepalive started" each time the
+layer is added, and "CompositorWatch: …" lines when Automatic acts or locks on.
 
 ## Steam Controller (2026)
 

@@ -333,6 +333,23 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         return decoderInfo;
     }
 
+    // Settings › TV display keepalive › Automatic: fed with the frames released to the display
+    // and the display's frame-rendered callbacks; null otherwise
+    private volatile CompositorWatch compositorWatch;
+
+    public void setCompositorWatch(CompositorWatch watch) {
+        this.compositorWatch = watch;
+    }
+
+    // A frame was released to the display surface (not to the Vulkan renderer, whose display
+    // presentation the codec's callbacks don't see)
+    private void noteFrameReleasedForDisplay() {
+        CompositorWatch watch = compositorWatch;
+        if (watch != null && vulkanRenderer == null) {
+            watch.onReleased(System.nanoTime(), Build.VERSION.SDK_INT >= Build.VERSION_CODES.M);
+        }
+    }
+
     public void setRenderTarget(SurfaceHolder renderTarget) {
         this.renderTarget = renderTarget;
     }
@@ -693,9 +710,37 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         videoDecoder.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT);
 
+        // Set on every (re)configuration, so a codec reset in recovery can't lose it
+        setFrameRenderedListener();
+
         // Start the decoder
         videoDecoder.start();
 
+    }
+
+    private void setFrameRenderedListener() {
+        final CompositorWatch watch = compositorWatch;
+        if (watch != null) {
+            // A reconfigured decoder starts a fresh sampling window
+            watch.resetWindow();
+        }
+        if ((!USE_FRAME_RENDER_TIME && watch == null) || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return;
+        }
+        videoDecoder.setOnFrameRenderedListener(new MediaCodec.OnFrameRenderedListener() {
+            @Override
+            public void onFrameRendered(MediaCodec mediaCodec, long presentationTimeUs, long renderTimeNanos) {
+                if (USE_FRAME_RENDER_TIME) {
+                    long delta = (renderTimeNanos / 1000000L) - (presentationTimeUs / 1000);
+                    if (delta >= 0 && delta < 1000) {
+                        activeWindowVideoStats.totalTimeMs += delta;
+                    }
+                }
+                if (watch != null && vulkanRenderer == null) {
+                    watch.onRendered(0, renderTimeNanos);
+                }
+            }
+        }, null);
     }
 
     private boolean tryConfigureDecoder(MediaCodecInfo selectedDecoderInfo, MediaFormat format, boolean throwOnCodecError) {
@@ -837,20 +882,6 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 // We couldn't even configure a decoder without any low latency options
                 return -5;
             }
-        }
-
-        if (USE_FRAME_RENDER_TIME && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            videoDecoder.setOnFrameRenderedListener(new MediaCodec.OnFrameRenderedListener() {
-                @Override
-                public void onFrameRendered(MediaCodec mediaCodec, long presentationTimeUs, long renderTimeNanos) {
-                    long delta = (renderTimeNanos / 1000000L) - (presentationTimeUs / 1000);
-                    if (delta >= 0 && delta < 1000) {
-                        if (USE_FRAME_RENDER_TIME) {
-                            activeWindowVideoStats.totalTimeMs += delta;
-                        }
-                    }
-                }
-            }, null);
         }
 
         return 0;
@@ -1225,6 +1256,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     lastRenderedFrameTimeNanos = frameTimeNanos;
                     activeWindowVideoStats.totalFramesRendered++;
                     heartbeat.countRendered(1);
+                    noteFrameReleasedForDisplay();
                 } catch (IllegalStateException ignored) {
                     try {
                         // Try to avoid leaking the output buffer by releasing it without rendering
@@ -1303,6 +1335,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 videoDecoder.releaseOutputBuffer(lastIndex, renderTimeNs);
                                 activeWindowVideoStats.totalFramesRendered++;
                                 heartbeat.countRendered(1);
+                                noteFrameReleasedForDisplay();
                             }
                             // Render the latest frame now if frame pacing isn't in balanced mode
                             else if (prefs.framePacing != PreferenceConfiguration.FRAME_PACING_BALANCED) {
@@ -1335,6 +1368,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
                                 activeWindowVideoStats.totalFramesRendered++;
                                 heartbeat.countRendered(1);
+                                noteFrameReleasedForDisplay();
                             }
                             else {
                                 // For balanced frame pacing case, the Choreographer callback will handle rendering.
