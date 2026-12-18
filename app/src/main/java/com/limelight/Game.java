@@ -32,7 +32,7 @@ import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
-import com.limelight.ui.CompositorHeartbeat;
+import com.limelight.ui.CompositorKeepalive;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
 import com.limelight.utils.PyroWaveLinkCalibrator;
@@ -85,6 +85,7 @@ import android.view.View;
 import android.view.View.OnGenericMotionListener;
 import android.view.View.OnSystemUiVisibilityChangeListener;
 import android.view.View.OnTouchListener;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -198,7 +199,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private String pyroWaveLossWarning;
     private TextView performanceOverlayView;
 
-    private CompositorHeartbeat compositorHeartbeat;
+    // Settings › TV display keepalive; runs while the stream shows in a started, non-PiP window
+    private CompositorKeepalive compositorKeepalive;
+    private boolean activityStarted;
 
     // Vibeshine runtime bitrate + hardware metrics (feature-detected)
     private HostRuntimeControl hostRuntimeControl;
@@ -384,8 +387,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         performanceOverlayView = findViewById(R.id.performanceOverlay);
 
-        compositorHeartbeat = new CompositorHeartbeat(findViewById(R.id.tvCompositorHeartbeat));
-
         inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -493,6 +494,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         decoderWillStreamHdr = willStreamHdr;
         decoderGlRenderer = glPrefs.glRenderer;
+        compositorKeepalive = new CompositorKeepalive((ViewGroup) streamView.getParent(), streamView,
+                prefConfig.tvDisplayKeepalive,
+                () -> performanceOverlayView.getVisibility() == View.VISIBLE);
         decoderRenderer = createDecoderRenderer();
 
         // PyroWave decodes in the Vulkan renderer, and only when it's chosen explicitly
@@ -745,7 +749,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private MediaCodecDecoderRenderer createDecoderRenderer() {
-        return new MediaCodecDecoderRenderer(
+        MediaCodecDecoderRenderer renderer = new MediaCodecDecoderRenderer(
                 this,
                 prefConfig,
                 new CrashListener() {
@@ -786,6 +790,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 decoderWillStreamHdr,
                 decoderGlRenderer,
                 this);
+        renderer.setCompositorWatch(compositorKeepalive != null ? compositorKeepalive.watch() : null);
+        return renderer;
+    }
+
+    private void updateCompositorKeepalive() {
+        if (compositorKeepalive == null) {
+            return;
+        }
+        boolean pip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
+        compositorKeepalive.setStreamActive(connected && activityStarted && !pip && !isFinishing());
     }
 
     private void setPreferredOrientationForCurrentDisplay() {
@@ -984,6 +998,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // Update GameManager state to indicate we're out of PiP (gaming, non-interruptible)
             UiHelper.notifyStreamExitingPiP(this);
         }
+
+        updateCompositorKeepalive();
     }
 
     @Override
@@ -1410,8 +1426,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         super.onDestroy();
         activeInstances--;
 
-        if (compositorHeartbeat != null) {
-            compositorHeartbeat.stop();
+        if (compositorKeepalive != null) {
+            compositorKeepalive.release();
         }
 
         if (steamControllerBle != null) {
@@ -1580,17 +1596,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     protected void onStart() {
         super.onStart();
 
-        if (prefConfig.enableTvCompositorWorkaround && compositorHeartbeat != null) {
-            compositorHeartbeat.start();
-        }
+        activityStarted = true;
+        updateCompositorKeepalive();
     }
 
     @Override
     protected void onStop() {
-
-        if (compositorHeartbeat != null) {
-            compositorHeartbeat.stop();
-        }
+        activityStarted = false;
+        updateCompositorKeepalive();
 
         super.onStop();
 
@@ -2818,6 +2831,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         if (connecting || connected) {
             connecting = connected = false;
             updatePipAutoEnter();
+            updateCompositorKeepalive();
 
             controllerHandler.stop();
 
@@ -3060,6 +3074,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // Stream-only UI and state go away while there is no connection
         connected = false;
         updatePipAutoEnter();
+        updateCompositorKeepalive();
         dismissGameMenu();
         setInputGrabState(false);
         for (TouchContext touchContext : touchContextMap) {
@@ -3458,6 +3473,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 }
 
                 updatePipAutoEnter();
+                updateCompositorKeepalive();
 
                 // Hide the mouse cursor now after a short delay.
                 // Doing it before dismissing the spinner seems to be undone
