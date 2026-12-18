@@ -132,6 +132,8 @@ public class PreferenceConfiguration {
     private static final String TOUCHSCREEN_TRACKPAD_PREF_STRING = "checkbox_touchscreen_trackpad";
     private static final String LATENCY_TOAST_PREF_STRING = "checkbox_enable_post_stream_toast";
     private static final String FRAME_PACING_PREF_STRING = "frame_pacing";
+    static final String FRACTIONAL_VSYNC_PREF_STRING = "checkbox_fractional_vsync";
+    static final boolean DEFAULT_FRACTIONAL_VSYNC = false;
     private static final String ABSOLUTE_MOUSE_MODE_PREF_STRING = "checkbox_absolute_mouse_mode";
     private static final String ENABLE_AUDIO_FX_PREF_STRING = "checkbox_enable_audiofx";
     static final String DOLBY_PASSTHROUGH_PREF_STRING = "checkbox_dolby_passthrough";
@@ -331,6 +333,9 @@ public class PreferenceConfiguration {
     // start (SurroundAuto); until then audioConfiguration is stereo.
     public boolean audioConfigAuto;
     public int framePacing;
+    // Fractional V-Sync: hold each frame for a whole number of refreshes on a display at 2-4x the
+    // stream's rate (FractionalVsync). Off by default.
+    public boolean fractionalVsync;
     public int jitterBuffer;
     public int pyrowaveLateFrames;
     public boolean pyrowaveHoldLastFrame;
@@ -1066,6 +1071,7 @@ public class PreferenceConfiguration {
         config.videoRenderer = getVideoRendererValue(context);
         config.spatialDithering = getSpatialDitheringValue(context);
         config.framePacing = getFramePacingValue(context);
+        config.fractionalVsync = prefs.getBoolean(FRACTIONAL_VSYNC_PREF_STRING, DEFAULT_FRACTIONAL_VSYNC);
         config.jitterBuffer = getJitterBufferValue(context);
         config.pyrowaveLateFrames = getPyrowaveLateFramesValue(context);
         config.pyrowaveHoldLastFrame = prefs.getBoolean(PYROWAVE_HOLD_LAST_FRAME_PREF_STRING,

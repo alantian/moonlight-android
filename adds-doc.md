@@ -31,7 +31,7 @@ Contents:
   [Adaptive audio buffer](#adaptive-audio-buffer)
 - Video: [Video bitrate range](#video-bitrate-range) · [Metered network bitrate](#metered-network-bitrate) · [Ultra Low Latency](#ultra-low-latency-decoder-options) ·
   [Vulkan renderer, host frame timing and dithering](#vulkan-renderer-host-frame-timing-and-dithering) ·
-  [TV display keepalive](#tv-display-keepalive)
+  [Fractional V-Sync](#fractional-v-sync) · [TV display keepalive](#tv-display-keepalive)
 - Controllers: [Steam Controller (2026)](#steam-controller-2026) ·
   [DualSense haptics over USB](#dualsense-haptics-over-usb) ·
   [rumble feel and intensity](#rumble-feel-and-intensity)
@@ -585,6 +585,23 @@ These settings work together:
 
 **What to expect.** With **Show performance stats while streaming** on, the "Decoder" line also
 describes the Vulkan renderer, and a "Frame pacing" line shows the buffer in use.
+
+## Fractional V-Sync
+
+*Any host. For a screen that refreshes at 2, 3 or 4 times the stream's frame rate, such as a
+60 FPS stream on a 120 Hz screen.*
+
+Settings > Basic Settings > **Fractional V-Sync** (off by default). It is used with **Video frame
+pacing** set to **Prefer lowest latency** (the default) and the direct renderer.
+
+Without it, a frame that arrives a little early can replace the previous one after a single
+refresh, so frames alternate between 1 and 3 refreshes and motion judders slightly. With it, each
+frame stays on screen for the same number of refreshes (two for 60 FPS on 120 Hz); frames that
+arrive early wait for their turn, which adds a few milliseconds of delay. **Balanced** pacing
+already shows frames this way, so the setting changes nothing there, and it does nothing when the
+screen's refresh is not such a multiple (60 FPS on 90 Hz). To check it is active, turn on debug
+logging (see [Debug logging and log export](#debug-logging-and-log-export)): the log contains
+"Fractional V-Sync: holding each frame for 2 refreshes".
 
 ## TV display keepalive
 
