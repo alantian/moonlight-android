@@ -549,6 +549,9 @@ public class MoonBridge {
                                               int pyrowaveLinkMbps, int pyrowavePaceMbps,
                                               int pyrowaveFallbackBitrate);
 
+    /** Call before startConnection(); 0 keeps the native 10 second control peer timeout. */
+    public static native void setNetworkGracePeriodMs(int gracePeriodMs);
+
     public static native void stopConnection();
 
     public static native void interruptConnection();

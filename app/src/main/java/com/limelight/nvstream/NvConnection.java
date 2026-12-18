@@ -671,6 +671,13 @@ public class NvConnection {
                     }
 
                     MoonBridge.setupBridge(videoDecoderRenderer, audioRenderer, connectionListener);
+                    // Wait through network dropouts: set before every start (reconnects included);
+                    // 0 keeps the native 10 s control peer timeout
+                    int graceMs = context.streamConfig.getNetworkGracePeriodMs();
+                    if (graceMs > 0) {
+                        LimeLog.info("Wait through network dropouts: " + (graceMs / 1000) + " s");
+                    }
+                    MoonBridge.setNetworkGracePeriodMs(graceMs);
                     int ret = MoonBridge.startConnection(context.serverAddress.address,
                             context.serverAppVersion, context.serverGfeVersion, context.rtspSessionUrl,
                             context.serverCodecModeSupport,

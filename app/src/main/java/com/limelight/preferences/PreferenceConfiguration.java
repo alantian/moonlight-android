@@ -109,6 +109,8 @@ public class PreferenceConfiguration {
     private static final String BACK_STREAM_MENU_STRING = "checkbox_back_stream_menu";
     // Same name and default (on) as our Qt (autoreconnect) and iOS (autoReconnect) clients
     private static final String AUTO_RECONNECT_STRING = "checkbox_auto_reconnect";
+    // "Wait through network dropouts" in seconds (Qt networkdropgrace), see utils/NetworkGrace
+    private static final String NETWORK_GRACE_PREF_STRING = "list_network_grace";
     static final String UNLOCK_FPS_STRING = "checkbox_unlock_fps";
     private static final String VIBRATE_OSC_PREF_STRING = "checkbox_vibrate_osc";
     private static final String VIBRATE_FALLBACK_PREF_STRING = "checkbox_vibrate_fallback";
@@ -307,6 +309,8 @@ public class PreferenceConfiguration {
     public boolean mouseNavButtons;
     public boolean backOpensStreamMenu;
     public boolean autoReconnect;
+    /** Seconds a stream waits for a silent network; 0 is off (see NetworkGrace). */
+    public int networkGraceSeconds;
     public boolean unlockFps;
     public boolean vibrateOsc;
     public boolean vibrateFallbackToDevice;
@@ -1091,6 +1095,8 @@ public class PreferenceConfiguration {
         config.mouseNavButtons = prefs.getBoolean(MOUSE_NAV_BUTTONS_STRING, DEFAULT_MOUSE_NAV_BUTTONS);
         config.backOpensStreamMenu = prefs.getBoolean(BACK_STREAM_MENU_STRING, DEFAULT_BACK_STREAM_MENU);
         config.autoReconnect = prefs.getBoolean(AUTO_RECONNECT_STRING, DEFAULT_AUTO_RECONNECT);
+        config.networkGraceSeconds = com.limelight.utils.NetworkGrace.parseSeconds(
+                prefs.getString(NETWORK_GRACE_PREF_STRING, "0"));
         config.unlockFps = prefs.getBoolean(UNLOCK_FPS_STRING, DEFAULT_UNLOCK_FPS);
         config.vibrateOsc = prefs.getBoolean(VIBRATE_OSC_PREF_STRING, DEFAULT_VIBRATE_OSC);
         config.vibrateFallbackToDevice = prefs.getBoolean(VIBRATE_FALLBACK_PREF_STRING, DEFAULT_VIBRATE_FALLBACK);

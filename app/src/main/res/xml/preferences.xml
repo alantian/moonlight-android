@@ -391,6 +391,13 @@
             android:title="@string/title_checkbox_auto_reconnect"
             android:summary="@string/summary_checkbox_auto_reconnect"
             android:defaultValue="true" />
+        <ListPreference
+            android:key="list_network_grace"
+            android:title="@string/title_network_grace"
+            android:summary="@string/summary_network_grace"
+            android:entries="@array/network_grace_names"
+            android:entryValues="@array/network_grace_values"
+            android:defaultValue="0" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_ui_settings"
         android:key="category_ui_settings">
