@@ -244,7 +244,8 @@ message "PyroWave is set to N Mbps. It needs at least 200 Mbps; below that the p
 detail."
 
 If you used PyroWave in an earlier version, its separate **PyroWave bitrate** setting is gone: your
-value was moved into **Video bitrate** (the old 150 Mbps default became 200 Mbps).
+value was moved into **Video bitrate** (the old 150 Mbps default became 200 Mbps, or your
+Video bitrate if that was already higher).
 
 **What to expect.**
 

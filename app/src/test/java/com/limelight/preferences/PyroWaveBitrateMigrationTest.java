@@ -52,6 +52,34 @@ public class PyroWaveBitrateMigrationTest {
         assertEquals(200000, prefs.getInt(BITRATE, 0));
         assertFalse(prefs.contains(OLD_PYROWAVE_BITRATE));
         assertTrue(prefs.getBoolean(MERGED, false));
+
+        // A Video bitrate that is already higher is kept (as iOS): the old default only sets a floor
+        assertEquals(500000, migrated(pyroWaveUser().with(BITRATE, 500000)).getInt(BITRATE, 0));
+        assertEquals(500000, migrated(pyroWaveUser().with(BITRATE, 500000)
+                .with(OLD_PYROWAVE_BITRATE, "150000")).getInt(BITRATE, 0));
+        assertEquals(500000, migrated(pyroWaveUser().with(BITRATE, 500000)
+                .with(OLD_PYROWAVE_BITRATE, "fast")).getInt(BITRATE, 0));
+        // Still clamped to the PyroWave slider
+        assertEquals(3000000, migrated(pyroWaveUser().with(BITRATE, 4000000)).getInt(BITRATE, 0));
+    }
+
+    @Test
+    public void oldDefaultUsesTheVideoBitrateTheStreamWouldUse() {
+        // Video bitrate unset: its resolution and frame rate default (below 200 Mbps) -> 200 Mbps
+        FakeSharedPreferences prefs = migrated(new FakeSharedPreferences()
+                .with(VIDEO_FORMAT, "forcepyrowave").with("list_resolution", "3840x2160").with("list_fps", "120"));
+        assertEquals(200000, prefs.getInt(BITRATE, 0));
+        // An unparsable frame rate doesn't break the migration
+        prefs = migrated(new FakeSharedPreferences()
+                .with(VIDEO_FORMAT, "forcepyrowave").with("list_fps", "fast"));
+        assertEquals(200000, prefs.getInt(BITRATE, 0));
+        // The pre-kbps Video bitrate (Mbps) counts as the current one
+        prefs = migrated(new FakeSharedPreferences()
+                .with(VIDEO_FORMAT, "forcepyrowave").with("seekbar_bitrate", 400));
+        assertEquals(400000, prefs.getInt(BITRATE, 0));
+        // A chosen PyroWave bitrate still replaces a higher Video bitrate
+        assertEquals(300000, migrated(pyroWaveUser().with(BITRATE, 500000)
+                .with(OLD_PYROWAVE_BITRATE, "300000")).getInt(BITRATE, 0));
     }
 
     @Test
