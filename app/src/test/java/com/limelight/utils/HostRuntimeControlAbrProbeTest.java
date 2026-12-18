@@ -11,7 +11,7 @@ public class HostRuntimeControlAbrProbeTest {
     public void vibeshineJsonIsAccepted() {
         assertTrue(HostRuntimeControl.isAbrCapabilitiesBody(200,
                 "{\"features\":[\"runtime_bitrate\"]}"));
-        assertTrue(HostRuntimeControl.isAbrCapabilitiesBody(200, "﻿ \r\n\t{}"));
+        assertTrue(HostRuntimeControl.isAbrCapabilitiesBody(200, "\uFEFF \r\n\t{}"));
     }
 
     @Test
