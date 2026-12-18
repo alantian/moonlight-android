@@ -37,6 +37,7 @@ Contents:
   [stick outer dead zone and trigger dead zone](#stick-outer-dead-zone-and-trigger-dead-zone)
 - [Other Wake Addresses](#other-wake-addresses)
 - [moonlight:// links](#moonlight-links)
+- [Export Games for Frontends](#export-games-for-frontends)
 - [Debug logging and log export](#debug-logging-and-log-export)
 
 ---
