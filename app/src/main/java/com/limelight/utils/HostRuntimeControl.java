@@ -245,8 +245,9 @@ public class HostRuntimeControl {
 
         try {
             NvHTTP.HttpsResponse resp = http.getHttpsApi("api/abr/capabilities");
-            if (resp.code != 200) {
-                // Stock Sunshine: 404
+            if (!isAbrCapabilitiesBody(resp.code, resp.body)) {
+                // Stock Sunshine: 404, or HTTP 200 with its XML <root status_code="404"/>
+                // for unknown paths. Unsupported, nothing worth logging.
                 return;
             }
             JSONArray features = new JSONObject(resp.body).optJSONArray("features");
@@ -276,6 +277,25 @@ public class HostRuntimeControl {
         } catch (Exception e) {
             LimeLog.info("HostRuntimeControl: ABR capabilities probe failed: " + e);
         }
+    }
+
+    /**
+     * Whether an /api/abr/capabilities reply can be a Vibeshine capabilities document: HTTP 200
+     * with a JSON object body. Stock Sunshine answers unknown paths with HTTP 200 and an XML
+     * {@code <root status_code="404"/>}, which (like any non-JSON reply) means "not supported".
+     */
+    static boolean isAbrCapabilitiesBody(int httpCode, String body) {
+        if (httpCode != 200 || body == null) {
+            return false;
+        }
+        for (int i = 0; i < body.length(); i++) {
+            char c = body.charAt(i);
+            if (c == '\uFEFF' || Character.isWhitespace(c)) {
+                continue;
+            }
+            return c == '{';
+        }
+        return false;
     }
 
     // Control thread

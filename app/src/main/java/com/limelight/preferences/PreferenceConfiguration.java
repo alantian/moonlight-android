@@ -708,16 +708,20 @@ public class PreferenceConfiguration {
             // Only a PyroWave user's PyroWave bitrate becomes the Video bitrate; for anyone else
             // the Video bitrate already is what they stream with. The old default (150 Mbps:
             // unset, unreadable, or stored as the default by the first start) was not a choice
-            // and is below the low-bitrate warning, so it becomes 200 Mbps. Any other value is
-            // kept, also below 200 Mbps (which then warns).
+            // and is below the low-bitrate warning, so the bitrate becomes at least 200 Mbps,
+            // keeping a Video bitrate that is already higher (as iOS). Any other value is kept,
+            // also below 200 Mbps (which then warns).
             if ("forcepyrowave".equals(prefs.getString(VIDEO_FORMAT_PREF_STRING, DEFAULT_VIDEO_FORMAT))) {
-                int kbps = PYROWAVE_LOW_BITRATE_KBPS;
+                int kbps = 0;
                 try {
                     int stored = Integer.parseInt(prefs.getString(LEGACY_PYROWAVE_BITRATE_PREF_STRING, ""));
                     if (stored > 0 && stored != LEGACY_DEFAULT_PYROWAVE_BITRATE_KBPS) {
                         kbps = stored;
                     }
                 } catch (NumberFormatException | ClassCastException ignored) {
+                }
+                if (kbps == 0) {
+                    kbps = Math.max(currentVideoBitrate(prefs), PYROWAVE_LOW_BITRATE_KBPS);
                 }
                 editor.putInt(BITRATE_PREF_STRING, Math.max(PYROWAVE_MIN_BITRATE_KBPS,
                         Math.min(PYROWAVE_MAX_BITRATE_KBPS, kbps)));
@@ -742,6 +746,25 @@ public class PreferenceConfiguration {
 
         if (editor != null) {
             editor.apply();
+        }
+    }
+
+    // The Video bitrate the stream would use before the migration, as readPreferences computes it:
+    // the stored value (or the pre-kbps one), else the resolution and frame rate default
+    private static int currentVideoBitrate(SharedPreferences prefs) {
+        try {
+            int kbps = prefs.getInt(BITRATE_PREF_STRING, prefs.getInt(BITRATE_PREF_OLD_STRING, 0) * 1000);
+            if (kbps > 0) {
+                return kbps;
+            }
+        } catch (ClassCastException ignored) {
+        }
+        try {
+            return getDefaultBitrate(prefs.getString(RESOLUTION_PREF_STRING, DEFAULT_RESOLUTION),
+                    prefs.getString(FPS_PREF_STRING, DEFAULT_FPS));
+        } catch (RuntimeException ignored) {
+            // Unparsable resolution or frame rate: the caller's floor applies
+            return 0;
         }
     }
 
