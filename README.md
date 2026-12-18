@@ -79,6 +79,9 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 **Mouse**
 - Middle click works on mice that report the middle button only as a button-press action (never in the button state); if such a middle button is still held when the stream loses focus or input is ungrabbed, it is released on the host — from [Axixi2233/moonlight-android](https://github.com/Axixi2233/moonlight-android) (also kept ready for upstream)
 
+**PCs**
+- Other Wake Addresses (PC menu): MAC addresses of the PC's other network adapters, sent a Wake-on-LAN packet along with the address the host reports, also from home-screen shortcuts (client-only, any host; nothing changes until you add one; shown in View Details) — from [RamazanKara/nightjar](https://github.com/RamazanKara/nightjar)@fbb2e8c3c; same on our Qt and iOS clients ([how to use](adds-doc.md#other-wake-addresses))
+
 **Links**
 - `moonlight://stream?host=<name|uuid|address>&app=<app>` links start a stream on an already paired host (by name — spaces and non-ASCII allowed — UUID or address) after a Yes/No confirmation; pair/quit links are rejected, unknown hosts never contacted — same rules and wording as our Qt/iOS clients (from [MrOz59/Hestia](https://github.com/MrOz59/Hestia)) ([how to use](adds-doc.md#moonlight-links))
 

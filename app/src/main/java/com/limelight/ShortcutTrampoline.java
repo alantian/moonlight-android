@@ -17,6 +17,7 @@ import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
+import com.limelight.nvstream.wol.WakeAddresses;
 import com.limelight.nvstream.wol.WakeOnLanSender;
 import com.limelight.utils.CacheHelper;
 import com.limelight.utils.Dialog;
@@ -93,10 +94,14 @@ public class ShortcutTrampoline extends Activity {
                             }
 
                             // Try to wake the target PC if it's offline (up to some retry limit)
-                            if (details.state == ComputerDetails.State.OFFLINE && details.macAddress != null && --wakeHostTries >= 0) {
+                            // The serverinfo MAC plus the user's "Other wake addresses"
+                            List<String> extraMacs = new WakeAddresses(ShortcutTrampoline.this).load(computer.uuid);
+                            if (details.state == ComputerDetails.State.OFFLINE &&
+                                    !WakeAddresses.allMacs(details.macAddress, extraMacs).isEmpty() &&
+                                    --wakeHostTries >= 0) {
                                 try {
                                     // Make a best effort attempt to wake the target PC
-                                    WakeOnLanSender.sendWolPacket(computer);
+                                    WakeOnLanSender.sendWolPacket(computer, extraMacs);
 
                                     // If we sent at least one WoL packet, reset the computer state
                                     // to force ComputerManager to poll it again.

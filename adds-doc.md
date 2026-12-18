@@ -36,6 +36,7 @@ Contents:
   [DualSense haptics over USB](#dualsense-haptics-over-usb) ·
   [rumble feel and intensity](#rumble-feel-and-intensity) ·
   [stick outer dead zone and trigger dead zone](#stick-outer-dead-zone-and-trigger-dead-zone)
+- [Other Wake Addresses](#other-wake-addresses)
 - [moonlight:// links](#moonlight-links)
 - [Debug logging and log export](#debug-logging-and-log-export)
 
@@ -748,6 +749,25 @@ drivers), not to the on-screen controls.
   30%. Choose a higher value if a resting trigger presses by itself, 0% to send even the lightest press.
 
 To check it, open a gamepad tester on the host (for example the controller page in Steam's settings).
+
+## Other Wake Addresses
+
+*Any host; this happens only on your device.*
+
+**Wake PC** sends a Wake-on-LAN packet to the MAC address the host reported while it was online. If
+the PC has another network adapter that can wake it while the one used for streaming cannot (for
+example a wired port next to the Wi-Fi card that you stream over), add that adapter's MAC address
+and **Wake PC** wakes the PC through both. Home-screen shortcuts to an offline PC use them too.
+
+1. Open the PC menu and choose **Other Wake Addresses**.
+2. Type the MAC addresses, one per line (commas or spaces work too): `00:11:22:33:44:55`,
+   `00-11-22-33-44-55` and `001122334455` all work, up to 8.
+3. Tap **OK**. Leave the field empty to remove them.
+
+A MAC address that is not valid is marked in the field and nothing is saved until you fix it. The
+addresses are listed in the PC menu's **View Details** and are removed with the PC. On Windows, the
+MAC address of an adapter is the "Physical address" in `ipconfig /all`; the adapter must have
+Wake-on-LAN turned on.
 
 ## moonlight links
 
