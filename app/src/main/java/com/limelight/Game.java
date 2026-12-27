@@ -1097,8 +1097,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     // so this compares the long sides and the short sides.
     @TargetApi(Build.VERSION_CODES.M)
     private boolean modeFitsStream(Display.Mode mode) {
-        return Math.max(mode.getPhysicalWidth(), mode.getPhysicalHeight()) >= Math.max(prefConfig.width, prefConfig.height) &&
-                Math.min(mode.getPhysicalWidth(), mode.getPhysicalHeight()) >= Math.min(prefConfig.width, prefConfig.height);
+        return StreamModeFit.fits(mode.getPhysicalWidth(), mode.getPhysicalHeight(),
+                prefConfig.width, prefConfig.height);
     }
 
     @TargetApi(Build.VERSION_CODES.M)
