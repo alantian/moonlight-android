@@ -117,7 +117,10 @@ public class DeepLinkActivity extends Activity {
                 for (ComputerDetails details : paired) {
                     boolean match;
                     switch (tier) {
-                        case 0: match = details.uuid.toLowerCase(Locale.ROOT).equals(value); break;
+                        case 0:
+                            match = details.uuid.equalsIgnoreCase(value) ||
+                                    value.equalsIgnoreCase(details.serverId);
+                            break;
                         case 1: match = details.name != null && Normalizer.normalize(details.name, Normalizer.Form.NFC).toLowerCase(Locale.ROOT).equals(nameValue); break;
                         default: match = matchesAddress(details, value); break;
                     }

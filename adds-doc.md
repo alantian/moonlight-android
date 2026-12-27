@@ -790,7 +790,9 @@ breaks this rule gives "Invalid moonlight:// link", followed by the rule. If two
 name, use the PC's UUID (PC menu > **View Details**, line "UUID") or its address instead.
 
 **Before it works.** The host must already be paired in Moonlight, and you must have opened its app
-list at least once so Moonlight knows the app. Names are matched without regard to upper and lower
+list at least once so Moonlight knows the app. Deep links check for a saved certificate pin
+before making any network request. For a host using a publicly trusted certificate without a saved pin,
+open the PC directly in Moonlight. Names are matched without regard to upper and lower
 case.
 
 **What happens.** Moonlight asks "A link wants to start streaming "app" from host "host". Start
