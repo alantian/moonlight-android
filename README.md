@@ -64,6 +64,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Judder hint: the "Video frame rate" setting shows the display's refresh rate in its title, like "Video frame rate (display is 90Hz)", when the frame rate doesn't fit any refresh rate the display can switch to for the stream — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
 
 **Controllers**
+- Gamepad touchpads register on first touch and release on focus loss. Mouse capture retries briefly after startup or focus changes (Axixi2233).
 - Steam Controller (2026) over USB and Bluetooth (Bluetooth off by default) — from [jlobue10/moonlight-android](https://github.com/jlobue10/moonlight-android) ([how to use](adds-doc.md#steam-controller-2026))
 - Steam Controller (2026) over Bluetooth: optional trackpad pacing so a pad used as a mouse is not accelerated by the slow Bluetooth cadence (setting "Even out Bluetooth trackpad motion", off by default) — from [jlobue10/moonlight-android](https://github.com/jlobue10/moonlight-android) ([how to use](adds-doc.md#steam-controller-2026))
 - DualSense haptics on the voice coils (USB, off by default) — ported from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#dualsense-haptics-over-usb))
