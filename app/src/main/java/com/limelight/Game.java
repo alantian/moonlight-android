@@ -251,23 +251,26 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         backgroundTouchView.setOnTouchListener(this);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Request unbuffered input event dispatching for all input classes we handle here.
-            // Without this, input events are buffered to be delivered in lock-step with VBlank,
-            // artificially increasing input latency while streaming.
-            streamView.requestUnbufferedDispatch(
-                    InputDevice.SOURCE_CLASS_BUTTON | // Keyboards
-                    InputDevice.SOURCE_CLASS_JOYSTICK | // Gamepads
-                    InputDevice.SOURCE_CLASS_POINTER | // Touchscreens and mice (w/o pointer capture)
-                    InputDevice.SOURCE_CLASS_POSITION | // Touchpads
-                    InputDevice.SOURCE_CLASS_TRACKBALL // Mice (pointer capture)
-            );
-            backgroundTouchView.requestUnbufferedDispatch(
-                    InputDevice.SOURCE_CLASS_BUTTON | // Keyboards
-                    InputDevice.SOURCE_CLASS_JOYSTICK | // Gamepads
-                    InputDevice.SOURCE_CLASS_POINTER | // Touchscreens and mice (w/o pointer capture)
-                    InputDevice.SOURCE_CLASS_POSITION | // Touchpads
-                    InputDevice.SOURCE_CLASS_TRACKBALL // Mice (pointer capture)
-            );
+            // Android 11-13 can lose requests made before the view has a window.
+            // Reapply the same source mask on every attach, including reattachment.
+            View.OnAttachStateChangeListener unbuffered = new View.OnAttachStateChangeListener() {
+                @Override
+                public void onViewAttachedToWindow(View view) {
+                    view.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_NONE);
+                    view.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_BUTTON |
+                            InputDevice.SOURCE_CLASS_JOYSTICK | InputDevice.SOURCE_CLASS_POINTER |
+                            InputDevice.SOURCE_CLASS_POSITION | InputDevice.SOURCE_CLASS_TRACKBALL);
+                }
+
+                @Override
+                public void onViewDetachedFromWindow(View view) {}
+            };
+            for (View view : new View[]{streamView, backgroundTouchView}) {
+                view.addOnAttachStateChangeListener(unbuffered);
+                if (view.isAttachedToWindow()) {
+                    unbuffered.onViewAttachedToWindow(view);
+                }
+            }
         }
 
         notificationOverlayView = findViewById(R.id.notificationOverlay);
