@@ -493,21 +493,25 @@ public class AndroidAudioRenderer implements AudioRenderer {
         boolean refill;
 
         synchronized (adaptiveLock) {
-            int decision = adaptiveBuffer.onPacket(frames, adaptiveQueuedFrames, SystemClock.uptimeMillis());
+            long now = SystemClock.uptimeMillis();
+            int decision = adaptiveBuffer.onPacket(frames, adaptiveQueuedFrames, now);
 
             refill = (decision & AdaptiveAudioBufferPolicy.PAUSE) != 0;
             if (refill) {
                 adaptivePaused = true;
             }
             if ((decision & AdaptiveAudioBufferPolicy.QUEUE) != 0) {
-                // audioData is reused for the next packet, so queue a copy
-                short[] packet = adaptiveFreeBuffers.poll();
-                if (packet == null || packet.length != audioData.length) {
-                    packet = new short[audioData.length];
+                short[] packet = adaptiveBuffer.preparePcm(audioData, channelCount, adaptiveQueuedFrames, now);
+                if (packet == audioData) {
+                    // Only the unmodified buffer is reused by the decoder.
+                    packet = adaptiveFreeBuffers.poll();
+                    if (packet == null || packet.length != audioData.length) {
+                        packet = new short[audioData.length];
+                    }
+                    System.arraycopy(audioData, 0, packet, 0, audioData.length);
                 }
-                System.arraycopy(audioData, 0, packet, 0, audioData.length);
                 adaptiveQueue.add(packet);
-                adaptiveQueuedFrames += frames;
+                adaptiveQueuedFrames += packet.length / channelCount;
             }
             if ((decision & AdaptiveAudioBufferPolicy.RESUME) != 0) {
                 adaptivePaused = false;

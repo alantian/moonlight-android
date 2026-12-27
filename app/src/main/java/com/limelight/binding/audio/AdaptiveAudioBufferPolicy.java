@@ -41,6 +41,7 @@ public final class AdaptiveAudioBufferPolicy {
     private long previousPacketMs;
     private int targetMs;
     private long lastGapMs;
+    private PcmCatchUp catchUp;
 
     /** @param sampleRate audio frames (samples per channel) per second */
     public AdaptiveAudioBufferPolicy(boolean enabled, int sampleRate) {
@@ -55,6 +56,7 @@ public final class AdaptiveAudioBufferPolicy {
 
     /** Starts a new stream: output paused until the initial target is queued. */
     public void reset() {
+        catchUp = new PcmCatchUp();
         priming = enabled;
         havePrevious = false;
         previousPacketMs = 0;
@@ -65,6 +67,12 @@ public final class AdaptiveAudioBufferPolicy {
     /** Whether output must be paused right now (true at stream start while enabled). */
     public boolean isPaused() {
         return priming;
+    }
+
+    short[] preparePcm(short[] data, int channels, long queuedFrames, long nowMs) {
+        if (!enabled) return data;
+        int excess = (int) queuedFrames - sampleRate * targetMs / 1000;
+        return catchUp.process(data, channels, sampleRate, excess, queuedFrames == 0 || priming, nowMs);
     }
 
     /** Current refill target in ms. */
