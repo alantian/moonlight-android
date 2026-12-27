@@ -53,6 +53,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - "Adaptive audio buffer" (off by default): fewer audio crackles when Wi-Fi delivers audio in bursts, at the cost of some audio latency after a network stall; works with AudioTrack and AAudio, same setting as our Qt client — from [Aixile/moonlight-ios PR #1](https://github.com/alantian/moonlight-ios/pull/1) ([how to use](adds-doc.md#adaptive-audio-buffer))
 
 **Video**
+- A late codec restart during shutdown no longer waits for an exited renderer (reported by Moonlight V+).
 - Display selection keeps the current resolution when it fits the stream and supports the selected refresh rate and HDR mode, including on portrait phones (Moonlight X).
 - Vulkan video renderer (opt-in, Android 10+) with "Sync to host frame timing" frame pacing, a "Jitter buffer" setting and "Spatial Dithering" (off by default) — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android) ([how to use](adds-doc.md#vulkan-renderer-host-frame-timing-and-dithering))
 - "Fractional V-Sync" (off by default): with "Prefer lowest latency" frame pacing on a screen at 2–4× the stream's frame rate (60 FPS on 120 Hz), every frame stays for the same number of refreshes, so motion doesn't judder — ported from [RamazanKara/nightjar](https://github.com/RamazanKara/nightjar) ([how to use](adds-doc.md#fractional-v-sync))
