@@ -555,13 +555,16 @@ bitrate.
 
 ## Ultra Low Latency decoder options
 
-*Any host. Mainly for Qualcomm Snapdragon 8 Gen 2 and newer, and MediaTek devices.*
+*Any host. Mainly for Qualcomm Snapdragon 8 Gen 2 and newer, MediaTek devices and Xiaomi XRing decoders on Android 11 or later.*
 
 Settings > Basic Settings > **Ultra Low Latency (experimental)** (off by default).
 
 It turns on extra low-latency options of the device's video decoder, and applies the vendor options
 even on decoders that already report standard low-latency support. To judge the effect, compare
 "Average decoding time" in the performance overlay with the option on and off.
+
+On XRing decoders Moonlight first tries Xiaomi’s boost and immediate output options with video
+postprocessing disabled. If configuration fails it retries without those vendor options.
 
 Turn it off again if the video freezes or stays black.
 

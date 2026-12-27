@@ -508,6 +508,7 @@ public class MediaCodecHelper {
     // The vendor-defined "vendor.*" low-latency keys set below, for telling which of them a
     // configured format carries. Keep in sync with the vendor block of setDecoderLowLatencyOptions().
     private static final String[] vendorLowLatencyKeys = {
+            XringLowLatency.BOOST, XringLowLatency.IMMEDIATE_IDR, XringLowLatency.DISABLE_VPP,
             "vendor.qti-ext-dec-picture-order.enable",
             "vendor.qti-ext-dec-low-latency.enable",
             "vendor.qti-ext-output-sw-fence-enable.value",
@@ -556,6 +557,22 @@ public class MediaCodecHelper {
     public static boolean setDecoderLowLatencyOptions(MediaFormat videoFormat, MediaCodecInfo decoderInfo, boolean ultraLowLatency, int tryNumber, boolean vendorKeys) {
         // Options here should be tried in the order of most to least risky. The decoder will use
         // the first MediaFormat that doesn't fail in configure().
+
+        // The XRing options are opt-in and decoder-specific. On rejection the next
+        // fresh format gets only standard Android options, then the bare format.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && ultraLowLatency &&
+                XringLowLatency.matches(Build.VERSION.SDK_INT, decoderInfo.getName())) {
+            if (tryNumber > 1 || (!vendorKeys && tryNumber > 0)) return false;
+            videoFormat.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+            videoFormat.setInteger(MediaFormat.KEY_PRIORITY, 0);
+            if (XringLowLatency.useHints(ultraLowLatency, vendorKeys, tryNumber)) {
+                videoFormat.setFloat(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE);
+                videoFormat.setInteger(XringLowLatency.BOOST, 1);
+                videoFormat.setInteger(XringLowLatency.IMMEDIATE_IDR, 1);
+                videoFormat.setInteger(XringLowLatency.DISABLE_VPP, 1);
+            }
+            return true;
+        }
 
         boolean setNewOption = false;
 
