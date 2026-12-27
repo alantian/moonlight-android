@@ -291,7 +291,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                 managerBinder == null || !hasWindowFocus() || Game.isStreamActive()) return;
         if (startupPc.take(pendingPc.uuid, pendingPc.state, pendingPc.pairState,
                 pendingPc.activeAddress != null, android.os.SystemClock.elapsedRealtime())) {
-            doAppList(pendingPc, false, false);
+            doAppList(pendingPc, false, false, true);
         }
     }
 
@@ -865,6 +865,10 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     }
 
     private void doAppList(ComputerDetails computer, boolean newlyPaired, boolean showHiddenGames) {
+        doAppList(computer, newlyPaired, showHiddenGames, false);
+    }
+
+    private void doAppList(ComputerDetails computer, boolean newlyPaired, boolean showHiddenGames, boolean startup) {
         if (computer.state == ComputerDetails.State.OFFLINE) {
             Toast.makeText(PcView.this, getResources().getString(R.string.error_pc_offline), Toast.LENGTH_SHORT).show();
             return;
@@ -879,6 +883,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         i.putExtra(AppView.UUID_EXTRA, computer.uuid);
         i.putExtra(AppView.NEW_PAIR_EXTRA, newlyPaired);
         i.putExtra(AppView.SHOW_HIDDEN_APPS_EXTRA, showHiddenGames);
+        i.putExtra(AppView.STARTUP_LIBRARY_EXTRA, startup);
         startActivity(i);
     }
 
