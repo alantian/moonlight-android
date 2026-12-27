@@ -171,17 +171,20 @@ public class PyroWaveLinkCalibrator {
     private String run(int fps, int bitrateKbps, Progress report) throws Exception {
         final String hostUuid = host.uuid;
         final String hostName = host.name;
-        if (host.pairState != PairingManager.PairState.PAIRED || host.serverCert == null ||
+        if (host.pairState != PairingManager.PairState.PAIRED || (host.serverCert == null && !host.isCaTrustedIdentity()) ||
                 hostUuid == null || hostUuid.isEmpty() || host.activeAddress == null) {
             throw fail("Choose an idle, online, paired host with PyroWave calibration support.");
         }
         if (fps < 10 || fps > 240) {
             throw fail("Choose a valid frame rate first.");
         }
-        NvHTTP http = new NvHTTP(host.activeAddress, host.httpsPort, uniqueId, host.serverCert, cryptoProvider);
+        NvHTTP http = new NvHTTP(host.activeAddress, host.httpsPort, uniqueId, host.serverCert, cryptoProvider, host.isCaTrustedIdentity());
         String serverInfo;
         try {
-            serverInfo = http.getServerInfo(true);
+            serverInfo = http.getAuthenticatedServerInfo(true);
+            if (http.getPairState(serverInfo) != PairingManager.PairState.PAIRED) {
+                throw fail("The host is no longer paired.");
+            }
         } catch (Exception e) {
             throw fail(String.format(Locale.US, "Could not reach %s: %s", hostName,
                     e.getMessage() != null ? e.getMessage() : "no response"));

@@ -673,7 +673,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 httpsPort, uniqueId, config,
                 PlatformBinding.getCryptoProvider(this), serverCert, preferHttps);
         hostRuntimeControl = new HostRuntimeControl(hostRuntimeListener,
-                new ComputerDetails.AddressTuple(host, port), httpsPort, uniqueId, serverCert,
+                new ComputerDetails.AddressTuple(host, port), httpsPort, uniqueId, serverCert, preferHttps,
                 PlatformBinding.getCryptoProvider(this), usePyrowave ? prefConfig.bitrate : stockBitrate, prefConfig.enablePerfOverlay);
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         controllerHandler.setWaveformHapticsEnabled(dualSenseHapticsPcm);

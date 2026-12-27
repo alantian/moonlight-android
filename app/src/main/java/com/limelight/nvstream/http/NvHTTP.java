@@ -584,13 +584,12 @@ public class NvHTTP {
     }
     
     /**
-     * /serverinfo over HTTPS with the pinned server certificate only: unlike getServerInfo(),
-     * no HTTP fallback on a certificate mismatch, so the answer (PairStatus, currentgame) comes
-     * from the paired host. Throws if there is no pinned cert or the request fails.
+     * Fetch serverinfo over verified HTTPS with a pinned certificate or CA identity.
+     * Do not fall back to an unauthenticated response on HTTP 401.
      */
-    public String getServerInfoPinnedHttps(boolean likelyOnline) throws IOException, XmlPullParserException {
-        if (serverCert == null) {
-            throw new IOException("No pinned server certificate");
+    public String getAuthenticatedServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
+        if (!hasHttpsIdentity()) {
+            throw new IOException("No verified HTTPS identity");
         }
 
         OkHttpClient client = likelyOnline ? httpClientLongConnectTimeout : httpClientShortConnectTimeout;
@@ -1459,16 +1458,14 @@ public class NvHTTP {
     // choice (an explicit virtualDisplay=0 makes Vibeshine override its own per-client policy).
     // As Moonlight Qt and iOS (rule VD-1), virtualDisplay=1 is only sent while the host's driver is
     // ready; forcing it would fail, so the host policy (its default display) applies instead.
-    private static void addVirtualDisplayParameters(HttpUrl.Builder url, ConnectionContext context) {
-        if (!context.hostVirtualDisplayCapable) {
+    private static void addVirtualDisplayParameters(HttpUrl.Builder url, boolean capable, boolean ready, int mode, int scaleFactor) {
+        if (!capable) {
             return;
         }
-        int mode = context.streamConfig.getVirtualDisplayMode();
-        if ((mode == StreamConfiguration.VIRTUAL_DISPLAY_ON && context.hostVirtualDisplayDriverReady) ||
+        if ((mode == StreamConfiguration.VIRTUAL_DISPLAY_ON && ready) ||
                 mode == StreamConfiguration.VIRTUAL_DISPLAY_OFF) {
             url.addQueryParameter("virtualDisplay", Integer.toString(mode));
         }
-        int scaleFactor = context.streamConfig.getResolutionScaleFactor();
         if (scaleFactor > 0 && scaleFactor != 100) {
             url.addQueryParameter("scaleFactor", Integer.toString(scaleFactor));
         }
@@ -1476,9 +1473,9 @@ public class NvHTTP {
 
     // clientName (Apollo/Vibeshine) names this device in the host's session and virtual display
     // UI. Other hosts ignore unknown launch parameters, so it is always sent when known.
-    static void addClientParameters(HttpUrl.Builder url, ConnectionContext context) {
-        addVirtualDisplayParameters(url, context);
-        String clientName = context.streamConfig.getClientName();
+    static void addClientParameters(HttpUrl.Builder url, boolean capable, boolean ready, int mode,
+                                    int scaleFactor, String clientName, boolean vrr, int psmap) {
+        addVirtualDisplayParameters(url, capable, ready, mode, scaleFactor);
         if (clientName != null) {
             clientName = clientName.replaceAll("[\\p{Cntrl}]", "").trim();
             if (clientName.length() > 64) {
@@ -1488,12 +1485,23 @@ public class NvHTTP {
                 url.addQueryParameter("clientName", clientName);
             }
         }
-        if (context.streamConfig.getClientVrrRequested()) {
+        if (vrr) {
             url.addQueryParameter("clientVrrRequested", "1");
         }
-        int psmap = context.streamConfig.getAttachedPlayStationGamepadMask();
         if (psmap != 0) {
             url.addQueryParameter("psmap", Integer.toString(psmap));
+        }
+    }
+
+    static void appendCommonQuery(HttpUrl.Builder launchUrlBuilder, String extraQueryParams) {
+        if (extraQueryParams != null && !extraQueryParams.isEmpty()) {
+            String baseQuery = launchUrlBuilder.build().encodedQuery();
+            if (baseQuery != null && !baseQuery.isEmpty()) {
+                launchUrlBuilder.encodedQuery(baseQuery + (extraQueryParams.startsWith("&") ? extraQueryParams : "&" + extraQueryParams));
+            }
+            else {
+                launchUrlBuilder.encodedQuery(extraQueryParams.startsWith("&") ? extraQueryParams.substring(1) : extraQueryParams);
+            }
         }
     }
 
@@ -1542,17 +1550,11 @@ public class NvHTTP {
                 .addQueryParameter("gcmap", Integer.toString(context.streamConfig.getAttachedGamepadMask()))
                 .addQueryParameter("gcpersist", context.streamConfig.getPersistGamepadsAfterDisconnect() ? "1" : "0");
 
-        addClientParameters(launchUrlBuilder, context);
-        String extraQueryParams = MoonBridge.getLaunchUrlQueryParameters();
-        if (extraQueryParams != null && !extraQueryParams.isEmpty()) {
-            String baseQuery = launchUrlBuilder.build().encodedQuery();
-            if (baseQuery != null && !baseQuery.isEmpty()) {
-                launchUrlBuilder.encodedQuery(baseQuery + (extraQueryParams.startsWith("&") ? extraQueryParams : "&" + extraQueryParams));
-            }
-            else {
-                launchUrlBuilder.encodedQuery(extraQueryParams.startsWith("&") ? extraQueryParams.substring(1) : extraQueryParams);
-            }
-        }
+        addClientParameters(launchUrlBuilder, context.hostVirtualDisplayCapable, context.hostVirtualDisplayDriverReady,
+                context.streamConfig.getVirtualDisplayMode(), context.streamConfig.getResolutionScaleFactor(),
+                context.streamConfig.getClientName(), context.streamConfig.getClientVrrRequested(),
+                context.streamConfig.getAttachedPlayStationGamepadMask());
+        appendCommonQuery(launchUrlBuilder, MoonBridge.getLaunchUrlQueryParameters());
 
         String xmlStr = openHttpConnectionToString(httpClientLongConnectNoReadTimeout, launchUrlBuilder.build());
         if ((verb.equals("launch") && !getXmlString(xmlStr, "gamesession", true).equals("0") ||
@@ -1652,7 +1654,7 @@ public class NvHTTP {
 
         try (Response response = performAndroidTlsHack(client).newCall(builder.build()).execute()) {
             ResponseBody body = response.body();
-            String bodyString = body != null ? body.string() : "";
+            String bodyString = body != null ? readResponseBodyString(body, MAX_HTTP_RESPONSE_BYTES) : "";
             if (isVerbose()) {
                 LimeLog.info(url.encodedPath()+" -> "+response.code()+" "+bodyString);
             }
@@ -1801,24 +1803,26 @@ public class NvHTTP {
         return baseUrlHttp.host();
     }
 
-    public boolean hasServerCert() {
-        return serverCert != null;
+    boolean hasHttpsIdentity() {
+        return serverCert != null || preferHttps;
     }
 
     /**
-     * Vibeshine PyroWave UDP probe (PyroWaveUdpProbeVersion=1): the pinned HTTPS request, not yet
+     * Vibeshine PyroWave UDP probe (PyroWaveUdpProbeVersion=1): the verified HTTPS request, not yet
      * executed, to the already resolved address the UDP receiver uses, so that the sender and the
      * receiver agree on the address family. The call's whole duration is bounded by timeoutMs.
      */
-    Call newPyroWaveUdpProbeCall(String addressLiteral, String query, long timeoutMs) throws IOException {
-        if (serverCert == null) {
+    Call newPyroWaveUdpProbeCall(InetAddress address, String query, long timeoutMs) throws IOException {
+        if (!hasHttpsIdentity()) {
             throw new IOException("A paired HTTPS host is required for PyroWave calibration");
         }
-        HttpUrl base = getHttpsUrl(true).newBuilder().host(addressLiteral).build();
+        // Keep the original hostname for CA validation, but use the same address as the UDP receiver.
+        HttpUrl base = getHttpsUrl(true);
         HttpUrl.Builder probe = createUrlBuilder(base, "pyrowave-udp-probe");
         probe.encodedQuery(probe.build().encodedQuery() + "&" + query);
         Request request = new Request.Builder().url(probe.build()).get().build();
         OkHttpClient client = httpClientLongConnectTimeout.newBuilder()
+                .dns(hostname -> java.util.Collections.singletonList(address))
                 .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .retryOnConnectionFailure(false)

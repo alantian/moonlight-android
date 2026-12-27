@@ -696,7 +696,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
             boolean success = true;
             try {
                 NvHTTP http = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(target), target.httpsPort,
-                        uniqueId, target.serverCert, PlatformBinding.getCryptoProvider(AppView.this));
+                        uniqueId, target.serverCert, PlatformBinding.getCryptoProvider(AppView.this), target.isCaTrustedIdentity());
                 message = http.performHostAction(app);
                 if (autoConfirm && NvHTTP.isHostActionConfirmationPrompt(message)) {
                     // The user already confirmed in our dialog

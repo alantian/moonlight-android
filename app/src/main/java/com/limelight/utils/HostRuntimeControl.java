@@ -62,6 +62,7 @@ public class HostRuntimeControl {
     private final int httpsPort;
     private final String uniqueId;
     private final X509Certificate serverCert;
+    private final boolean preferHttps;
     private final LimelightCryptoProvider cryptoProvider;
     private final boolean wantMetrics;
     private final int initialBitrateKbps;
@@ -90,7 +91,7 @@ public class HostRuntimeControl {
     private long metricsBackoffMs = METRICS_MIN_POLL_INTERVAL_MS;
 
     public HostRuntimeControl(Listener listener, ComputerDetails.AddressTuple address, int httpsPort,
-                              String uniqueId, X509Certificate serverCert,
+                              String uniqueId, X509Certificate serverCert, boolean preferHttps,
                               LimelightCryptoProvider cryptoProvider,
                               int initialBitrateKbps, boolean wantMetrics) {
         this.listener = listener;
@@ -98,6 +99,7 @@ public class HostRuntimeControl {
         this.httpsPort = httpsPort;
         this.uniqueId = uniqueId;
         this.serverCert = serverCert;
+        this.preferHttps = preferHttps;
         this.cryptoProvider = cryptoProvider;
         this.wantMetrics = wantMetrics;
         this.initialBitrateKbps = initialBitrateKbps;
@@ -106,7 +108,7 @@ public class HostRuntimeControl {
     }
 
     private NvHTTP newHttp() throws java.io.IOException {
-        return new NvHTTP(address, httpsPort, uniqueId, serverCert, cryptoProvider);
+        return new NvHTTP(address, httpsPort, uniqueId, serverCert, cryptoProvider, preferHttps);
     }
 
     /**
@@ -116,7 +118,7 @@ public class HostRuntimeControl {
      * over (as in our Qt client, 0593f902).
      */
     public HostRuntimeControl newSession() {
-        return new HostRuntimeControl(listener, address, httpsPort, uniqueId, serverCert,
+        return new HostRuntimeControl(listener, address, httpsPort, uniqueId, serverCert, preferHttps,
                 cryptoProvider, initialBitrateKbps, wantMetrics);
     }
 
@@ -129,7 +131,7 @@ public class HostRuntimeControl {
         if (launchBitrateKbps <= 0 || launchBitrateKbps == initialBitrateKbps) {
             return this;
         }
-        return new HostRuntimeControl(listener, address, httpsPort, uniqueId, serverCert,
+        return new HostRuntimeControl(listener, address, httpsPort, uniqueId, serverCert, preferHttps,
                 cryptoProvider, launchBitrateKbps, wantMetrics);
     }
 
@@ -139,8 +141,8 @@ public class HostRuntimeControl {
             return;
         }
 
-        // Every HTTPS endpoint needs the pinned server certificate
-        if (serverCert == null) {
+        // Paired CA-trusted hosts have no stored certificate pin.
+        if (serverCert == null && !preferHttps) {
             return;
         }
 
@@ -219,7 +221,7 @@ public class HostRuntimeControl {
         NvHTTP http;
         try {
             http = newHttp();
-            details = http.getComputerDetails(true);
+            details = http.getComputerDetails(http.getAuthenticatedServerInfo(true));
         } catch (Exception e) {
             LimeLog.warning("HostRuntimeControl: serverinfo failed: " + e);
             return;

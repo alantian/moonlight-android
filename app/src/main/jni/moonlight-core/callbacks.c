@@ -329,6 +329,10 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
         if (visible != PyroWaveLossWarningVisible) {
             PyroWaveLossWarningVisible = visible;
             jstring message = (*env)->NewStringUTF(env, PyroWaveLossWarningMessage());
+            if (message == NULL) {
+                HandleNativeThreadException(env);
+                return DR_OK;
+            }
             (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClPyroWaveLossWarningMethod,
                                          (jboolean)visible, message);
             if (message != NULL) {
@@ -460,8 +464,7 @@ int BridgeArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusCon
             }
             if (EncodedAudioBuffer == NULL) {
                 // Release the passthrough AudioTrack; no cleanup callback follows a failed init
-                (*env)->ExceptionClear(env);
-                (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArCleanupMethod);
+                CallStaticVoidPreservingException(env, BridgeArCleanupMethod);
                 AudioPassthrough = false;
                 return -1;
             }
@@ -533,10 +536,13 @@ void BridgeArCleanup() {
     JNIEnv* env = GetThreadEnv();
 
     if (AudioPassthrough) {
+        if (env == NULL) {
+            return;
+        }
         (*env)->DeleteGlobalRef(env, EncodedAudioBuffer);
         EncodedAudioBuffer = NULL;
         AudioPassthrough = false;
-        (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArCleanupMethod);
+        CallStaticVoidPreservingException(env, BridgeArCleanupMethod);
         return;
     }
 

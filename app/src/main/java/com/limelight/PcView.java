@@ -712,7 +712,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                         try {
                             NvHTTP httpConn = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer),
                                     computer.httpsPort, uniqueId, computer.serverCert,
-                                    PlatformBinding.getCryptoProvider(PcView.this));
+                                    PlatformBinding.getCryptoProvider(PcView.this), computer.isCaTrustedIdentity());
                             if (quitFirst) {
                                 // Only ask for a sleep token once the quit has succeeded
                                 String quitError = null;

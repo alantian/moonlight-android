@@ -52,7 +52,7 @@ public final class PyroWaveUdpProbe {
 
     /**
      * Runs one probe: opens an ephemeral UDP receiver for the host's address family, asks the
-     * paired host over pinned HTTPS to send kbps for 2 s as packetSize-byte payloads, and grades
+     * paired host over verified HTTPS to send kbps for 2 s as packetSize-byte payloads, and grades
      * the received sequence numbers. With useHandshake (PyroWaveUdpHandshakeVersion=1) the
      * receiver first sends the token to the sender port announced in X-PyroWave-Udp-Port, so no
      * unsolicited inbound UDP is needed. With burstFps (PyroWaveUdpProbeBurstVersion=1) the host
@@ -62,7 +62,7 @@ public final class PyroWaveUdpProbe {
     public static PyroWaveLinkPolicy.Result probe(NvHTTP http, int kbps, int packetSize, AtomicBoolean cancelled,
                                                   boolean useHandshake, int burstFps, int paceKbps)
             throws ProbeException, IOException {
-        if (!http.hasServerCert() || kbps < PyroWaveLinkPolicy.MINIMUM_KBPS || kbps > PyroWaveLinkPolicy.MAXIMUM_KBPS ||
+        if (!http.hasHttpsIdentity() || kbps < PyroWaveLinkPolicy.MINIMUM_KBPS || kbps > PyroWaveLinkPolicy.MAXIMUM_KBPS ||
                 packetSize < 256 || packetSize > 1392 ||
                 (burstFps != 0 && (burstFps < 10 || burstFps > 500 || paceKbps < kbps || paceKbps > 9999999))) {
             throw new ProbeException("Invalid or unauthenticated PyroWave UDP probe");
@@ -96,7 +96,7 @@ public final class PyroWaveUdpProbe {
             String query = "kbps=" + kbps + "&port=" + socket.getLocalPort() + "&packetsize=" + packetSize +
                     "&token=" + token + (useHandshake ? "&handshake=1" : "") +
                     (burstFps != 0 ? "&fps=" + burstFps + "&pacekbps=" + paceKbps : "");
-            Call call = http.newPyroWaveUdpProbeCall(host.getHostAddress(), query, TIMEOUT_MS);
+            Call call = http.newPyroWaveUdpProbeCall(host, query, TIMEOUT_MS);
             receiver.call = call;
             if (cancelled.get()) {
                 call.cancel();
