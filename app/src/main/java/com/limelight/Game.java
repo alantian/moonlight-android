@@ -1032,6 +1032,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
+    public void onPointerCaptureChanged(boolean hasCapture) {
+        if (!hasCapture && controllerHandler != null) {
+            controllerHandler.releaseSystemTouchpads();
+        }
+        if (inputCaptureProvider != null) {
+            inputCaptureProvider.onPointerCaptureChanged(hasCapture);
+        }
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
 
@@ -1043,6 +1053,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // only reported through ACTION_BUTTON_PRESS.
         if (!hasFocus) {
             cancelMouseMiddleButtonFallback();
+            if (controllerHandler != null) {
+                controllerHandler.releaseSystemTouchpads();
+            }
         }
 
         // With Android native pointer capture, capture is lost when focus is lost,
@@ -1696,6 +1709,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
         }
         else {
+            controllerHandler.releaseSystemTouchpads();
             inputCaptureProvider.disableCapture();
         }
 
