@@ -494,11 +494,9 @@ most of the late audio is thrown away. With it on:
 - After a stall, audio pauses briefly and refills a larger buffer sized to the stall (up to
   180 ms), so the next stall of that size is ridden out without a crackle.
 - The cost is audio latency: after a stall, sound can lag the picture by up to about 0.2 s.
-  The extra delay is not worked off again: it lasts until the stream ends (with **AAudio**
-  output also until Android switches the output device, e.g. headphones or Bluetooth connect,
-  which empties the buffer). A new stream starts small again.
-- Over a long stream the delay can also creep up slowly towards the 220 ms cap when the host's
-  and your device's audio clocks run at slightly different speeds.
+  The refill target stays in place for this stream. If extra audio stays queued at least
+  10 ms above that target for two seconds, playback blends out 2–5 ms at a time to catch up.
+  Repeated stalls slow and eventually disable catch-up. Dolby passthrough is unchanged.
 - Leaving the stream (Home, switching apps) ends it as before, or keeps audio playing in
   Picture-in-Picture, so coming back never counts as a stall.
 

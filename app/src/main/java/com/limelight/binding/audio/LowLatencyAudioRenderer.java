@@ -138,14 +138,16 @@ public class LowLatencyAudioRenderer implements AudioRenderer {
     // moonlight-common-c's queue doesn't build up); the policy bounds the ring at 220 ms instead.
     private void playDecodedAudioAdaptive(short[] audioData) {
         int frames = audioData.length / channelCount;
-        int decision = adaptiveBuffer.onPacket(frames, NativeAAudioRenderer.getQueuedFrames(), SystemClock.uptimeMillis());
+        long now = SystemClock.uptimeMillis();
+        int queued = NativeAAudioRenderer.getQueuedFrames();
+        int decision = adaptiveBuffer.onPacket(frames, queued, now);
 
         if ((decision & AdaptiveAudioBufferPolicy.PAUSE) != 0) {
             NativeAAudioRenderer.setPaused(true);
             AndroidAudioRenderer.logAdaptiveRefill("AAudio", adaptiveBuffer);
         }
         if ((decision & AdaptiveAudioBufferPolicy.QUEUE) != 0) {
-            NativeAAudioRenderer.playDecodedAudio(audioData);
+            NativeAAudioRenderer.playDecodedAudio(adaptiveBuffer.preparePcm(audioData, channelCount, queued, now));
         }
         if ((decision & AdaptiveAudioBufferPolicy.RESUME) != 0) {
             NativeAAudioRenderer.setPaused(false);
