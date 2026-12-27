@@ -68,7 +68,7 @@ public final class SteamControllerBleManager {
         this.padSmoothing = padSmoothing;
     }
 
-    /** Maps the steam_controller_rumble_hold preference value (milliseconds, "0" = unlimited). */
+    /** Maps the steam_controller_rumble_hold preference value (milliseconds, "0" = until stop, with a safety timeout). */
     public static int rumbleHoldFromPref(String value) {
         try {
             return Math.max(0, Integer.parseInt(value));

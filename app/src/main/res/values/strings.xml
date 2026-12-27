@@ -256,7 +256,7 @@
     <string name="steam_controller_grips_ds4">DualShock extras: L4 Share, R4 touchpad click, L5 L3, R5 R3</string>
     <string name="steam_controller_grips_off">Off</string>
     <string name="title_steam_controller_rumble_hold">Rumble hold limit</string>
-    <string name="summary_steam_controller_rumble_hold">How long a rumble keeps going when the host never sends \"motors off\". Some hosts drop that event for Steam\'s menu haptics on a DualSense, which left the pads buzzing until the next event. A game that holds one steady rumble longer than this is cut short.</string>
+    <string name="summary_steam_controller_rumble_hold">Limit sustained rumble after the last command. Until the host says stop allows up to 60 seconds for game rumble and 0.5 seconds for native Steam haptics.</string>
     <string name="steam_controller_rumble_hold_250">0.25 s</string>
     <string name="steam_controller_rumble_hold_500">0.5 s (default)</string>
     <string name="steam_controller_rumble_hold_1000">1 s</string>
