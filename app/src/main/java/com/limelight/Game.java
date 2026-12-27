@@ -3522,6 +3522,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 connected = true;
                 connecting = false;
+                PreferenceConfiguration.setLastPcUuid(Game.this, getIntent().getStringExtra(EXTRA_PC_UUID));
 
                 // The activity state could have changed before our runnable was scheduled
                 if (isFinishing() || isDestroyed()) {
