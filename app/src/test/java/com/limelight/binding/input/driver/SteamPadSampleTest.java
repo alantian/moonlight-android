@@ -10,4 +10,11 @@ public class SteamPadSampleTest {
         assertFalse(SteamControllerInput.deferPadDown(false, false, true));
         assertFalse(SteamControllerInput.deferPadDown(true, true, false));
     }
+
+    @Test public void rumbleLimitsRespectTheChosenDuration() {
+        assertEquals(60000, SteamControllerInput.rumbleHoldMs(0, true));
+        assertEquals(500, SteamControllerInput.rumbleHoldMs(0, false));
+        assertEquals(250, SteamControllerInput.rumbleHoldMs(250, true));
+        assertEquals(2000, SteamControllerInput.rumbleHoldMs(2000, false));
+    }
 }

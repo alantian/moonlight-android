@@ -668,7 +668,7 @@ Do not connect the same controller by USB and Bluetooth at the same time.
 | **Steam Controller gyro and accelerometer** | on | Sends motion to the host for gyro aiming. Turn off if motion misbehaves. |
 | **Trackpads as DualShock touchpad halves** | on | For hosts that emulate a DualShock 4 (one touchpad): the left pad drives its left half, the right pad its right half. Turn off for hosts with Steam Controller support, which take two separate touchpads. |
 | **Grip buttons (L4 L5 R4 R5)** | Paddles 1–4 (Xbox Elite style) | What the four back grips send. A DualShock host drops paddles; choose **DualShock extras: L4 Share, R4 touchpad click, L5 L3, R5 R3** there, or **Off**. |
-| **Rumble hold limit** | 0.5 s | How long a rumble keeps going when the host never sends "stop". Raise it, or choose **Until the host says stop**, if long rumbles are cut short. |
+| **Rumble hold limit** | 0.5 s | If long rumbles are cut short, choose **Until the host says stop**. Game rumble then lasts up to 60 s after the last command. Native Steam haptics stop after 0.5 s without a refresh. A shorter explicit limit applies to both. |
 | **Stretch sticks to a full circle** | off | Turn on only if a stick cannot reach the edge in some direction. |
 
 **Bluetooth-only settings** (available once **Steam Controller (2026) over Bluetooth** is on):
