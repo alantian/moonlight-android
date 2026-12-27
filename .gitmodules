@@ -6,3 +6,6 @@
 	path = app/src/main/jni/moonlight-pyrowave
 	url = https://github.com/alantian/moonlight-pyrowave.git
 	branch = vibe
+[submodule "app/src/main/jni/moonlight-core/mini-sps-patcher"]
+	path = app/src/main/jni/moonlight-core/mini-sps-patcher
+	url = https://github.com/cgutman/mini-sps-patcher.git

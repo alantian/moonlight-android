@@ -76,40 +76,85 @@ static bool AudioPassthrough;
 // Large enough for any AC-3/E-AC-3 access unit from Vibeshine (<= 4096 bytes)
 #define ENCODED_AUDIO_BUFFER_SIZE 8192
 
-void DetachThread(void* context) {
+static void DetachThread(void* context) {
+    (void)context;
     (*JVM)->DetachCurrentThread(JVM);
 }
 
-void JniEnvKeyInit(void) {
+static void JniEnvKeyInit(void) {
     // Create a TLS slot for the JNIEnv. We aren't in
     // a pthread during init, so we must wait until we
     // are to initialize this.
-    pthread_key_create(&JniEnvKey, DetachThread);
+    if (pthread_key_create(&JniEnvKey, DetachThread) != 0) {
+        __android_log_print(ANDROID_LOG_FATAL, "moonlight-core", "pthread_key_create failed");
+        abort();
+    }
 }
 
-JNIEnv* GetThreadEnv(void) {
-    JNIEnv* env;
+static JNIEnv* GetThreadEnv(void) {
+    JNIEnv* env = NULL;
 
     // First check if this is already attached to the JVM
-    if ((*JVM)->GetEnv(JVM, (void**)&env, JNI_VERSION_1_4) == JNI_OK) {
+    jint status = (*JVM)->GetEnv(JVM, (void**)&env, JNI_VERSION_1_4);
+    if (status == JNI_OK) {
         return env;
+    }
+    if (status != JNI_EDETACHED) {
+        __android_log_print(ANDROID_LOG_FATAL, "moonlight-core", "GetEnv failed: %d", status);
+        return NULL;
     }
 
     // Create the TLS slot now that we're safely in a pthread
     pthread_once(&JniEnvKeyInitOnce, JniEnvKeyInit);
 
-    // Try the TLS to see if we already have a JNIEnv
-    env = pthread_getspecific(JniEnvKey);
-    if (env)
-        return env;
-
     // This is the thread's first JNI call, so attach now
-    (*JVM)->AttachCurrentThread(JVM, &env, NULL);
+    if ((*JVM)->AttachCurrentThread(JVM, &env, NULL) != JNI_OK) {
+        __android_log_print(ANDROID_LOG_FATAL, "moonlight-core", "AttachCurrentThread failed");
+        return NULL;
+    }
 
     // Write our JNIEnv to TLS, so we detach before dying
     pthread_setspecific(JniEnvKey, env);
 
     return env;
+}
+
+static bool HandleNativeThreadException(JNIEnv* env) {
+    if (!(*env)->ExceptionCheck(env)) {
+        return false;
+    }
+
+    // Only detach threads that we attached via GetThreadEnv(). Clear the TLS slot
+    // before detaching so a surviving thread neither reuses a stale JNIEnv* nor
+    // double-detaches in DetachThread() on exit.
+    pthread_once(&JniEnvKeyInitOnce, JniEnvKeyInit);
+    if (pthread_getspecific(JniEnvKey) != NULL) {
+        pthread_setspecific(JniEnvKey, NULL);
+
+        // Detaching with a pending exception dispatches it to the thread's
+        // UncaughtExceptionHandler on Android ART (typically crashing the app
+        // with a clean Java stack trace).
+        (*JVM)->DetachCurrentThread(JVM);
+    }
+    return true;
+}
+
+static void CallStaticVoidPreservingException(JNIEnv* env, jmethodID method) {
+    jthrowable pending = (*env)->ExceptionOccurred(env);
+    if (pending != NULL) {
+        (*env)->ExceptionClear(env);
+    }
+
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, method);
+
+    if (pending != NULL) {
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionDescribe(env);
+            (*env)->ExceptionClear(env);
+        }
+        (*env)->Throw(env, pending);
+        (*env)->DeleteLocalRef(env, pending);
+    }
 }
 
 void BridgeClLogMessage(const char* format, ...);
@@ -155,12 +200,16 @@ int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* 
     JNIEnv* env = GetThreadEnv();
     int err;
 
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
+        return -1;
+    }
     // A new stream starts a new capture-latency history
     CaptureLatencyReset();
 
     err = (*env)->CallStaticIntMethod(env, GlobalBridgeClass, BridgeDrSetupMethod, videoFormat, width, height, redrawRate);
     if ((*env)->ExceptionCheck(env)) {
-        // This is called on a Java thread, so it's safe to return
+        // Leave the exception pending; subsequent Java-thread callbacks guard against it
+        // or preserve it across teardown until returning to Java.
         return -1;
     }
     else if (err != 0) {
@@ -172,7 +221,17 @@ int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* 
     PyroWaveLossWarningReset();
 
     // Use a 32K frame buffer that will increase if needed
-    DecodedFrameBuffer = (*env)->NewGlobalRef(env, (*env)->NewByteArray(env, 32768));
+    jbyteArray localBuf = (*env)->NewByteArray(env, 32768);
+    if (localBuf == NULL) {
+        CallStaticVoidPreservingException(env, BridgeDrCleanupMethod);
+        return -1;
+    }
+    DecodedFrameBuffer = (*env)->NewGlobalRef(env, localBuf);
+    (*env)->DeleteLocalRef(env, localBuf);
+    if (DecodedFrameBuffer == NULL) {
+        CallStaticVoidPreservingException(env, BridgeDrCleanupMethod);
+        return -1;
+    }
 
     return 0;
 }
@@ -180,31 +239,59 @@ int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* 
 void BridgeDrStart(void) {
     JNIEnv* env = GetThreadEnv();
 
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
+        return;
+    }
+
     (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeDrStartMethod);
 }
 
 void BridgeDrStop(void) {
     JNIEnv* env = GetThreadEnv();
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeDrStopMethod);
+    if (env == NULL) {
+        return;
+    }
+
+    CallStaticVoidPreservingException(env, BridgeDrStopMethod);
 }
 
 void BridgeDrCleanup(void) {
     JNIEnv* env = GetThreadEnv();
 
-    (*env)->DeleteGlobalRef(env, DecodedFrameBuffer);
+    if (env == NULL) {
+        return;
+    }
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeDrCleanupMethod);
+    (*env)->DeleteGlobalRef(env, DecodedFrameBuffer);
+    DecodedFrameBuffer = NULL;
+
+    CallStaticVoidPreservingException(env, BridgeDrCleanupMethod);
 }
 
 int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     JNIEnv* env = GetThreadEnv();
     int ret;
 
+    if (env == NULL) {
+        return DR_OK;
+    }
+
     // Increase the size of our frame data buffer if our frame won't fit
     if ((*env)->GetArrayLength(env, DecodedFrameBuffer) < decodeUnit->fullLength) {
+        jbyteArray newLocalBuf = (*env)->NewByteArray(env, decodeUnit->fullLength);
+        if (newLocalBuf == NULL) {
+            HandleNativeThreadException(env);
+            return DR_OK;
+        }
+        jbyteArray newGlobalBuf = (*env)->NewGlobalRef(env, newLocalBuf);
+        (*env)->DeleteLocalRef(env, newLocalBuf);
+        if (newGlobalBuf == NULL) {
+            HandleNativeThreadException(env);
+            return DR_OK;
+        }
         (*env)->DeleteGlobalRef(env, DecodedFrameBuffer);
-        DecodedFrameBuffer = (*env)->NewGlobalRef(env, (*env)->NewByteArray(env, decodeUnit->fullLength));
+        DecodedFrameBuffer = newGlobalBuf;
     }
 
     PLENTRY currentEntry;
@@ -242,14 +329,16 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
         if (visible != PyroWaveLossWarningVisible) {
             PyroWaveLossWarningVisible = visible;
             jstring message = (*env)->NewStringUTF(env, PyroWaveLossWarningMessage());
+            if (message == NULL) {
+                HandleNativeThreadException(env);
+                return DR_OK;
+            }
             (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClPyroWaveLossWarningMethod,
                                          (jboolean)visible, message);
             if (message != NULL) {
                 (*env)->DeleteLocalRef(env, message);
             }
-            if ((*env)->ExceptionCheck(env)) {
-                // We will crash here
-                (*JVM)->DetachCurrentThread(JVM);
+            if (HandleNativeThreadException(env)) {
                 return DR_OK;
             }
         }
@@ -299,10 +388,8 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
                                               decodeUnit->frameNumber, decodeUnit->frameType, (jchar)decodeUnit->frameHostProcessingLatency,
                                               (jlong)decodeUnit->receiveTimeUs, (jlong)decodeUnit->enqueueTimeUs, (jlong)decodeUnit->presentationTimeUs,
                                               (jlong)0, NULL, 0, PARTIAL_KIND_NONE);
-            if ((*env)->ExceptionCheck(env)) {
-                // We will crash here
+            if (HandleNativeThreadException(env)) {
                 free(packets);
-                (*JVM)->DetachCurrentThread(JVM);
                 return DR_OK;
             }
             else if (ret != DR_OK) {
@@ -344,9 +431,7 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     if (packetMap != NULL) {
         (*env)->DeleteLocalRef(env, packetMap);
     }
-    if ((*env)->ExceptionCheck(env)) {
-        // We will crash here
-        (*JVM)->DetachCurrentThread(JVM);
+    if (HandleNativeThreadException(env)) {
         return DR_OK;
     }
     else {
@@ -357,6 +442,10 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
 int BridgeArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusConfig, void* context, int flags) {
     JNIEnv* env = GetThreadEnv();
     int err;
+
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
+        return -1;
+    }
 
     AudioPassthrough = LiGetNegotiatedAudioCodec() != AUDIO_CODEC_OPUS;
     if (AudioPassthrough) {
@@ -375,8 +464,7 @@ int BridgeArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusCon
             }
             if (EncodedAudioBuffer == NULL) {
                 // Release the passthrough AudioTrack; no cleanup callback follows a failed init
-                (*env)->ExceptionClear(env);
-                (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArCleanupMethod);
+                CallStaticVoidPreservingException(env, BridgeArCleanupMethod);
                 AudioPassthrough = false;
                 return -1;
             }
@@ -386,7 +474,8 @@ int BridgeArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusCon
 
     err = (*env)->CallStaticIntMethod(env, GlobalBridgeClass, BridgeArInitMethod, audioConfiguration, opusConfig->sampleRate, opusConfig->samplesPerFrame);
     if ((*env)->ExceptionCheck(env)) {
-        // This is called on a Java thread, so it's safe to return
+        // Leave the exception pending; subsequent Java-thread callbacks guard against it
+        // or preserve it across teardown until returning to Java.
         err = -1;
     }
     if (err == 0) {
@@ -398,12 +487,26 @@ int BridgeArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusCon
                                                   opusConfig->mapping,
                                                   &err);
         if (Decoder == NULL) {
-            (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArCleanupMethod);
+            CallStaticVoidPreservingException(env, BridgeArCleanupMethod);
             return -1;
         }
 
         // We know ahead of time what the buffer size will be for decoded audio, so pre-allocate it
-        DecodedAudioBuffer = (*env)->NewGlobalRef(env, (*env)->NewShortArray(env, opusConfig->channelCount * opusConfig->samplesPerFrame));
+        jshortArray localBuf = (*env)->NewShortArray(env, opusConfig->channelCount * opusConfig->samplesPerFrame);
+        if (localBuf == NULL) {
+            opus_multistream_decoder_destroy(Decoder);
+            Decoder = NULL;
+            CallStaticVoidPreservingException(env, BridgeArCleanupMethod);
+            return -1;
+        }
+        DecodedAudioBuffer = (*env)->NewGlobalRef(env, localBuf);
+        (*env)->DeleteLocalRef(env, localBuf);
+        if (DecodedAudioBuffer == NULL) {
+            opus_multistream_decoder_destroy(Decoder);
+            Decoder = NULL;
+            CallStaticVoidPreservingException(env, BridgeArCleanupMethod);
+            return -1;
+        }
     }
 
     return err;
@@ -412,35 +515,56 @@ int BridgeArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusCon
 void BridgeArStart(void) {
     JNIEnv* env = GetThreadEnv();
 
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
+        return;
+    }
+
     (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArStartMethod);
 }
 
 void BridgeArStop(void) {
     JNIEnv* env = GetThreadEnv();
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArStopMethod);
+    if (env == NULL) {
+        return;
+    }
+
+    CallStaticVoidPreservingException(env, BridgeArStopMethod);
 }
 
 void BridgeArCleanup() {
     JNIEnv* env = GetThreadEnv();
 
     if (AudioPassthrough) {
+        if (env == NULL) {
+            return;
+        }
         (*env)->DeleteGlobalRef(env, EncodedAudioBuffer);
         EncodedAudioBuffer = NULL;
         AudioPassthrough = false;
-        (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArCleanupMethod);
+        CallStaticVoidPreservingException(env, BridgeArCleanupMethod);
         return;
     }
 
     opus_multistream_decoder_destroy(Decoder);
+    Decoder = NULL;
+
+    if (env == NULL) {
+        return;
+    }
 
     (*env)->DeleteGlobalRef(env, DecodedAudioBuffer);
+    DecodedAudioBuffer = NULL;
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArCleanupMethod);
+    CallStaticVoidPreservingException(env, BridgeArCleanupMethod);
 }
 
 void BridgeArDecodeAndPlaySample(char* sampleData, int sampleLength) {
     JNIEnv* env = GetThreadEnv();
+
+    if (env == NULL) {
+        return;
+    }
 
     if (AudioPassthrough) {
         // A lost frame (NULL) is skipped; the sink handles the gap.
@@ -450,14 +574,15 @@ void BridgeArDecodeAndPlaySample(char* sampleData, int sampleLength) {
 
         (*env)->SetByteArrayRegion(env, EncodedAudioBuffer, 0, sampleLength, (const jbyte*)sampleData);
         (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArPlayEncodedSampleMethod, EncodedAudioBuffer, sampleLength);
-        if ((*env)->ExceptionCheck(env)) {
-            // We will crash here
-            (*JVM)->DetachCurrentThread(JVM);
-        }
+        HandleNativeThreadException(env);
         return;
     }
 
     jshort* decodedData = (*env)->GetPrimitiveArrayCritical(env, DecodedAudioBuffer, NULL);
+    if (decodedData == NULL) {
+        HandleNativeThreadException(env);
+        return;
+    }
 
     int decodeLen = opus_multistream_decode(Decoder,
                                             (const unsigned char*)sampleData,
@@ -470,10 +595,7 @@ void BridgeArDecodeAndPlaySample(char* sampleData, int sampleLength) {
         (*env)->ReleasePrimitiveArrayCritical(env, DecodedAudioBuffer, decodedData, 0);
 
         (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArPlaySampleMethod, DecodedAudioBuffer);
-        if ((*env)->ExceptionCheck(env)) {
-            // We will crash here
-            (*JVM)->DetachCurrentThread(JVM);
-        }
+        HandleNativeThreadException(env);
     }
     else {
         // We can abort here to avoid the copy back since no data was modified
@@ -484,11 +606,19 @@ void BridgeArDecodeAndPlaySample(char* sampleData, int sampleLength) {
 void BridgeClStageStarting(int stage) {
     JNIEnv* env = GetThreadEnv();
 
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
+        return;
+    }
+
     (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClStageStartingMethod, stage);
 }
 
 void BridgeClStageComplete(int stage) {
     JNIEnv* env = GetThreadEnv();
+
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
+        return;
+    }
 
     (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClStageCompleteMethod, stage);
 }
@@ -496,11 +626,19 @@ void BridgeClStageComplete(int stage) {
 void BridgeClStageFailed(int stage, int errorCode) {
     JNIEnv* env = GetThreadEnv();
 
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
+        return;
+    }
+
     (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClStageFailedMethod, stage, errorCode);
 }
 
 void BridgeClConnectionStarted(void) {
     JNIEnv* env = GetThreadEnv();
+
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
+        return;
+    }
 
     (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClConnectionStartedMethod);
 }
@@ -508,39 +646,45 @@ void BridgeClConnectionStarted(void) {
 void BridgeClConnectionTerminated(int errorCode) {
     JNIEnv* env = GetThreadEnv();
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClConnectionTerminatedMethod, errorCode);
-    if ((*env)->ExceptionCheck(env)) {
-        // We will crash here
-        (*JVM)->DetachCurrentThread(JVM);
+    if (env == NULL) {
+        return;
     }
+
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClConnectionTerminatedMethod, errorCode);
+    HandleNativeThreadException(env);
 }
 
 void BridgeClRumble(unsigned short controllerNumber, unsigned short lowFreqMotor, unsigned short highFreqMotor) {
     JNIEnv* env = GetThreadEnv();
 
+    if (env == NULL) {
+        return;
+    }
+
     // The seemingly redundant short casts are required in order to convert the unsigned short to a signed short.
     // If we leave it as an unsigned short, CheckJNI will fail when the value exceeds 32767. The cast itself is
     // fine because the Java code treats the value as unsigned even though it's stored in a signed type.
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClRumbleMethod, controllerNumber, (short)lowFreqMotor, (short)highFreqMotor);
-    if ((*env)->ExceptionCheck(env)) {
-        // We will crash here
-        (*JVM)->DetachCurrentThread(JVM);
-    }
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClRumbleMethod, (jshort)controllerNumber, (jshort)lowFreqMotor, (jshort)highFreqMotor);
+    HandleNativeThreadException(env);
 }
 
 void BridgeClConnectionStatusUpdate(int connectionStatus) {
     JNIEnv* env = GetThreadEnv();
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClConnectionStatusUpdateMethod, connectionStatus);
-    if ((*env)->ExceptionCheck(env)) {
-        // We will crash here
-        (*JVM)->DetachCurrentThread(JVM);
+    if (env == NULL) {
         return;
     }
+
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClConnectionStatusUpdateMethod, connectionStatus);
+    HandleNativeThreadException(env);
 }
 
 void BridgeClSetHdrMode(bool enabled) {
     JNIEnv* env = GetThreadEnv();
+
+    if (env == NULL) {
+        return;
+    }
 
     jbyteArray hdrMetadataByteArray = NULL;
     SS_HDR_METADATA hdrMetadata;
@@ -548,83 +692,85 @@ void BridgeClSetHdrMode(bool enabled) {
     // Check if HDR metadata was provided
     if (enabled && LiGetHdrMetadata(&hdrMetadata)) {
         hdrMetadataByteArray = (*env)->NewByteArray(env, sizeof(SS_HDR_METADATA));
+        if (hdrMetadataByteArray == NULL) {
+            HandleNativeThreadException(env);
+            return;
+        }
         (*env)->SetByteArrayRegion(env, hdrMetadataByteArray, 0, sizeof(SS_HDR_METADATA), (jbyte*)&hdrMetadata);
     }
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetHdrModeMethod, enabled, hdrMetadataByteArray);
-    if ((*env)->ExceptionCheck(env)) {
-        // We will crash here
-        (*JVM)->DetachCurrentThread(JVM);
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetHdrModeMethod, (jboolean)(enabled ? JNI_TRUE : JNI_FALSE), hdrMetadataByteArray);
+    if (hdrMetadataByteArray != NULL) {
+        (*env)->DeleteLocalRef(env, hdrMetadataByteArray);
     }
+    HandleNativeThreadException(env);
 }
 
 void BridgeClRumbleTriggers(unsigned short controllerNumber, unsigned short leftTrigger, unsigned short rightTrigger) {
     JNIEnv* env = GetThreadEnv();
 
+    if (env == NULL) {
+        return;
+    }
+
     // The seemingly redundant short casts are required in order to convert the unsigned short to a signed short.
     // If we leave it as an unsigned short, CheckJNI will fail when the value exceeds 32767. The cast itself is
     // fine because the Java code treats the value as unsigned even though it's stored in a signed type.
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClRumbleTriggersMethod, controllerNumber, (short)leftTrigger, (short)rightTrigger);
-    if ((*env)->ExceptionCheck(env)) {
-        // We will crash here
-        (*JVM)->DetachCurrentThread(JVM);
-    }
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClRumbleTriggersMethod, (jshort)controllerNumber, (jshort)leftTrigger, (jshort)rightTrigger);
+    HandleNativeThreadException(env);
 }
 
 void BridgeClSetMotionEventState(uint16_t controllerNumber, uint8_t motionType, uint16_t reportRateHz) {
     JNIEnv* env = GetThreadEnv();
 
-    // Varargs to a Java short: pass real shorts so CheckJNI accepts values >= 0x8000.
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetMotionEventStateMethod,
-                                 (short)controllerNumber, motionType, (short)reportRateHz);
-    if ((*env)->ExceptionCheck(env)) {
-        // We will crash here
-        (*JVM)->DetachCurrentThread(JVM);
+    if (env == NULL) {
+        return;
     }
+
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetMotionEventStateMethod, (jshort)controllerNumber, (jbyte)motionType, (jshort)reportRateHz);
+    HandleNativeThreadException(env);
 }
 
 void BridgeClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t b) {
     JNIEnv* env = GetThreadEnv();
 
-    // These jbyte casts are necessary to satisfy CheckJNI
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetControllerLEDMethod, controllerNumber, (jbyte)r, (jbyte)g, (jbyte)b);
-    if ((*env)->ExceptionCheck(env)) {
-        // We will crash here
-        (*JVM)->DetachCurrentThread(JVM);
+    if (env == NULL) {
+        return;
     }
+
+    // These jbyte casts are necessary to satisfy CheckJNI
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetControllerLEDMethod, (jshort)controllerNumber, (jbyte)r, (jbyte)g, (jbyte)b);
+    HandleNativeThreadException(env);
 }
 
 void BridgeClSteamHaptic(uint16_t controllerNumber, uint8_t length, const uint8_t *report) {
     JNIEnv* env = GetThreadEnv();
+    if (env == NULL) {
+        return;
+    }
 
     jbyteArray array = (*env)->NewByteArray(env, length);
     if (array == NULL) {
-        if ((*env)->ExceptionCheck(env)) {
-            // We will crash here
-            (*JVM)->DetachCurrentThread(JVM);
-        }
+        HandleNativeThreadException(env);
         return;
     }
     (*env)->SetByteArrayRegion(env, array, 0, length, (const jbyte*)report);
     (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSteamHapticMethod, (short)controllerNumber, array);
     (*env)->DeleteLocalRef(env, array);
-    if ((*env)->ExceptionCheck(env)) {
-        // We will crash here
-        (*JVM)->DetachCurrentThread(JVM);
-    }
+    HandleNativeThreadException(env);
 }
 
 void BridgeClSteamSettings(uint16_t controllerNumber, uint8_t command, uint8_t count, const uint8_t *triples) {
     JNIEnv* env = GetThreadEnv();
+    if (env == NULL) {
+        return;
+    }
 
     // Only the triples the write carries: the common-c layer bounded count already.
     jsize length = (jsize)count * 3;
     jbyteArray array = (*env)->NewByteArray(env, length);
     if (array == NULL) {
-        if ((*env)->ExceptionCheck(env)) {
-            // We will crash here
-            (*JVM)->DetachCurrentThread(JVM);
-        }
+        HandleNativeThreadException(env);
         return;
     }
     if (length != 0) {
@@ -632,10 +778,7 @@ void BridgeClSteamSettings(uint16_t controllerNumber, uint8_t command, uint8_t c
     }
     (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSteamSettingsMethod, (short)controllerNumber, (jbyte)command, array);
     (*env)->DeleteLocalRef(env, array);
-    if ((*env)->ExceptionCheck(env)) {
-        // We will crash here
-        (*JVM)->DetachCurrentThread(JVM);
-    }
+    HandleNativeThreadException(env);
 }
 
 // Vibepollo/Vibeshine controller haptic PCM (0x5601): 48 kHz S16LE stereo actuator frames for
@@ -649,13 +792,13 @@ void BridgeClControllerHaptics(uint16_t controllerNumber, uint32_t sequence, con
     }
 
     JNIEnv* env = GetThreadEnv();
+    if (env == NULL) {
+        return;
+    }
     (*env)->SetByteArrayRegion(env, HapticsPcmBuffer, 0, (jsize)frames * ML_HAPTICS_FRAME_BYTES, (const jbyte*)pcm);
     (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClControllerHapticsMethod,
                                  (short)controllerNumber, HapticsPcmBuffer, (jint)frames);
-    if ((*env)->ExceptionCheck(env)) {
-        // We will crash here
-        (*JVM)->DetachCurrentThread(JVM);
-    }
+    HandleNativeThreadException(env);
 }
 
 // Vibeshine controller speaker PCM (0x5602): 48 kHz S16LE stereo speaker frames for the
@@ -670,14 +813,14 @@ void BridgeClControllerSpeakerPcm(uint16_t controllerNumber, uint64_t speakerOwn
     }
 
     JNIEnv* env = GetThreadEnv();
+    if (env == NULL) {
+        return;
+    }
     (*env)->SetByteArrayRegion(env, SpeakerPcmBuffer, 0, (jsize)frames * ML_SPEAKER_PCM_FRAME_BYTES, (const jbyte*)pcm);
     (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClControllerSpeakerPcmMethod,
                                  (short)controllerNumber, (jlong)speakerOwner, (jint)generation, (jint)sequence,
                                  (jlong)samplePosition, (jshort)flags, SpeakerPcmBuffer, (jint)frames);
-    if ((*env)->ExceptionCheck(env)) {
-        // We will crash here
-        (*JVM)->DetachCurrentThread(JVM);
-    }
+    HandleNativeThreadException(env);
 }
 
 void BridgeClLogMessage(const char* format, ...) {
