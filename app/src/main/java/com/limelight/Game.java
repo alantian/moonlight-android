@@ -762,12 +762,26 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     @Override
+    public void onPointerCaptureChanged(boolean hasCapture) {
+        if (!hasCapture && controllerHandler != null) {
+            controllerHandler.releaseSystemTouchpads();
+        }
+        if (inputCaptureProvider != null) {
+            inputCaptureProvider.onPointerCaptureChanged(hasCapture);
+        }
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
 
         // We can't guarantee the state of modifiers keys which may have
         // lifted while focus was not on us. Clear the modifier state.
         this.modifierFlags = 0;
+
+        if (!hasFocus && controllerHandler != null) {
+            controllerHandler.releaseSystemTouchpads();
+        }
 
         // With Android native pointer capture, capture is lost when focus is lost,
         // so it must be requested again when focus is regained.
@@ -1186,6 +1200,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
         }
         else {
+            controllerHandler.releaseSystemTouchpads();
             inputCaptureProvider.disableCapture();
         }
 
