@@ -245,11 +245,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         // 0% is a true zero: stick values are passed through untouched, so the host sees the
         // same values the controller reports. Android only delivers axis events on change, so
         // a resting stick that sits a step off-centre does not cause a stream of packets.
-        if (deadzonePercentage < 0) {
-            deadzonePercentage = 0;
-        }
-
-        this.stickDeadzone = (double)deadzonePercentage / 100.0;
+        this.stickDeadzone = innerStickRadius(deadzonePercentage);
         this.stickOuterDeadzone = prefConfig.stickOuterDeadzonePercentage / 100f;
         this.userTriggerDeadzone = prefConfig.triggerDeadzonePercentage < 0 ?
                 -1f : prefConfig.triggerDeadzonePercentage / 100f;
@@ -1887,6 +1883,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         // Reinitialize our cached Vector2d object
         inputVector.initialize(x, y);
         return inputVector;
+    }
+
+    static double innerStickRadius(int percentage) {
+        return Math.max(0, percentage) / 100.0;
     }
 
     private void handleDeadZone(Vector2d stickVector, float deadzoneRadius) {
