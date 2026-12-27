@@ -62,6 +62,9 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     private SpinnerDialog blockingLoadSpinner;
     private String lastRawApplist;
     private int lastRunningAppId;
+    private AbsListView appListView;
+    private boolean initialFocusPending;
+    private boolean hostStatusReady;
     private boolean suspendGridUpdates;
     private boolean inForeground;
     private boolean showHiddenApps;
@@ -238,6 +241,16 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
                     return;
                 }
 
+                if (details.state == ComputerDetails.State.ONLINE && details.pairState == PairingManager.PairState.PAIRED) {
+                    runOnUiThread(() -> {
+                        if (!hostStatusReady && inForeground && !isFinishing()) {
+                            PreferenceConfiguration.setLastPcUuid(AppView.this, details.uuid);
+                            hostStatusReady = true;
+                            focusRunningApp();
+                        }
+                    });
+                }
+
                 // App list is the same or empty
                 if (details.rawAppList == null || details.rawAppList.equals(lastRawApplist)) {
 
@@ -311,6 +324,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
 
         showHiddenApps = getIntent().getBooleanExtra(SHOW_HIDDEN_APPS_EXTRA, false);
         uuidString = getIntent().getStringExtra(UUID_EXTRA);
+        initialFocusPending = savedInstanceState == null;
 
         SharedPreferences hiddenAppsPrefs = getSharedPreferences(HIDDEN_APPS_PREF_FILENAME, MODE_PRIVATE);
         for (String hiddenAppIdStr : hiddenAppsPrefs.getStringSet(uuidString, new HashSet<String>())) {
@@ -806,6 +820,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
 
                 if (updated) {
                     appGridAdapter.notifyDataSetChanged();
+                    focusRunningApp();
                 }
             }
         });
@@ -818,7 +833,29 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
     }
 
     @Override
+    public void onUserInteraction() {
+        initialFocusPending = false;
+        super.onUserInteraction();
+    }
+
+    // Select once, only after both the grid and the host status are available.
+    private void focusRunningApp() {
+        if (!initialFocusPending || !hostStatusReady || appListView == null || appGridAdapter.getCount() == 0) return;
+        initialFocusPending = false;
+        int selected = 0;
+        for (int i = 0; i < appGridAdapter.getCount(); i++) {
+            AppObject item = (AppObject) appGridAdapter.getItem(i);
+            if (computer.runningGameId != 0 && item.app.getAppId() == computer.runningGameId) {
+                selected = i;
+                break;
+            }
+        }
+        if (!appListView.isInTouchMode()) appListView.setSelection(selected);
+    }
+
+    @Override
     public void receiveAbsListView(AbsListView listView) {
+        appListView = listView;
         listView.setAdapter(appGridAdapter);
         listView.setOnItemClickListener(new OnItemClickListener() {
             @Override
@@ -849,6 +886,7 @@ public class AppView extends Activity implements AdapterFragmentCallbacks {
         UiHelper.applyStatusBarPadding(listView);
         registerForContextMenu(listView);
         listView.requestFocus();
+        focusRunningApp();
     }
 
     public static class AppObject {

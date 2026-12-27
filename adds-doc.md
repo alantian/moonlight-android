@@ -880,3 +880,11 @@ frozen picture, that status says where the frames stop. Turned on during a strea
 with the next stream; turned off during a stream, they stop at once.
 
 Turn **Enable debug logging** off again when you are done.
+
+## Open last PC on startup
+
+In Settings > UI Settings, turn on **Open last PC on startup** (off by default).
+Opening Moonlight from the launcher then opens the app list of the last PC you browsed or streamed
+from if it is paired and online within six seconds. Press Back to return to the PC list.
+Moonlight never wakes a PC or starts a game for this option. Shortcuts, links and your own
+navigation take priority. With a controller the running app is selected first when available.

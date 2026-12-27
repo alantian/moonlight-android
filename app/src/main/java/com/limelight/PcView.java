@@ -74,6 +74,8 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     private PcGridAdapter pcGridAdapter;
     private ShortcutHelper shortcutHelper;
     private ComputerManagerService.ComputerManagerBinder managerBinder;
+    private final StartupPcSelection startupPc = new StartupPcSelection();
+    private ComputerDetails pendingPc;
     private boolean freezeUpdates, runningPolling, inForeground, completeOnCreateCalled;
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         public void onServiceConnected(ComponentName className, IBinder binder) {
@@ -211,6 +213,14 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        Intent launch = getIntent();
+        if (savedInstanceState == null && Intent.ACTION_MAIN.equals(launch.getAction()) &&
+                launch.getData() == null && !launch.hasExtra(AppView.UUID_EXTRA) &&
+                !launch.hasExtra(AppView.NAME_EXTRA) && !launch.hasExtra(Game.EXTRA_APP_ID) &&
+                !launch.hasExtra(Game.EXTRA_APP_NAME) && !Game.isStreamActive()) {
+            startupPc.arm(PreferenceConfiguration.getPcUuidToOpen(this), android.os.SystemClock.elapsedRealtime());
+        }
+
         if (savedInstanceState != null) {
             exportHostUuid = savedInstanceState.getString(STATE_EXPORT_UUID);
             exportHostName = savedInstanceState.getString(STATE_EXPORT_NAME);
@@ -276,6 +286,27 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         initializeViews();
     }
 
+    private void tryStartupPc() {
+        if (pendingPc == null || !inForeground || freezeUpdates || isFinishing() || isDestroyed() ||
+                managerBinder == null || !hasWindowFocus() || Game.isStreamActive()) return;
+        if (startupPc.take(pendingPc.uuid, pendingPc.state, pendingPc.pairState,
+                pendingPc.activeAddress != null, android.os.SystemClock.elapsedRealtime())) {
+            doAppList(pendingPc, false, false);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) tryStartupPc();
+    }
+
+    @Override
+    public void onUserInteraction() {
+        startupPc.cancel();
+        super.onUserInteraction();
+    }
+
     private void startComputerUpdates() {
         // Only allow polling to start if we're bound to CMS, polling is not already running,
         // and our activity is in the foreground.
@@ -289,6 +320,10 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                             @Override
                             public void run() {
                                 updateComputer(details);
+                                if (startupPc.matches(details.uuid)) {
+                                    pendingPc = details;
+                                    tryStartupPc();
+                                }
                             }
                         });
 
@@ -439,6 +474,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
     @Override
     protected void onPause() {
+        startupPc.cancel();
         super.onPause();
 
         inForeground = false;
