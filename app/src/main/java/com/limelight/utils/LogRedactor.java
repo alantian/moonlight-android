@@ -27,14 +27,14 @@ public final class LogRedactor {
     private static final Pattern LIVE_PAIRING = Pattern.compile(
             "\\b(salt|clientcert|clientchallenge|serverchallengeresp|clientpairingsecret)=[0-9A-Fa-f]+");
     // The client unique id and one-time request tokens (power actions, PyroWave probe)
-    private static final Pattern LIVE_ID_TOKEN = Pattern.compile("\\b(uniqueid|token)=[^&\\s\"']+");
+    private static final Pattern LIVE_ID_TOKEN = Pattern.compile("\\b(uniqueid|token|sleeptoken)=[^&\\s\"']+", Pattern.CASE_INSENSITIVE);
 
     // ---- Export (also applied to the live log: pairing responses are logged in debug mode) ----
     private static final Pattern EXPORT_PARAMS = Pattern.compile(
-            "\\b(salt|clientcert|clientchallenge|serverchallengeresp|clientpairingsecret|rikey|rikeyid|pin|uniqueid|token)=[^&\\s\"']+",
+            "\\b(salt|clientcert|clientchallenge|serverchallengeresp|clientpairingsecret|rikey|rikeyid|pin|uniqueid|token|sleeptoken)=[^&\\s\"']+",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern XML_SECRETS = Pattern.compile(
-            "<(plaincert|challengeresponse|pairingsecret|encodedcipher|secret)>[^<]*</",
+            "<(plaincert|challengeresponse|pairingsecret|encodedcipher|secret|sleeptoken|token)>[^<]*(?=</|\\z)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern IPV4 = Pattern.compile(
             "(?<![\\d.])(?:(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(?![\\d.])");
@@ -74,7 +74,7 @@ public final class LogRedactor {
         text = LIVE_RIKEYID.matcher(text).replaceAll("&rikeyid=REDACTED");
         text = LIVE_PAIRING.matcher(text).replaceAll("$1=REDACTED");
         text = LIVE_ID_TOKEN.matcher(text).replaceAll("$1=REDACTED");
-        text = XML_SECRETS.matcher(text).replaceAll("<$1>REDACTED</");
+        text = XML_SECRETS.matcher(text).replaceAll("<$1>REDACTED");
         return replaceUniqueId(text);
     }
 
@@ -82,7 +82,7 @@ public final class LogRedactor {
     public static String redactForExport(String input) {
         FileState state = new FileState(false);
         String text = redactSecretsForExport(input);
-        text = XML_SECRETS.matcher(text).replaceAll("<$1>REDACTED</");
+        text = XML_SECRETS.matcher(text).replaceAll("<$1>REDACTED");
         text = replaceStage("", text, MAC, state::mac);
         text = replaceStage("", text, IPV6, state::ipv6);
         return replaceStage("", text, IPV4, state::ipv4);
@@ -112,7 +112,7 @@ public final class LogRedactor {
     }
 
     private static final Pattern OPEN_XML_SECRET = Pattern.compile(
-            "<(plaincert|challengeresponse|pairingsecret|encodedcipher|secret)>[^<]*\\z",
+            "<(plaincert|challengeresponse|pairingsecret|encodedcipher|secret|sleeptoken|token)>[^<]*\\z",
             Pattern.CASE_INSENSITIVE);
     // A record never grows beyond this while waiting for a secret element to close
     private static final int MAX_RECORD_CHARS = 4 * 1024 * 1024;
@@ -143,7 +143,7 @@ public final class LogRedactor {
                     continue;
                 }
                 if (record.length() > 0) {
-                    String text = XML_SECRETS.matcher(record).replaceAll("<$1>REDACTED</");
+                    String text = XML_SECRETS.matcher(record).replaceAll("<$1>REDACTED");
                     record.setLength(0);
                     String macInput = text;
                     text = replaceStage(context[0], text, MAC, state::mac);
