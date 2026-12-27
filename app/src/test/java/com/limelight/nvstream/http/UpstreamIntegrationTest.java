@@ -15,6 +15,14 @@ import static org.junit.Assert.*;
 
 public class UpstreamIntegrationTest {
     @Test
+    public void logOnlyThePathEvenForFailedRequests() {
+        HttpUrl url = new HttpUrl.Builder().scheme("https").host("example.org")
+                .addPathSegment("launch").addQueryParameter("rikey", "test")
+                .addQueryParameter("uniqueid", "test").build();
+        assertEquals("/launch", NvHTTP.requestLogPath(url));
+    }
+
+    @Test
     public void launchAndResumeEncodeFieldsOnce() {
         for (String verb : new String[] {"launch", "resume"}) {
             HttpUrl.Builder url = new HttpUrl.Builder().scheme("https").host("example.org").addPathSegment(verb);

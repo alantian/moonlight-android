@@ -855,12 +855,9 @@ public class NvHTTP {
                 .addQueryParameter("uuid", UUID.randomUUID().toString());
     }
 
-    // A complete URL without our unique ID, which must not end up in logs
-    private static HttpUrl getLoggableUrl(HttpUrl completeUrl) {
-        return completeUrl.newBuilder()
-                .removeAllQueryParameters("uniqueid")
-                .removeAllQueryParameters("uuid")
-                .build();
+    // URLs can contain client identifiers, input keys or pairing material.
+    static String requestLogPath(HttpUrl url) {
+        return url.encodedPath();
     }
 
     private static byte[] readResponseBodyBytes(ResponseBody body, int maxBytes) throws IOException {
@@ -940,7 +937,7 @@ public class NvHTTP {
         }
         
         if (response.code() == 404) {
-            throw new FileNotFoundException(getLoggableUrl(completeUrl).toString());
+            throw new FileNotFoundException(requestLogPath(completeUrl));
         }
         else {
             throw new HostHttpResponseException(response.code(), response.message());
@@ -975,14 +972,13 @@ public class NvHTTP {
             byte[] respBytes = readResponseBodyBytes(resp, isServerInfo ? MAX_SERVERINFO_RESPONSE_BYTES : MAX_HTTP_RESPONSE_BYTES);
 
             if (isVerbose() && !isServerInfo) {
-                LimeLog.info(getLoggableUrl(completeUrl) + " -> " + new String(respBytes, StandardCharsets.UTF_8));
+                LimeLog.info(requestLogPath(completeUrl) + " -> " + respBytes.length + " bytes");
             }
 
             return respBytes;
         } catch (IOException e) {
             if (isVerbose() && !isServerInfo) {
-                LimeLog.warning(getLoggableUrl(completeUrl) + " -> " + e.getMessage());
-                e.printStackTrace();
+                LimeLog.warning(requestLogPath(completeUrl) + " -> " + e.getClass().getSimpleName());
             }
 
             throw e;
@@ -999,14 +995,13 @@ public class NvHTTP {
             String respString = readResponseBodyString(resp, isServerInfo ? MAX_SERVERINFO_RESPONSE_BYTES : MAX_HTTP_RESPONSE_BYTES);
 
             if (isVerbose() && !isServerInfo) {
-                LimeLog.info(getLoggableUrl(completeUrl) + " -> " + respString);
+                LimeLog.info(requestLogPath(completeUrl) + " -> " + respString.length() + " characters");
             }
 
             return respString;
         } catch (IOException e) {
             if (isVerbose() && !isServerInfo) {
-                LimeLog.warning(getLoggableUrl(completeUrl) + " -> " + e.getMessage());
-                e.printStackTrace();
+                LimeLog.warning(requestLogPath(completeUrl) + " -> " + e.getClass().getSimpleName());
             }
 
             throw e;
@@ -1656,7 +1651,7 @@ public class NvHTTP {
             ResponseBody body = response.body();
             String bodyString = body != null ? readResponseBodyString(body, MAX_HTTP_RESPONSE_BYTES) : "";
             if (isVerbose()) {
-                LimeLog.info(url.encodedPath()+" -> "+response.code()+" "+bodyString);
+                LimeLog.info(requestLogPath(url) + " -> " + response.code());
             }
             return new HttpsResponse(response.code(), bodyString);
         }
