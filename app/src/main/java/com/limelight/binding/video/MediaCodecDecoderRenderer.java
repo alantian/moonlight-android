@@ -687,17 +687,25 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         return initializeDecoder(false);
     }
 
+    static boolean recoveryPending(boolean stopping, int type) {
+        return !stopping && type != CR_RECOVERY_TYPE_NONE;
+    }
+
     // All threads that interact with the MediaCodec instance must call this function regularly!
     private boolean doCodecRecoveryIfRequired(int quiescenceFlag) {
-        // NB: We cannot check 'stopping' here because we could end up bailing in a partially
-        // quiesced state that will cause the quiesced threads to never wake up.
-        if (codecRecoveryType.get() == CR_RECOVERY_TYPE_NONE) {
+        // prepareForStop() wakes all waiting threads. An in-flight decoder error or
+        // HDR update can request a restart after that notification.
+        if (!recoveryPending(stopping, codecRecoveryType.get())) {
             // Common case
             return false;
         }
 
         // We need some sort of recovery, so quiesce all threads before starting that
         synchronized (codecRecoveryMonitor) {
+            // Stop may have completed while this thread was acquiring the monitor.
+            if (!recoveryPending(stopping, codecRecoveryType.get())) {
+                return false;
+            }
             if (choreographerHandlerThread == null) {
                 // If we have no choreographer thread, we can just mark that as quiesced right now.
                 codecRecoveryThreadQuiescedFlags |= CR_FLAG_CHOREOGRAPHER;
@@ -812,7 +820,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             else {
                 // If we haven't quiesced all threads yet, wait to be signalled after recovery.
                 // The final thread to be quiesced will handle the codec recovery.
-                while (codecRecoveryType.get() != CR_RECOVERY_TYPE_NONE) {
+                while (recoveryPending(stopping, codecRecoveryType.get())) {
                     try {
                         LimeLog.info("Waiting to quiesce decoder threads: "+codecRecoveryThreadQuiescedFlags);
                         codecRecoveryMonitor.wait(1000);
