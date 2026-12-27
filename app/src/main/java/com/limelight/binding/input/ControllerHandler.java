@@ -184,8 +184,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private final Object controllerMaskLock = new Object();
     // The stream lost input focus (setStreamFocus): reports from the in-app Steam Controller
     // drivers are dropped and the host's feedback for them is not played. Written under
-    // controllerMaskLock; volatile for the feedback callbacks, which hold only this monitor.
+    // controllerMaskLock; volatile for the feedback callbacks, which hold only driverFeedbackLock.
     private volatile boolean steamInputSuppressed;
+    private final Object driverFeedbackLock = new Object();
 
     public ControllerHandler(Activity activityContext, NvConnection conn, GameGestures gestures, PreferenceConfiguration prefConfig) {
         this.activityContext = activityContext;
@@ -535,7 +536,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         // Motors off under the feedback monitor, outside the lifecycle lock (see stop()): a
         // host rumble admitted before the flag was set finishes first, later ones are dropped.
-        synchronized (this) {
+        synchronized (driverFeedbackLock) {
             if (stopped) {
                 return;
             }
@@ -2638,8 +2639,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             if (usbContextTakesRumble(deviceContext, controllerNumber)) {
                 foundMatchingDevice = vibrated = true;
                 // Not while the stream is unfocused: setStreamFocus() stopped the motors.
-                if (!suppressedForFocus(deviceContext)) {
-                    deviceContext.device.rumble(lowFreqMotor, highFreqMotor);
+                synchronized (driverFeedbackLock) {
+                    if (!stopped && !suppressedForFocus(deviceContext)) {
+                        deviceContext.device.rumble(lowFreqMotor, highFreqMotor);
+                    }
                 }
             }
         }
@@ -2720,7 +2723,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         for (UsbDeviceContext deviceContext : usbDeviceContexts.values()) {
             if (usbContextTakesRumble(deviceContext, controllerNumber)) {
-                deviceContext.device.rumbleTriggers(leftTrigger, rightTrigger);
+                synchronized (driverFeedbackLock) {
+                    if (!stopped && !suppressedForFocus(deviceContext)) {
+                        deviceContext.device.rumbleTriggers(leftTrigger, rightTrigger);
+                    }
+                }
             }
         }
     }
@@ -2735,9 +2742,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
         for (UsbDeviceContext deviceContext : usbDeviceContexts.values()) {
             // Unassigned contexts are controller 0 until their first input (see handleRumble).
-            if (deviceContext.assignedControllerNumber && deviceContext.controllerNumber == controllerNumber
-                    && !suppressedForFocus(deviceContext)) {
-                deviceContext.device.steamHaptic(report);
+            synchronized (driverFeedbackLock) {
+                if (!stopped && deviceContext.assignedControllerNumber && deviceContext.controllerNumber == controllerNumber
+                        && !suppressedForFocus(deviceContext)) {
+                    deviceContext.device.steamHaptic(report);
+                }
             }
         }
     }

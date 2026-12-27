@@ -407,6 +407,11 @@ public abstract class SteamControllerInput extends AbstractController {
         }
     }
 
+    // The state must reach the host before a new contact. Active contacts go first.
+    static boolean deferPadDown(boolean paced, boolean touching, boolean previouslyTouching) {
+        return !paced && touching && !previouslyTouching;
+    }
+
     // ----- report parsing -----
 
     /**
@@ -547,8 +552,8 @@ public abstract class SteamControllerInput extends AbstractController {
         short lX = s16(p, padAt), lY = s16(p, padAt + 2), rX = s16(p, padAt + 6), rY = s16(p, padAt + 8);
         int lPressure = u16(p, padAt + 4), rPressure = u16(p, padAt + 10);
         boolean padsAroundState = padSmoother == null;
-        boolean lDown = padsAroundState && lTouch && !leftPadTouched;
-        boolean rDown = padsAroundState && rTouch && !rightPadTouched;
+        boolean lDown = deferPadDown(!padsAroundState, lTouch, leftPadTouched);
+        boolean rDown = deferPadDown(!padsAroundState, rTouch, rightPadTouched);
         if (!lDown) leftPadTouched = updatePad((byte) 0, leftPadTouched, lTouch, lX, lY, lPressure, nowNs);
         if (!rDown) rightPadTouched = updatePad((byte) 1, rightPadTouched, rTouch, rX, rY, rPressure, nowNs);
         if (padsAroundState && stateChanged) {
