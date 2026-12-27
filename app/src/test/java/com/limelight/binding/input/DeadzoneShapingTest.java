@@ -17,6 +17,13 @@ public class DeadzoneShapingTest {
     }
 
     @Test
+    public void innerStickRadiusAllowsZero() {
+        assertEquals(0, ControllerHandler.innerStickRadius(0), 0);
+        assertEquals(0.07, ControllerHandler.innerStickRadius(7), 0);
+        assertEquals(0, ControllerHandler.innerStickRadius(-1), 0);
+    }
+
+    @Test
     public void stickOffIsUnchanged() {
         Vector2d v = outer(0.3f, -0.4f, 0f);
         assertEquals(0.3f, v.getX(), 0);

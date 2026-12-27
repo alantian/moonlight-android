@@ -736,6 +736,7 @@ offer the controller's 4-channel audio output, you get normal rumble instead.
 effect at the next stream. They apply to every physical controller (Android's own and the built-in USB
 drivers), not to the on-screen controls.
 
+- **Adjust analog stick deadzone** now goes down to 0% (default 7%). Choose 0% to send small movements near the center. If the stick drifts, raise it again.
 - **Stick outer dead zone**: 0% to 50% (default 0%, off). A stick pushed to (100% − the setting) of
   its travel already sends full deflection, and the travel between the (inner) stick deadzone and there
   is stretched to match; the direction is kept. Raise it if a worn stick never reaches full speed or a

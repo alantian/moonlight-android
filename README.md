@@ -68,6 +68,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - Judder hint: the "Video frame rate" setting shows the display's refresh rate in its title, like "Video frame rate (display is 90Hz)", when the frame rate doesn't fit any refresh rate the display can switch to for the stream — from [Moonlight X](https://github.com/MoreOrLessSoftware/moonlight-android)
 
 **Controllers**
+- The inner analog stick deadzone can be set to 0% (Moonlight X) ([how to use](adds-doc.md#stick-outer-dead-zone-and-trigger-dead-zone)).
 - Unbuffered joystick and pointer dispatch now starts once the stream views attach, including after a reattachment (Delos).
 - Steam Controller BLE cleans up notifications on disconnect. The rumble hold limit distinguishes game rumble from native Steam haptics (jlobue10) ([how to use](adds-doc.md#steam-controller-2026)).
 - Steam Controller touch updates precede button changes in the same sample. Losing focus releases controls and silences feedback until the stream regains focus (jlobue10).

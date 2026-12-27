@@ -118,6 +118,7 @@
         android:key="category_gamepad_settings">
         <com.limelight.preferences.SeekBarPreference
             android:key="seekbar_deadzone"
+            seekbar:min="0"
             android:defaultValue="7"
             android:max="20"
             android:summary="@string/summary_seekbar_deadzone"
