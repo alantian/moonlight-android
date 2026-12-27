@@ -61,6 +61,8 @@ import org.cgutman.shieldcontrollerextensions.SceManager;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 
 public class ControllerHandler implements InputManager.InputDeviceListener, UsbDriverListener {
 
@@ -180,6 +182,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     // hold this lock through native submission; stop cannot retire the handler
     // while an old removal is still able to affect the process-wide session.
     private final Object controllerMaskLock = new Object();
+    // The stream lost input focus (setStreamFocus): reports from the in-app Steam Controller
+    // drivers are dropped and the host's feedback for them is not played. Written under
+    // controllerMaskLock; volatile for the feedback callbacks, which hold only driverFeedbackLock.
+    private volatile boolean steamInputSuppressed;
+    private final Object driverFeedbackLock = new Object();
 
     public ControllerHandler(Activity activityContext, NvConnection conn, GameGestures gestures, PreferenceConfiguration prefConfig) {
         this.activityContext = activityContext;
@@ -467,6 +474,83 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             InputDeviceContext deviceContext = inputDeviceContexts.valueAt(i);
             deviceContext.enableSensors();
         }
+    }
+
+    /**
+     * Stream input focus, for the controllers fed by the in-app Steam Controller drivers
+     * (main thread). Android stops delivering a gamepad's events to a window that lost focus;
+     * these drivers read the controller themselves and kept forwarding it, and playing the
+     * host's rumble, while a dialog, the notification shade or another app was in front.
+     * Losing focus releases what the host holds, as the desktop client does
+     * (SteamControllerHost::notifyWindowFocus): a neutral state, every contact on both pads
+     * cancelled, a zero gyro sample (the host keeps the last one alive) and motors off. Until
+     * focus returns their reports are dropped and the host's rumble and haptics are not
+     * played; then each driver resends its state, and a DOWN for every finger still resting
+     * on a pad, with its next report.
+     */
+    public void setStreamFocus(boolean focused) {
+        List<AbstractController> silenced = new ArrayList<>();
+        int steamControllers = 0;
+        synchronized (controllerMaskLock) {
+            if (stopped || steamInputSuppressed == !focused) {
+                return;
+            }
+            // Driver reports take this lock before they check the flag, so none can land
+            // behind the neutral state below, and none is dropped once a replay was asked for.
+            steamInputSuppressed = !focused;
+            for (UsbDeviceContext context : usbDeviceContexts.values()) {
+                if (context.device.getType() != MoonBridge.LI_CTYPE_STEAM) {
+                    continue;
+                }
+                steamControllers++;
+                if (focused) {
+                    // Lock-free: the driver's link thread may be waiting for this lock.
+                    context.device.requestInputReplay();
+                    continue;
+                }
+                silenced.add(context.device);
+                // A context without a number never reached the host: nothing to release.
+                if (!context.assignedControllerNumber) {
+                    continue;
+                }
+                context.inputMap = 0;
+                context.leftTrigger = context.rightTrigger = 0;
+                context.leftStickX = context.leftStickY = 0;
+                context.rightStickX = context.rightStickY = 0;
+                sendControllerInputPacket(context);
+                conn.sendControllerTouchEvent2((byte)context.controllerNumber, MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, (byte)0, 0, 0, 0, 0);
+                conn.sendControllerTouchEvent2((byte)context.controllerNumber, MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, (byte)1, 0, 0, 0, 0);
+                boolean gyroEnabled;
+                synchronized (context) {
+                    gyroEnabled = context.gyroReportRateHz != 0;
+                }
+                if (gyroEnabled) {
+                    conn.sendControllerMotionEvent((byte)context.controllerNumber, MoonBridge.LI_MOTION_TYPE_GYRO, 0, 0, 0);
+                }
+            }
+        }
+        if (steamControllers != 0) {
+            // A stream log then shows why a Steam Controller went quiet.
+            LimeLog.info("Steam Controller input " + (focused ? "resumed: the stream has focus again" : "released: the stream lost focus"));
+        }
+
+        // Motors off under the feedback monitor, outside the lifecycle lock (see stop()): a
+        // host rumble admitted before the flag was set finishes first, later ones are dropped.
+        synchronized (driverFeedbackLock) {
+            if (stopped) {
+                return;
+            }
+            for (AbstractController device : silenced) {
+                device.rumble((short) 0, (short) 0);
+                device.rumbleTriggers((short) 0, (short) 0);
+            }
+        }
+    }
+
+    /** The stream is unfocused and this controller is fed by an in-app Steam Controller driver. */
+    private boolean suppressedForFocus(GenericControllerContext context) {
+        return steamInputSuppressed && context instanceof UsbDeviceContext
+                && ((UsbDeviceContext) context).device.getType() == MoonBridge.LI_CTYPE_STEAM;
     }
 
     private static boolean hasJoystickAxes(InputDevice device) {
@@ -2554,7 +2638,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         for (UsbDeviceContext deviceContext : usbDeviceContexts.values()) {
             if (usbContextTakesRumble(deviceContext, controllerNumber)) {
                 foundMatchingDevice = vibrated = true;
-                deviceContext.device.rumble(lowFreqMotor, highFreqMotor);
+                // Not while the stream is unfocused: setStreamFocus() stopped the motors.
+                synchronized (driverFeedbackLock) {
+                    if (!stopped && !suppressedForFocus(deviceContext)) {
+                        deviceContext.device.rumble(lowFreqMotor, highFreqMotor);
+                    }
+                }
             }
         }
 
@@ -2634,7 +2723,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         for (UsbDeviceContext deviceContext : usbDeviceContexts.values()) {
             if (usbContextTakesRumble(deviceContext, controllerNumber)) {
-                deviceContext.device.rumbleTriggers(leftTrigger, rightTrigger);
+                synchronized (driverFeedbackLock) {
+                    if (!stopped && !suppressedForFocus(deviceContext)) {
+                        deviceContext.device.rumbleTriggers(leftTrigger, rightTrigger);
+                    }
+                }
             }
         }
     }
@@ -2649,8 +2742,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
         for (UsbDeviceContext deviceContext : usbDeviceContexts.values()) {
             // Unassigned contexts are controller 0 until their first input (see handleRumble).
-            if (deviceContext.assignedControllerNumber && deviceContext.controllerNumber == controllerNumber) {
-                deviceContext.device.steamHaptic(report);
+            synchronized (driverFeedbackLock) {
+                if (!stopped && deviceContext.assignedControllerNumber && deviceContext.controllerNumber == controllerNumber
+                        && !suppressedForFocus(deviceContext)) {
+                    deviceContext.device.steamHaptic(report);
+                }
             }
         }
     }
@@ -3719,7 +3815,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 return;
             }
             GenericControllerContext context = usbDeviceContexts.get(controllerId);
-            if (context == null) {
+            if (context == null || suppressedForFocus(context)) {
                 return;
             }
 
@@ -3761,7 +3857,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 return;
             }
             UsbDeviceContext context = usbDeviceContexts.get(controllerId);
-            if (context == null) {
+            if (context == null || suppressedForFocus(context)) {
                 return;
             }
             synchronized (context) {
@@ -3807,7 +3903,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 return;
             }
             GenericControllerContext context = usbDeviceContexts.get(controllerId);
-            if (context == null) {
+            if (context == null || suppressedForFocus(context)) {
                 return;
             }
 

@@ -165,6 +165,9 @@ public abstract class SteamControllerInput extends AbstractController {
     }
     // The link's state-report interval, smoothed (reports arrive whether or not anything moved).
     private long stateIntervalNs, lastStateNs;
+    // Set by the listener when the stream regains input focus (any thread), taken by the link
+    // thread with its next state report: see requestInputReplay().
+    private volatile boolean inputReplayRequested;
 
     protected SteamControllerInput(int deviceId, UsbDriverListener listener, int productId,
                                    Context context, String calibrationKey, String transportName,
@@ -368,6 +371,19 @@ public abstract class SteamControllerInput extends AbstractController {
     }
 
     /**
+     * The listener dropped this controller's reports while the stream was unfocused, after
+     * sending the host a neutral state and cancelling every pad contact. The next state report
+     * resends the state and a DOWN for every finger still resting on a pad (held across the
+     * change or put down meanwhile); the motion sample goes out with every report anyway.
+     * Lock-free, like the desktop client's requestInputReset(): the listener calls this under
+     * its own lock, which this driver's link thread may be waiting for.
+     */
+    @Override
+    public void requestInputReplay() {
+        inputReplayRequested = true;
+    }
+
+    /**
      * Forgets the pad touches without sending an UP: for touches the host never saw go down
      * (reports decoded before the controller was announced), so the next report sends a DOWN.
      */
@@ -391,6 +407,11 @@ public abstract class SteamControllerInput extends AbstractController {
         }
     }
 
+    // The state must reach the host before a new contact. Active contacts go first.
+    static boolean deferPadDown(boolean paced, boolean touching, boolean previouslyTouching) {
+        return !paced && touching && !previouslyTouching;
+    }
+
     // ----- report parsing -----
 
     /**
@@ -405,6 +426,13 @@ public abstract class SteamControllerInput extends AbstractController {
     protected void handleState(byte[] p, int offset, boolean timestampedPads) {
         if (p.length - offset < 45) {
             return;
+        }
+        if (inputReplayRequested) {
+            // Focus is back: the host holds a neutral state and no contact, whatever this
+            // driver last reported. Forget both, so this report sends them again.
+            inputReplayRequested = false;
+            reportedStateValid = false;
+            forgetTouches();
         }
         int buttons = u32(p, offset + 1);
         stickLogButtonsSeen |= buttons;
@@ -476,12 +504,11 @@ public abstract class SteamControllerInput extends AbstractController {
         // The firmware streams at 250 Hz whether or not anything moved. An unchanged
         // state would still cost the handler's aggregation pass, a JNI call and a reliable
         // ENet packet (plus its ACK) each time; the host keeps the last state on its own.
-        if (reportedStateValid && buttonFlags == reportedButtonFlags
+        boolean stateChanged = !(reportedStateValid && buttonFlags == reportedButtonFlags
                 && leftTrigger == reportedLeftTrigger && rightTrigger == reportedRightTrigger
                 && leftStickX == reportedLeftStickX && leftStickY == reportedLeftStickY
-                && rightStickX == reportedRightStickX && rightStickY == reportedRightStickY) {
-            // unchanged
-        } else {
+                && rightStickX == reportedRightStickX && rightStickY == reportedRightStickY);
+        if (stateChanged) {
             reportedStateValid = true;
             reportedButtonFlags = buttonFlags;
             reportedLeftTrigger = leftTrigger;
@@ -490,7 +517,11 @@ public abstract class SteamControllerInput extends AbstractController {
             reportedLeftStickY = leftStickY;
             reportedRightStickX = rightStickX;
             reportedRightStickY = rightStickY;
-            reportInput();
+            // With pad pacing the state leaves here: reportInput() queues it behind the worker's
+            // pad packets by itself. Without pacing it leaves between the pads, further down.
+            if (padSmoother != null) {
+                reportInput();
+            }
         }
 
         // Touchpads: normalised 0..1 with (0,0) top-left, as SDL does; pressure 0..1
@@ -509,8 +540,27 @@ public abstract class SteamControllerInput extends AbstractController {
             }
         }
         lastStateNs = nowNs;
-        leftPadTouched = updatePad((byte) 0, leftPadTouched, lTouch, s16(p, offset + 17 + (timestampedPads ? 2 : 0)), s16(p, offset + 19 + (timestampedPads ? 2 : 0)), u16(p, offset + 21 + (timestampedPads ? 2 : 0)), nowNs);
-        rightPadTouched = updatePad((byte) 1, rightPadTouched, rTouch, s16(p, offset + 23 + (timestampedPads ? 2 : 0)), s16(p, offset + 25 + (timestampedPads ? 2 : 0)), u16(p, offset + 27 + (timestampedPads ? 2 : 0)), nowNs);
+        // Samples forwarded as they arrive (cable, puck, Bluetooth without pad pacing): the host
+        // turns every packet into a report of its own, so a state sent ahead of this sample's pad
+        // MOVE or UP gives a report with the new buttons and the old pad position, and the whole
+        // pad step follows some tens of microseconds later, which Steam reads as a huge speed.
+        // A pad's MOVE or UP therefore goes ahead of the state. A first touch (DOWN) goes behind
+        // it, and the pad only counts as touched once that DOWN is sent. (The rule is Nightjar's,
+        // AbstractSteamController2026Driver.handleInputPayload.) With pad pacing the worker
+        // orders the packets and the state has left above.
+        int padAt = offset + 17 + (timestampedPads ? 2 : 0);
+        short lX = s16(p, padAt), lY = s16(p, padAt + 2), rX = s16(p, padAt + 6), rY = s16(p, padAt + 8);
+        int lPressure = u16(p, padAt + 4), rPressure = u16(p, padAt + 10);
+        boolean padsAroundState = padSmoother == null;
+        boolean lDown = deferPadDown(!padsAroundState, lTouch, leftPadTouched);
+        boolean rDown = deferPadDown(!padsAroundState, rTouch, rightPadTouched);
+        if (!lDown) leftPadTouched = updatePad((byte) 0, leftPadTouched, lTouch, lX, lY, lPressure, nowNs);
+        if (!rDown) rightPadTouched = updatePad((byte) 1, rightPadTouched, rTouch, rX, rY, rPressure, nowNs);
+        if (padsAroundState && stateChanged) {
+            reportInput();
+        }
+        if (lDown) leftPadTouched = updatePad((byte) 0, false, true, lX, lY, lPressure, nowNs);
+        if (rDown) rightPadTouched = updatePad((byte) 1, false, true, rX, rY, rPressure, nowNs);
         trackPads();
 
         if (motionEnabled) {
