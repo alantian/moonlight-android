@@ -3073,7 +3073,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         // Report rate is restricted to <= 200 Hz without the HIGH_SAMPLING_RATE_SENSORS permission
-        reportRateHz = (short) Math.min(200, reportRateHz);
+        reportRateHz = (short) Math.min(200, reportRateHz & 0xFFFF);
 
         // Control-stream callback thread: use the snapshot (see inputDeviceContextSnapshot).
         for (InputDeviceContext deviceContext : inputDeviceContextSnapshot) {

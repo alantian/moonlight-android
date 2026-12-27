@@ -37,7 +37,6 @@ import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 public class ShortcutTrampoline extends Activity {
     private String uuidString;
@@ -242,33 +241,12 @@ public class ShortcutTrampoline extends Activity {
 
     protected boolean validateInput(String uuidString, String appIdString, String nameString) {
         // Validate PC UUID/Name
-        if (uuidString == null && nameString == null) {
+        if ((uuidString == null || uuidString.isEmpty()) && (nameString == null || nameString.isEmpty())) {
             Dialog.displayDialog(ShortcutTrampoline.this,
                     getResources().getString(R.string.conn_error_title),
                     getResources().getString(R.string.scut_invalid_uuid),
                     true);
             return false;
-        }
-
-        if (uuidString != null && !uuidString.isEmpty()) {
-            try {
-                UUID.fromString(uuidString);
-            } catch (IllegalArgumentException ex) {
-                Dialog.displayDialog(ShortcutTrampoline.this,
-                        getResources().getString(R.string.conn_error_title),
-                        getResources().getString(R.string.scut_invalid_uuid),
-                        true);
-                return false;
-            }
-        } else {
-            // UUID is null, so fallback to Name
-            if (nameString == null || nameString.isEmpty()) {
-                Dialog.displayDialog(ShortcutTrampoline.this,
-                        getResources().getString(R.string.conn_error_title),
-                        getResources().getString(R.string.scut_invalid_uuid),
-                        true);
-                return false;
-            }
         }
 
         // Validate App ID (if provided)
@@ -303,9 +281,6 @@ public class ShortcutTrampoline extends Activity {
             return;
         }
 
-        ComputerDatabaseManager dbManager = new ComputerDatabaseManager(this);
-        ComputerDetails _computer = null;
-
         // ES-DE, Daijisho, Pegasus and other frontends hand us a game entry file (.art, see
         // FrontendEntry) as a content URI instead of extras
         Map<String, String> frontendEntry = null;
@@ -335,23 +310,36 @@ public class ShortcutTrampoline extends Activity {
             return;
         }
 
-        if (uuidString == null || uuidString.isEmpty()) {
-            // Use nameString to find the corresponding UUID
-            _computer = dbManager.getComputerByName(nameString);
-
-            if (_computer == null) {
-                Dialog.displayDialog(ShortcutTrampoline.this,
-                        getResources().getString(R.string.conn_error_title),
-                        getResources().getString(R.string.scut_pc_not_found),
-                        true);
-                return;
+        ComputerDetails _computer;
+        ComputerDatabaseManager dbManager = new ComputerDatabaseManager(this);
+        try {
+            if (uuidString == null || uuidString.isEmpty()) {
+                // Use nameString to find the corresponding computer
+                _computer = dbManager.getComputerByName(nameString);
             }
-
-            uuidString = _computer.uuid;
-
-            // Set the AppView UUID intent, since it wasn't provided
-            setIntent(new Intent(getIntent()).putExtra(AppView.UUID_EXTRA, uuidString));
+            else {
+                _computer = dbManager.getComputerByUUID(uuidString);
+                if (_computer == null) {
+                    // Allow looking up a migrated legacy host by its new serverId too
+                    _computer = dbManager.getComputerByServerId(uuidString);
+                }
+            }
+        } finally {
+            dbManager.close();
         }
+
+        if (_computer == null) {
+            Dialog.displayDialog(ShortcutTrampoline.this,
+                    getResources().getString(R.string.conn_error_title),
+                    getResources().getString(R.string.scut_pc_not_found),
+                    true);
+            return;
+        }
+
+        uuidString = _computer.uuid;
+
+        // Normalize the AppView UUID intent extra to the persisted DB key
+        setIntent(new Intent(getIntent()).putExtra(AppView.UUID_EXTRA, uuidString));
 
         if (frontendEntry != null) {
             if (FrontendEntry.namesApp(frontendEntry)) {

@@ -295,6 +295,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
         return codecs;
     }
+    public static final String EXTRA_PREFER_HTTPS = "PreferHttps";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -436,6 +437,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         int vDisplayMode = Game.this.getIntent().getIntExtra(EXTRA_VDISPLAY, StreamConfiguration.VIRTUAL_DISPLAY_DEFAULT);
         boolean appSupportsHdr = Game.this.getIntent().getBooleanExtra(EXTRA_APP_HDR, false);
         byte[] derCertData = Game.this.getIntent().getByteArrayExtra(EXTRA_SERVER_CERT);
+        boolean preferHttps = Game.this.getIntent().getBooleanExtra(EXTRA_PREFER_HTTPS, false);
 
         app = new NvApp(appName != null ? appName : "app", appId, appSupportsHdr);
         app.setUuid(Game.this.getIntent().getStringExtra(EXTRA_APP_UUID));
@@ -669,7 +671,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         conn = new NvConnection(getApplicationContext(),
                 new ComputerDetails.AddressTuple(host, port),
                 httpsPort, uniqueId, config,
-                PlatformBinding.getCryptoProvider(this), serverCert);
+                PlatformBinding.getCryptoProvider(this), serverCert, preferHttps);
         hostRuntimeControl = new HostRuntimeControl(hostRuntimeListener,
                 new ComputerDetails.AddressTuple(host, port), httpsPort, uniqueId, serverCert,
                 PlatformBinding.getCryptoProvider(this), usePyrowave ? prefConfig.bitrate : stockBitrate, prefConfig.enablePerfOverlay);

@@ -1,43 +1,51 @@
 package com.limelight.nvstream.http;
 
+import android.net.http.X509TrustManagerExtensions;
 import android.os.Build;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.StringReader;
 import java.net.Inet4Address;
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.Proxy;
 import java.net.Socket;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.KeyManagementException;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
+import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.Principal;
 import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
+import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.util.Collection;
 import java.util.LinkedList;
-import java.util.ListIterator;
+import java.util.List;
 import java.util.Stack;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.KeyManager;
 import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.SSLSessionContext;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509KeyManager;
@@ -57,6 +65,7 @@ import com.limelight.utils.DebugLogs;
 
 import okhttp3.Call;
 import okhttp3.ConnectionPool;
+import okhttp3.Handshake;
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -80,6 +89,9 @@ public class NvHTTP {
     public static final int SHORT_CONNECTION_TIMEOUT = 3000;
     public static final int LONG_CONNECTION_TIMEOUT = 5000;
     public static final int READ_TIMEOUT = 7000;
+    private static final int MAX_HTTP_RESPONSE_BYTES = 16 * 1024 * 1024;
+    private static final int MAX_SERVERINFO_RESPONSE_BYTES = 256 * 1024;
+    private static final int MAX_XML_DEPTH = 64;
 
     // Print URL and content to logcat on debug builds
     private static final boolean verbose = BuildConfig.DEBUG;
@@ -89,6 +101,7 @@ public class NvHTTP {
         return verbose || DebugLogs.isEnabled();
     }
 
+    private ComputerDetails.AddressTuple address;
     private HttpUrl baseUrlHttp;
 
     private int httpsPort;
@@ -101,9 +114,36 @@ public class NvHTTP {
     private X509TrustManager trustManager;
     private X509KeyManager keyManager;
     private X509Certificate serverCert;
+    private boolean preferHttps;
 
-    void setServerCert(X509Certificate serverCert) {
+    private static class ServerInfoResponse {
+        final String xml;
+        final boolean overHttps;
+
+        ServerInfoResponse(String xml, boolean overHttps) {
+            this.xml = xml;
+            this.overHttps = overHttps;
+        }
+    }
+
+    public void setServerCert(X509Certificate serverCert) {
         this.serverCert = serverCert;
+    }
+
+    public void setPreferHttps(boolean preferHttps) {
+        this.preferHttps = preferHttps;
+    }
+
+    public int getHttpsPort() {
+        return httpsPort;
+    }
+
+    public void setHttpsPort(int httpsPort) {
+        this.httpsPort = httpsPort;
+    }
+
+    public ComputerDetails.AddressTuple getAddress() {
+        return address;
     }
 
     String getUniqueId() {
@@ -112,6 +152,107 @@ public class NvHTTP {
 
     X509Certificate getServerCert() {
         return serverCert;
+    }
+
+    public static boolean verifyCaCertChain(String certChainPem, final String hostAddress) {
+        if (certChainPem == null || certChainPem.isEmpty() || hostAddress == null || hostAddress.isEmpty()) {
+            return false;
+        }
+
+        final X509Certificate[] chain;
+        try {
+            CertificateFactory cf = CertificateFactory.getInstance("X.509");
+            Collection<? extends Certificate> certs = cf.generateCertificates(
+                    new ByteArrayInputStream(certChainPem.getBytes(StandardCharsets.UTF_8)));
+            if (certs == null || certs.isEmpty()) {
+                return false;
+            }
+            chain = new X509Certificate[certs.size()];
+            int i = 0;
+            for (Certificate cert : certs) {
+                if (!(cert instanceof X509Certificate)) {
+                    return false;
+                }
+                chain[i++] = (X509Certificate) cert;
+            }
+        } catch (CertificateException e) {
+            LimeLog.warning("Failed to parse peer certificate chain for " + hostAddress + ": " + e.getMessage());
+            return false;
+        }
+
+        String keyAlgo = chain[0].getPublicKey().getAlgorithm();
+        String authType;
+        if ("EC".equalsIgnoreCase(keyAlgo)) {
+            authType = "ECDHE_ECDSA";
+        }
+        else if ("RSA".equalsIgnoreCase(keyAlgo)) {
+            authType = "ECDHE_RSA";
+        }
+        else {
+            authType = "GENERIC";
+        }
+
+        try {
+            X509TrustManagerExtensions trustManagerExtensions = new X509TrustManagerExtensions(getDefaultTrustManager());
+            trustManagerExtensions.checkServerTrusted(chain, authType, hostAddress);
+        } catch (CertificateException | IllegalArgumentException e) {
+            LimeLog.warning("CA trust verification failed for " + hostAddress + ": " + e.getMessage());
+            return false;
+        }
+
+        SSLSession certSession = new SSLSession() {
+            @Override
+            public byte[] getId() { return new byte[0]; }
+            @Override
+            public SSLSessionContext getSessionContext() { return null; }
+            @Override
+            public long getCreationTime() { return 0; }
+            @Override
+            public long getLastAccessedTime() { return 0; }
+            @Override
+            public void invalidate() {}
+            @Override
+            public boolean isValid() { return true; }
+            @Override
+            public void putValue(String name, Object value) {}
+            @Override
+            public Object getValue(String name) { return null; }
+            @Override
+            public void removeValue(String name) {}
+            @Override
+            public String[] getValueNames() { return new String[0]; }
+            @Override
+            public Certificate[] getPeerCertificates() { return chain.clone(); }
+            @Override
+            public Certificate[] getLocalCertificates() { return null; }
+            @Override
+            public javax.security.cert.X509Certificate[] getPeerCertificateChain() throws SSLPeerUnverifiedException {
+                throw new SSLPeerUnverifiedException("Unsupported");
+            }
+            @Override
+            public Principal getPeerPrincipal() { return chain[0].getSubjectX500Principal(); }
+            @Override
+            public Principal getLocalPrincipal() { return null; }
+            @Override
+            public String getCipherSuite() { return ""; }
+            @Override
+            public String getProtocol() { return ""; }
+            @Override
+            public String getPeerHost() { return hostAddress; }
+            @Override
+            public int getPeerPort() { return -1; }
+            @Override
+            public int getPacketBufferSize() { return 0; }
+            @Override
+            public int getApplicationBufferSize() { return 0; }
+        };
+
+        if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(hostAddress, certSession)) {
+            LimeLog.warning("Hostname verification failed for " + hostAddress);
+            return false;
+        }
+
+        return true;
     }
 
     private static X509TrustManager getDefaultTrustManager() {
@@ -131,6 +272,40 @@ public class NvHTTP {
         }
 
         throw new IllegalStateException("No X509 trust manager found");
+    }
+
+    private static boolean certMatchesPinnedSpki(Certificate peerCert, X509Certificate pinnedCert) {
+        if (!(peerCert instanceof X509Certificate) || pinnedCert == null) {
+            return false;
+        }
+        if (peerCert.equals(pinnedCert)) {
+            return true;
+        }
+
+        PublicKey peerKey = peerCert.getPublicKey();
+        PublicKey pinnedKey = pinnedCert.getPublicKey();
+        if (peerKey == null || pinnedKey == null) {
+            return false;
+        }
+
+        byte[] peerSpki = peerKey.getEncoded();
+        byte[] pinnedSpki = pinnedKey.getEncoded();
+        if (peerSpki == null || pinnedSpki == null || !MessageDigest.isEqual(peerSpki, pinnedSpki)) {
+            return false;
+        }
+
+        // Only allow SPKI fallback when the peer certificate is self-signed by that key
+        X509Certificate peerX509 = (X509Certificate) peerCert;
+        if (!peerX509.getSubjectX500Principal().equals(peerX509.getIssuerX500Principal())) {
+            return false;
+        }
+
+        try {
+            peerX509.verify(peerKey);
+            return true;
+        } catch (GeneralSecurityException e) {
+            return false;
+        }
     }
 
     private void initializeHttpState(final LimelightCryptoProvider cryptoProvider) {
@@ -164,9 +339,9 @@ public class NvHTTP {
                     // if the certificate is not trusted (expected for GFE's self-signed certs).
                     defaultTrustManager.checkServerTrusted(certs, authType);
                 } catch (CertificateException e) {
-                    // Check the server certificate if we've paired to this host
+                    // Check the server certificate/SPKI if we've paired to this host
                     if (certs.length == 1 && NvHTTP.this.serverCert != null) {
-                        if (!certs[0].equals(NvHTTP.this.serverCert)) {
+                        if (!certMatchesPinnedSpki(certs[0], NvHTTP.this.serverCert)) {
                             throw new CertificateException("Certificate mismatch");
                         }
                     }
@@ -183,8 +358,8 @@ public class NvHTTP {
             public boolean verify(String hostname, SSLSession session) {
                 try {
                     Certificate[] certificates = session.getPeerCertificates();
-                    if (certificates.length == 1 && certificates[0].equals(NvHTTP.this.serverCert)) {
-                        // Allow any hostname if it's our pinned cert
+                    if (certificates.length == 1 && certMatchesPinnedSpki(certificates[0], NvHTTP.this.serverCert)) {
+                        // Allow any hostname if it matches our pinned cert or SPKI
                         return true;
                     }
                 } catch (SSLPeerUnverifiedException e) {
@@ -201,36 +376,51 @@ public class NvHTTP {
                 .hostnameVerifier(hv)
                 .readTimeout(READ_TIMEOUT, TimeUnit.MILLISECONDS)
                 .connectTimeout(LONG_CONNECTION_TIMEOUT, TimeUnit.MILLISECONDS)
+                .callTimeout(LONG_CONNECTION_TIMEOUT + READ_TIMEOUT, TimeUnit.MILLISECONDS)
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .proxy(Proxy.NO_PROXY)
                 .fastFallback(false)
                 .build();
 
         httpClientShortConnectTimeout = httpClientLongConnectTimeout.newBuilder()
                 .connectTimeout(SHORT_CONNECTION_TIMEOUT, TimeUnit.MILLISECONDS)
+                .callTimeout(SHORT_CONNECTION_TIMEOUT + READ_TIMEOUT, TimeUnit.MILLISECONDS)
                 .build();
 
         httpClientLongConnectNoReadTimeout = httpClientLongConnectTimeout.newBuilder()
                 .readTimeout(0, TimeUnit.MILLISECONDS)
+                .callTimeout(0, TimeUnit.MILLISECONDS)
                 .build();
     }
 
     public HttpUrl getHttpsUrl(boolean likelyOnline) throws IOException {
         if (httpsPort == 0) {
             // Fetch the HTTPS port if we don't have it already
-            httpsPort = getHttpsPort(openHttpConnectionToString(likelyOnline ? httpClientLongConnectTimeout : httpClientShortConnectTimeout,
-                    baseUrlHttp, "serverinfo"));
+            try {
+                httpsPort = getHttpsPort(openHttpConnectionToString(likelyOnline ? httpClientLongConnectTimeout : httpClientShortConnectTimeout,
+                        baseUrlHttp, "serverinfo"));
+            } catch (XmlPullParserException e) {
+                throw new IOException(e);
+            }
         }
 
         return new HttpUrl.Builder().scheme("https").host(baseUrlHttp.host()).port(httpsPort).build();
     }
     
     public NvHTTP(ComputerDetails.AddressTuple address, int httpsPort, String uniqueId, X509Certificate serverCert, LimelightCryptoProvider cryptoProvider) throws IOException {
+        this(address, httpsPort, uniqueId, serverCert, cryptoProvider, false);
+    }
+
+    public NvHTTP(ComputerDetails.AddressTuple address, int httpsPort, String uniqueId, X509Certificate serverCert, LimelightCryptoProvider cryptoProvider, boolean preferHttps) throws IOException {
         // Non-GFE hosts get our real UID once we know they are non-GFE (see getServerInfo()),
         // which allows them to perform their own per-client session management.
         this.clientUniqueId = uniqueId;
         this.uniqueId = PLACEHOLDER_UNIQUE_ID;
 
+        this.address = address;
         this.serverCert = serverCert;
+        this.preferHttps = preferHttps;
 
         initializeHttpState(cryptoProvider);
 
@@ -262,37 +452,91 @@ public class NvHTTP {
         this.pm = new PairingManager(this, cryptoProvider);
     }
 
+    private static XmlPullParser createXmlPullParser() throws XmlPullParserException {
+        XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
+        factory.setNamespaceAware(true);
+        factory.setValidating(false);
+        XmlPullParser xpp = factory.newPullParser();
+        if (xpp.getFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL)) {
+            xpp.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false);
+        }
+        return xpp;
+    }
+
     static String getXmlString(Reader r, String tagname, boolean throwIfMissing) throws XmlPullParserException, IOException {
         return getXmlString(r, tagname, throwIfMissing, true);
     }
 
     static String getXmlString(Reader r, String tagname, boolean throwIfMissing, boolean verifyStatus) throws XmlPullParserException, IOException {
-        XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
-        factory.setNamespaceAware(true);
-        XmlPullParser xpp = factory.newPullParser();
+        XmlPullParser xpp = createXmlPullParser();
+        Stack<String> currentTag = new Stack<>();
+        boolean sawRoot = false;
+        boolean rootTerminated = false;
+        String result = null;
+        boolean found = false;
+        int capturingDepth = -1;
+        StringBuilder tagText = null;
 
-        xpp.setInput(r);
-        int eventType = xpp.getEventType();
-        Stack<String> currentTag = new Stack<String>();
-        
-        while (eventType != XmlPullParser.END_DOCUMENT) {
-            switch (eventType) {
-            case (XmlPullParser.START_TAG):
-                if (verifyStatus && xpp.getName().equals("root")) {
-                    verifyResponseStatus(xpp);
+        try {
+            xpp.setInput(r);
+            int eventType = xpp.getEventType();
+
+            while (eventType != XmlPullParser.END_DOCUMENT) {
+                switch (eventType) {
+                case (XmlPullParser.START_TAG): {
+                    String name = xpp.getName();
+                    if (currentTag.size() >= MAX_XML_DEPTH) {
+                        throw new XmlPullParserException("Malformed XML: Maximum nesting depth exceeded");
+                    }
+                    if (currentTag.isEmpty()) {
+                        if (sawRoot || !"root".equals(name)) {
+                            throw new XmlPullParserException("Malformed XML: Unexpected root element: " + name);
+                        }
+                        if (verifyStatus) {
+                            verifyResponseStatus(xpp);
+                        }
+                        sawRoot = true;
+                    }
+                    currentTag.push(name);
+                    if (!found && capturingDepth == -1 && name.equals(tagname)) {
+                        capturingDepth = currentTag.size();
+                        tagText = new StringBuilder();
+                    }
+                    break;
                 }
-                currentTag.push(xpp.getName());
-                break;
-            case (XmlPullParser.END_TAG):
-                currentTag.pop();
-                break;
-            case (XmlPullParser.TEXT):
-                if (currentTag.peek().equals(tagname)) {
-                    return xpp.getText();
+                case (XmlPullParser.END_TAG): {
+                    if (capturingDepth == currentTag.size()) {
+                        if (tagText.length() > 0) {
+                            result = tagText.toString();
+                            found = true;
+                        }
+                        capturingDepth = -1;
+                        tagText = null;
+                    }
+                    String popped = currentTag.pop();
+                    if (currentTag.isEmpty() && "root".equals(popped)) {
+                        rootTerminated = true;
+                    }
+                    break;
                 }
-                break;
+                case (XmlPullParser.TEXT):
+                    if (capturingDepth == currentTag.size()) {
+                        tagText.append(xpp.getText());
+                    }
+                    break;
+                }
+                eventType = xpp.next();
             }
-            eventType = xpp.next();
+        } catch (RuntimeException e) {
+            throw new XmlPullParserException("Malformed XML: " + e.getMessage(), xpp, e);
+        }
+
+        if (!rootTerminated) {
+            throw new XmlPullParserException("Malformed XML: Root tag was not terminated");
+        }
+
+        if (found) {
+            return result;
         }
 
         if (throwIfMissing) {
@@ -310,12 +554,23 @@ public class NvHTTP {
         return getXmlString(new StringReader(str), tagname, throwIfMissing);
     }
     
-    private static void verifyResponseStatus(XmlPullParser xpp) throws HostHttpResponseException {
+    private static void verifyResponseStatus(XmlPullParser xpp) throws HostHttpResponseException, XmlPullParserException {
         // We use Long.parseLong() because in rare cases GFE can send back a status code of
         // 0xFFFFFFFF, which will cause Integer.parseInt() to throw a NumberFormatException due
         // to exceeding Integer.MAX_VALUE. We'll get the desired error code of -1 by just casting
         // the resulting long into an int.
-        int statusCode = (int)Long.parseLong(xpp.getAttributeValue(XmlPullParser.NO_NAMESPACE, "status_code"));
+        String statusCodeStr = xpp.getAttributeValue(XmlPullParser.NO_NAMESPACE, "status_code");
+        if (statusCodeStr == null) {
+            throw new XmlPullParserException("Missing status_code attribute in root element");
+        }
+
+        int statusCode;
+        try {
+            statusCode = (int) Long.parseLong(statusCodeStr);
+        } catch (NumberFormatException e) {
+            throw new XmlPullParserException("Malformed status_code attribute: " + statusCodeStr);
+        }
+
         if (statusCode != 200) {
             String statusMsg = xpp.getAttributeValue(XmlPullParser.NO_NAMESPACE, "status_message");
             if (statusCode == -1 && "Invalid".equals(statusMsg)) {
@@ -328,12 +583,6 @@ public class NvHTTP {
         }
     }
     
-    public String getServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
-        String serverInfo = getServerInfoInternal(likelyOnline);
-        updateUniqueId(serverInfo);
-        return serverInfo;
-    }
-
     /**
      * /serverinfo over HTTPS with the pinned server certificate only: unlike getServerInfo(),
      * no HTTP fallback on a certificate mismatch, so the answer (PairStatus, currentgame) comes
@@ -371,7 +620,13 @@ public class NvHTTP {
         }
     }
 
-    private String getServerInfoInternal(boolean likelyOnline) throws IOException, XmlPullParserException {
+    private ServerInfoResponse getServerInfoResponse(boolean likelyOnline) throws IOException, XmlPullParserException {
+        ServerInfoResponse response = fetchServerInfo(likelyOnline);
+        updateUniqueId(response.xml);
+        return response;
+    }
+
+    private ServerInfoResponse fetchServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
         String resp;
 
         // If we believe the PC is online, give it a little extra time to respond
@@ -383,22 +638,10 @@ public class NvHTTP {
         // like there are extra request headers required to make this stuff work over HTTP.
         //
 
-        // When we have a pinned cert, use HTTPS to fetch serverinfo and fall back on cert mismatch
-        if (serverCert != null) {
+        // When we have a CA-trusted host or a pinned cert, use HTTPS to fetch serverinfo
+        if (preferHttps || serverCert != null) {
             try {
-                try {
-                    resp = openHttpConnectionToString(client, getHttpsUrl(likelyOnline), "serverinfo");
-                } catch (SSLHandshakeException e) {
-                    // Detect if we failed due to a server cert mismatch
-                    if (e.getCause() instanceof CertificateException) {
-                        // Jump to the GfeHttpResponseException exception handler to retry
-                        // over HTTP which will allow us to pair again to update the cert
-                        throw new HostHttpResponseException(401, "Server certificate mismatch");
-                    }
-                    else {
-                        throw e;
-                    }
-                }
+                resp = openHttpConnectionToString(client, getHttpsUrl(likelyOnline), "serverinfo");
 
                 // This will throw an exception if the request came back with a failure status.
                 // We want this because it will throw us into the HTTP case if the client is unpaired.
@@ -406,20 +649,83 @@ public class NvHTTP {
             }
             catch (HostHttpResponseException e) {
                 if (e.getErrorCode() == 401) {
-                    // Cert validation error - fall back to HTTP
-                    return openHttpConnectionToString(client, baseUrlHttp, "serverinfo");
+                    // Client is not paired (TLS succeeded, HTTP returned 401), fallback to HTTP
+                    return new ServerInfoResponse(openHttpConnectionToString(client, baseUrlHttp, "serverinfo"), false);
                 }
 
-                // If it's not a cert validation error, throw it
+                // If it's not an auth error, throw it
                 throw e;
             }
 
-            return resp;
+            return new ServerInfoResponse(resp, true);
         }
         else {
-            // No pinned cert, so use HTTP
-            return openHttpConnectionToString(client, baseUrlHttp, "serverinfo");
+            // No pinned cert and not CA-trusted, so use HTTP
+            resp = openHttpConnectionToString(client, baseUrlHttp, "serverinfo");
+            if (httpsPort == 0) {
+                httpsPort = getHttpsPort(resp);
+            }
+            return new ServerInfoResponse(resp, false);
         }
+    }
+
+    public String getServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
+        return getServerInfoResponse(likelyOnline).xml;
+    }
+
+    private static final Pattern IPV4_LITERAL_PATTERN = Pattern.compile(
+            "((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)");
+
+    static String parseHostIpLiteral(String ipStr) {
+        if (ipStr == null || ipStr.isEmpty() || ipStr.indexOf('%') != -1 ||
+                ipStr.indexOf('[') != -1 || ipStr.indexOf(']') != -1) {
+            return null;
+        }
+
+        // Validate syntax as a numeric IP literal before calling InetAddress.getByName()
+        // so host-supplied strings can never trigger DNS resolution.
+        String canonicalHost;
+        if (ipStr.indexOf(':') != -1) {
+            try {
+                canonicalHost = new HttpUrl.Builder()
+                        .scheme("http")
+                        .host(ipStr)
+                        .build()
+                        .host();
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+        else if (IPV4_LITERAL_PATTERN.matcher(ipStr).matches()) {
+            canonicalHost = ipStr;
+        }
+        else {
+            return null;
+        }
+
+        InetAddress addr;
+        try {
+            addr = InetAddress.getByName(canonicalHost);
+        } catch (UnknownHostException e) {
+            return null;
+        }
+
+        if (addr.isLoopbackAddress() || addr.isMulticastAddress() || addr.isAnyLocalAddress()) {
+            return null;
+        }
+
+        if (addr instanceof Inet4Address) {
+            byte[] v4Bytes = addr.getAddress();
+            if (v4Bytes[0] == (byte) 0xFF && v4Bytes[1] == (byte) 0xFF &&
+                    v4Bytes[2] == (byte) 0xFF && v4Bytes[3] == (byte) 0xFF) {
+                return null;
+            }
+        }
+        else if (!(addr instanceof Inet6Address) || ((Inet6Address) addr).getScopeId() != 0) {
+            return null;
+        }
+
+        return addr.getHostAddress();
     }
 
     private static ComputerDetails.AddressTuple makeTuple(String address, int port) {
@@ -433,24 +739,43 @@ public class NvHTTP {
     public ComputerDetails getComputerDetails(String serverInfo) throws IOException, XmlPullParserException {
         ComputerDetails details = new ComputerDetails();
 
+        // Validate mandatory appversion field is present
+        getServerVersion(serverInfo);
+
         details.name = getXmlString(serverInfo, "hostname", false);
-        if (details.name == null || details.name.isEmpty()) {
+        if (details.name == null || details.name.trim().isEmpty()) {
             details.name = "UNKNOWN";
         }
 
-        // UUID is mandatory to determine which machine is responding
-        details.uuid = getXmlString(serverInfo, "uniqueid", true);
+        // Legacy uniqueid is only used for migrating pre-existing hosts
+        details.legacyUniqueId = getXmlString(serverInfo, "uniqueid", false);
 
         details.httpsPort = getHttpsPort(serverInfo);
+        this.httpsPort = details.httpsPort;
+        details.serverCert = this.serverCert;
 
         details.macAddress = getXmlString(serverInfo, "mac", false);
 
         // FIXME: Do we want to use the current port?
-        details.localAddress = makeTuple(getXmlString(serverInfo, "LocalIP", false), baseUrlHttp.port());
+        String localIp = getXmlString(serverInfo, "LocalIP", false);
+        String parsedLocalIp = parseHostIpLiteral(localIp);
+        if (parsedLocalIp != null) {
+            details.localAddress = makeTuple(parsedLocalIp, baseUrlHttp.port());
+        }
+        else if (localIp != null && !localIp.isEmpty() && !localIp.startsWith("127.")) {
+            LimeLog.warning("Ignoring invalid LocalIP from serverinfo: " + localIp);
+        }
 
-        // This is missing on on recent GFE versions, but it's present on Sunshine
+        // This is missing on recent GFE versions, but it's present on Sunshine
         details.externalPort = getExternalPort(serverInfo);
-        details.remoteAddress = makeTuple(getXmlString(serverInfo, "ExternalIP", false), details.externalPort);
+        String externalIp = getXmlString(serverInfo, "ExternalIP", false);
+        String parsedExternalIp = parseHostIpLiteral(externalIp);
+        if (parsedExternalIp != null) {
+            details.remoteAddress = makeTuple(parsedExternalIp, details.externalPort);
+        }
+        else if (externalIp != null && !externalIp.isEmpty()) {
+            LimeLog.warning("Ignoring invalid ExternalIP from serverinfo: " + externalIp);
+        }
 
         // Virtual display capabilities (Apollo/Vibeshine). Absent on stock Sunshine and GFE.
         details.vDisplaySupported = getServerSupportsVDisplay(serverInfo);
@@ -502,7 +827,12 @@ public class NvHTTP {
     }
     
     public ComputerDetails getComputerDetails(boolean likelyOnline) throws IOException, XmlPullParserException {
-        return getComputerDetails(getServerInfo(likelyOnline));
+        ServerInfoResponse resp = getServerInfoResponse(likelyOnline);
+        ComputerDetails details = getComputerDetails(resp.xml);
+        if (!resp.overHttps) {
+            details.pairState = PairState.NOT_PAIRED;
+        }
+        return details;
     }
 
     // This hack is Android-specific but we do it on all platforms
@@ -519,21 +849,11 @@ public class NvHTTP {
         }
     }
 
-    private HttpUrl getCompleteUrl(HttpUrl baseUrl, String path, String query) {
+    private HttpUrl.Builder createUrlBuilder(HttpUrl baseUrl, String path) {
         return baseUrl.newBuilder()
                 .addPathSegment(path)
-                .query(query)
                 .addQueryParameter("uniqueid", uniqueId)
-                .addQueryParameter("uuid", UUID.randomUUID().toString())
-                .build();
-    }
-
-    // Same as getCompleteUrl() but without our unique ID, which must not end up in logs
-    private HttpUrl getLoggableUrl(HttpUrl baseUrl, String path, String query) {
-        return baseUrl.newBuilder()
-                .addPathSegment(path)
-                .query(query)
-                .build();
+                .addQueryParameter("uuid", UUID.randomUUID().toString());
     }
 
     // A complete URL without our unique ID, which must not end up in logs
@@ -544,16 +864,42 @@ public class NvHTTP {
                 .build();
     }
 
-    private ResponseBody openHttpConnection(OkHttpClient client, HttpUrl baseUrl, String path) throws IOException {
-        return openHttpConnection(client, baseUrl, path, null);
+    private static byte[] readResponseBodyBytes(ResponseBody body, int maxBytes) throws IOException {
+        long contentLength = body.contentLength();
+        if (contentLength > maxBytes) {
+            throw new IOException("HTTP response body too large: " + contentLength);
+        }
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream(
+                contentLength > 0 ? (int) Math.min(contentLength, 64 * 1024) : 4096);
+        byte[] buffer = new byte[8192];
+        int total = 0;
+        try (InputStream in = body.byteStream()) {
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                total += read;
+                if (total > maxBytes) {
+                    throw new IOException("HTTP response body exceeded maximum size");
+                }
+                out.write(buffer, 0, read);
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private static String readResponseBodyString(ResponseBody body, int maxBytes) throws IOException {
+        byte[] bytes = readResponseBodyBytes(body, maxBytes);
+        try (ResponseBody boundedBody = ResponseBody.create(bytes, body.contentType())) {
+            return boundedBody.string();
+        }
     }
 
     // Read timeout should be enabled for any HTTP query that requires no outside action
     // on the GFE server. Examples of queries that DO require outside action are launch, resume, and quit.
     // The initial pair query does require outside action (user entering a PIN) but subsequent pairing
     // queries do not.
-    private ResponseBody openHttpConnection(OkHttpClient client, HttpUrl baseUrl, String path, String query) throws IOException {
-        return openHttpConnection(client, getCompleteUrl(baseUrl, path, query), (byte[]) null, null);
+    private ResponseBody openHttpConnection(OkHttpClient client, HttpUrl baseUrl, String path) throws IOException {
+        return openHttpConnection(client, createUrlBuilder(baseUrl, path).build(), (byte[]) null, null);
     }
 
     private ResponseBody openHttpConnection(OkHttpClient client, HttpUrl completeUrl, byte[] postBody, String contentType) throws IOException {
@@ -571,6 +917,21 @@ public class NvHTTP {
         ResponseBody body = response.body();
         
         if (response.isSuccessful()) {
+            // If a self-signed server renewed its certificate using the same keypair,
+            // update serverCert so callers (such as ComputerManagerService) persist the new cert.
+            if (this.serverCert != null && completeUrl.isHttps()) {
+                Handshake handshake = response.handshake();
+                if (handshake != null) {
+                    List<Certificate> peerCerts = handshake.peerCertificates();
+                    if (peerCerts.size() == 1 && peerCerts.get(0) instanceof X509Certificate) {
+                        X509Certificate peerCert = (X509Certificate) peerCerts.get(0);
+                        if (!peerCert.equals(this.serverCert) && certMatchesPinnedSpki(peerCert, this.serverCert)) {
+                            LimeLog.info("Updating pinned server certificate after same-key renewal for " + address);
+                            this.serverCert = peerCert;
+                        }
+                    }
+                }
+            }
             return body;
         }
         
@@ -589,31 +950,39 @@ public class NvHTTP {
 
     byte[] openHttpConnectionToByteArray(boolean useHttps, String path, String query, byte[] postBody, String contentType, long timeoutMs) throws IOException {
         HttpUrl baseUrl = useHttps ? getHttpsUrl(true) : baseUrlHttp;
-        HttpUrl.Builder urlBuilder = baseUrl.newBuilder();
-        if (path != null && !path.isEmpty()) {
-            urlBuilder.encodedPath(path.startsWith("/") ? path : "/" + path);
+        HttpUrl completeUrl;
+        try {
+            HttpUrl.Builder urlBuilder = baseUrl.newBuilder();
+            if (path != null && !path.isEmpty()) {
+                urlBuilder.encodedPath(path.startsWith("/") ? path : "/" + path);
+            }
+            if (query != null && !query.isEmpty()) {
+                urlBuilder.encodedQuery(query);
+            }
+            completeUrl = urlBuilder.build();
+        } catch (IllegalArgumentException e) {
+            throw new IOException(e);
         }
-        if (query != null && !query.isEmpty()) {
-            urlBuilder.encodedQuery(query);
-        }
-        HttpUrl completeUrl = urlBuilder.build();
 
         OkHttpClient client = (timeoutMs == 0)
                 ? httpClientLongConnectNoReadTimeout
-                : httpClientLongConnectTimeout.newBuilder().readTimeout(timeoutMs, TimeUnit.MILLISECONDS).build();
+                : httpClientLongConnectTimeout.newBuilder()
+                        .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                        .callTimeout(LONG_CONNECTION_TIMEOUT + timeoutMs, TimeUnit.MILLISECONDS)
+                        .build();
 
         boolean isServerInfo = "/serverinfo".equals(path) || "serverinfo".equals(path);
         try (ResponseBody resp = openHttpConnection(client, completeUrl, postBody, contentType)) {
-            byte[] respBytes = resp.bytes();
+            byte[] respBytes = readResponseBodyBytes(resp, isServerInfo ? MAX_SERVERINFO_RESPONSE_BYTES : MAX_HTTP_RESPONSE_BYTES);
 
-            if (verbose && !isServerInfo) {
-                LimeLog.info(completeUrl + " -> " + new String(respBytes, StandardCharsets.UTF_8));
+            if (isVerbose() && !isServerInfo) {
+                LimeLog.info(getLoggableUrl(completeUrl) + " -> " + new String(respBytes, StandardCharsets.UTF_8));
             }
 
             return respBytes;
         } catch (IOException e) {
-            if (verbose && !isServerInfo) {
-                LimeLog.warning(completeUrl + " -> " + e.getMessage());
+            if (isVerbose() && !isServerInfo) {
+                LimeLog.warning(getLoggableUrl(completeUrl) + " -> " + e.getMessage());
                 e.printStackTrace();
             }
 
@@ -622,26 +991,25 @@ public class NvHTTP {
     }
 
     private String openHttpConnectionToString(OkHttpClient client, HttpUrl baseUrl, String path) throws IOException {
-        return openHttpConnectionToString(client, baseUrl, path, null);
+        return openHttpConnectionToString(client, createUrlBuilder(baseUrl, path).build());
     }
 
-    private String openHttpConnectionToString(OkHttpClient client, HttpUrl baseUrl, String path, String query) throws IOException {
-        try {
-            ResponseBody resp = openHttpConnection(client, baseUrl, path, query);
-            String respString = resp.string();
-            resp.close();
+    private String openHttpConnectionToString(OkHttpClient client, HttpUrl completeUrl) throws IOException {
+        boolean isServerInfo = "/serverinfo".equals(completeUrl.encodedPath());
+        try (ResponseBody resp = openHttpConnection(client, completeUrl, (byte[]) null, null)) {
+            String respString = readResponseBodyString(resp, isServerInfo ? MAX_SERVERINFO_RESPONSE_BYTES : MAX_HTTP_RESPONSE_BYTES);
 
-            if (isVerbose() && !path.equals("serverinfo")) {
-                LimeLog.info(getLoggableUrl(baseUrl, path, query)+" -> "+respString);
+            if (isVerbose() && !isServerInfo) {
+                LimeLog.info(getLoggableUrl(completeUrl) + " -> " + respString);
             }
 
             return respString;
         } catch (IOException e) {
-            if (isVerbose() && !path.equals("serverinfo")) {
-                LimeLog.warning(getLoggableUrl(baseUrl, path, query)+" -> "+e.getMessage());
+            if (isVerbose() && !isServerInfo) {
+                LimeLog.warning(getLoggableUrl(completeUrl) + " -> " + e.getMessage());
                 e.printStackTrace();
             }
-            
+
             throw e;
         }
     }
@@ -731,20 +1099,33 @@ public class NvHTTP {
     }
 
     public PairingManager.PairState getPairState() throws IOException, XmlPullParserException {
-        return getPairState(getServerInfo(true));
+        ServerInfoResponse resp = getServerInfoResponse(true);
+        PairState pairState = getPairState(resp.xml);
+        return resp.overHttps ? pairState : PairState.NOT_PAIRED;
     }
 
     public PairingManager.PairState getPairState(String serverInfo) throws IOException, XmlPullParserException {
-        // appversion is present in all supported GFE versions
-        return NvHTTP.getXmlString(serverInfo, "PairStatus", true).equals("1") ?
-                PairState.PAIRED : PairState.NOT_PAIRED;
+        String pairStatus = NvHTTP.getXmlString(serverInfo, "PairStatus", true);
+        if ("1".equals(pairStatus)) {
+            return PairState.PAIRED;
+        }
+        else if ("0".equals(pairStatus)) {
+            return PairState.NOT_PAIRED;
+        }
+        else {
+            throw new XmlPullParserException("Malformed PairStatus field: " + pairStatus);
+        }
     }
     
     public long getMaxLumaPixelsH264(String serverInfo) throws XmlPullParserException, IOException {
         // MaxLumaPixelsH264 wasn't present on old GFE versions
         String str = getXmlString(serverInfo, "MaxLumaPixelsH264", false);
         if (str != null) {
-            return Long.parseLong(str);
+            try {
+                return Long.parseLong(str);
+            } catch (NumberFormatException e) {
+                throw new XmlPullParserException("Malformed MaxLumaPixelsH264 field: " + str);
+            }
         } else {
             return 0;
         }
@@ -754,7 +1135,11 @@ public class NvHTTP {
         // MaxLumaPixelsHEVC wasn't present on old GFE versions
         String str = getXmlString(serverInfo, "MaxLumaPixelsHEVC", false);
         if (str != null) {
-            return Long.parseLong(str);
+            try {
+                return Long.parseLong(str);
+            } catch (NumberFormatException e) {
+                throw new XmlPullParserException("Malformed MaxLumaPixelsHEVC field: " + str);
+            }
         } else {
             return 0;
         }
@@ -772,7 +1157,11 @@ public class NvHTTP {
         // ServerCodecModeSupport wasn't present on old GFE versions
         String str = getXmlString(serverInfo, "ServerCodecModeSupport", false);
         if (str != null) {
-            return Long.parseLong(str);
+            try {
+                return Long.parseLong(str);
+            } catch (NumberFormatException e) {
+                throw new XmlPullParserException("Malformed ServerCodecModeSupport field: " + str);
+            }
         } else {
             return 0;
         }
@@ -803,37 +1192,52 @@ public class NvHTTP {
         // has the semantics that its name would indicate. To contain the effects of this change as much
         // as possible, we'll force the current game to zero if the server isn't in a streaming session.
         if (getXmlString(serverInfo, "state", true).endsWith("_SERVER_BUSY")) {
-            return Integer.parseInt(getXmlString(serverInfo, "currentgame", true));
+            String currentGameStr = getXmlString(serverInfo, "currentgame", true);
+            try {
+                return Integer.parseInt(currentGameStr);
+            } catch (NumberFormatException e) {
+                throw new XmlPullParserException("Malformed currentgame field: " + currentGameStr);
+            }
         }
         else {
             return 0;
         }
     }
 
-    public int getHttpsPort(String serverInfo) {
-        try {
-            return Integer.parseInt(getXmlString(serverInfo, "HttpsPort", true));
-        } catch (XmlPullParserException e) {
-            e.printStackTrace();
-            return DEFAULT_HTTPS_PORT;
-        } catch (IOException e) {
-            e.printStackTrace();
+    public int getHttpsPort(String serverInfo) throws XmlPullParserException, IOException {
+        String httpsPortStr = getXmlString(serverInfo, "HttpsPort", false);
+        if (httpsPortStr == null) {
             return DEFAULT_HTTPS_PORT;
         }
+        int port;
+        try {
+            port = Integer.parseInt(httpsPortStr);
+        } catch (NumberFormatException e) {
+            throw new XmlPullParserException("Malformed HttpsPort field: " + httpsPortStr);
+        }
+        if (port < 1 || port > 65535) {
+            throw new XmlPullParserException("Malformed HttpsPort field: " + httpsPortStr);
+        }
+        return port;
     }
 
-    public int getExternalPort(String serverInfo) {
+    public int getExternalPort(String serverInfo) throws XmlPullParserException, IOException {
         // This is an extension which is not present in GFE. It is present for Sunshine to be able
         // to support dynamic HTTP WAN ports without requiring the user to manually enter the port.
-        try {
-            return Integer.parseInt(getXmlString(serverInfo, "ExternalPort", true));
-        } catch (XmlPullParserException e) {
-            // Expected on non-Sunshine servers
-            return baseUrlHttp.port();
-        } catch (IOException e) {
-            e.printStackTrace();
+        String externalPortStr = getXmlString(serverInfo, "ExternalPort", false);
+        if (externalPortStr == null) {
             return baseUrlHttp.port();
         }
+        int port;
+        try {
+            port = Integer.parseInt(externalPortStr);
+        } catch (NumberFormatException e) {
+            throw new XmlPullParserException("Malformed ExternalPort field: " + externalPortStr);
+        }
+        if (port < 1 || port > 65535) {
+            throw new XmlPullParserException("Malformed ExternalPort field: " + externalPortStr);
+        }
+        return port;
     }
 
     /**
@@ -876,68 +1280,115 @@ public class NvHTTP {
     }
     
     public static LinkedList<NvApp> getAppListByReader(Reader r) throws XmlPullParserException, IOException {
-        XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
-        factory.setNamespaceAware(true);
-        XmlPullParser xpp = factory.newPullParser();
-
-        xpp.setInput(r);
-        int eventType = xpp.getEventType();
-        LinkedList<NvApp> appList = new LinkedList<NvApp>();
-        Stack<String> currentTag = new Stack<String>();
+        XmlPullParser xpp = createXmlPullParser();
+        LinkedList<NvApp> appList = new LinkedList<>();
+        Stack<String> currentTag = new Stack<>();
+        boolean sawRoot = false;
         boolean rootTerminated = false;
+        NvApp currentApp = null;
+        int appDepth = -1;
+        String currentFieldName = null;
+        StringBuilder currentFieldText = null;
 
-        while (eventType != XmlPullParser.END_DOCUMENT) {
-            switch (eventType) {
-            case (XmlPullParser.START_TAG):
-                if (xpp.getName().equals("root")) {
-                    verifyResponseStatus(xpp);
+        try {
+            xpp.setInput(r);
+            int eventType = xpp.getEventType();
+
+            while (eventType != XmlPullParser.END_DOCUMENT) {
+                switch (eventType) {
+                case (XmlPullParser.START_TAG): {
+                    String name = xpp.getName();
+                    if (currentTag.size() >= MAX_XML_DEPTH) {
+                        throw new XmlPullParserException("Malformed XML: Maximum nesting depth exceeded");
+                    }
+                    if (currentTag.isEmpty()) {
+                        if (sawRoot || !"root".equals(name)) {
+                            throw new XmlPullParserException("Malformed XML: Unexpected root element: " + name);
+                        }
+                        verifyResponseStatus(xpp);
+                        sawRoot = true;
+                    }
+                    currentTag.push(name);
+                    if ("App".equals(name)) {
+                        if (currentApp != null) {
+                            throw new XmlPullParserException("Malformed XML: Nested App element");
+                        }
+                        currentApp = new NvApp();
+                        appDepth = currentTag.size();
+                        appList.addLast(currentApp);
+                    }
+                    else if (currentApp != null && currentTag.size() == appDepth + 1 &&
+                            ("AppTitle".equals(name) || "ID".equals(name) || "IsHdrSupported".equals(name) ||
+                                    "UUID".equals(name) || "ArtVersion".equals(name))) {
+                        currentFieldName = name;
+                        currentFieldText = new StringBuilder();
+                    }
+                    break;
                 }
-                currentTag.push(xpp.getName());
-                if (xpp.getName().equals("App")) {
-                    appList.addLast(new NvApp());
+                case (XmlPullParser.END_TAG): {
+                    if (currentFieldText != null && currentTag.size() == appDepth + 1) {
+                        String value = currentFieldText.toString();
+                        if ("AppTitle".equals(currentFieldName)) {
+                            if (currentFieldText.length() > 0) {
+                                currentApp.setAppName(value);
+                            }
+                        } else if ("UUID".equals(currentFieldName)) {
+                            currentApp.setUuid(value.trim());
+                        } else if ("ArtVersion".equals(currentFieldName)) {
+                            currentApp.setArtVersion(value.trim());
+                        } else if ("ID".equals(currentFieldName)) {
+                            try {
+                                currentApp.setAppId(Integer.parseInt(value));
+                            } catch (NumberFormatException e) {
+                                throw new XmlPullParserException("Malformed app ID: " + value);
+                            }
+                        } else if ("IsHdrSupported".equals(currentFieldName)) {
+                            if (currentFieldText.length() > 0) {
+                                if ("1".equals(value)) {
+                                    currentApp.setHdrSupported(true);
+                                } else if ("0".equals(value)) {
+                                    currentApp.setHdrSupported(false);
+                                } else {
+                                    throw new XmlPullParserException("Malformed IsHdrSupported value: " + value);
+                                }
+                            }
+                        }
+                        currentFieldName = null;
+                        currentFieldText = null;
+                    }
+                    if (currentApp != null && currentTag.size() == appDepth) {
+                        if (!currentApp.isInitialized()) {
+                            throw new XmlPullParserException("Malformed XML: App missing ID");
+                        }
+                        if (currentApp.getAppName().trim().isEmpty()) {
+                            throw new XmlPullParserException("Malformed XML: App missing AppTitle");
+                        }
+                        currentApp = null;
+                        appDepth = -1;
+                    }
+                    String popped = currentTag.pop();
+                    if (currentTag.isEmpty() && "root".equals(popped)) {
+                        rootTerminated = true;
+                    }
+                    break;
                 }
-                break;
-            case (XmlPullParser.END_TAG):
-                currentTag.pop();
-                if (xpp.getName().equals("root")) {
-                    rootTerminated = true;
+                case (XmlPullParser.TEXT):
+                    if (currentFieldText != null && currentTag.size() == appDepth + 1) {
+                        currentFieldText.append(xpp.getText());
+                    }
+                    break;
                 }
-                break;
-            case (XmlPullParser.TEXT):
-                NvApp app = appList.getLast();
-                if (currentTag.peek().equals("AppTitle")) {
-                    app.setAppName(xpp.getText());
-                } else if (currentTag.peek().equals("ID")) {
-                    app.setAppId(xpp.getText());
-                } else if (currentTag.peek().equals("IsHdrSupported")) {
-                    app.setHdrSupported(xpp.getText().equals("1"));
-                } else if (currentTag.peek().equals("UUID")) {
-                    app.setUuid(xpp.getText().trim());
-                } else if (currentTag.peek().equals("ArtVersion")) {
-                    app.setArtVersion(xpp.getText().trim());
-                }
-                break;
+                eventType = xpp.next();
             }
-            eventType = xpp.next();
+        } catch (RuntimeException e) {
+            throw new XmlPullParserException("Malformed XML: " + e.getMessage(), xpp, e);
         }
-        
+
         // Throw a malformed XML exception if we've not seen the root tag ended
         if (!rootTerminated) {
             throw new XmlPullParserException("Malformed XML: Root tag was not terminated");
         }
-        
-        // Ensure that all apps in the list are initialized
-        ListIterator<NvApp> i = appList.listIterator();
-        while (i.hasNext()) {
-            NvApp app = i.next();
-            
-            // Remove uninitialized apps
-            if (!app.isInitialized()) {
-                LimeLog.warning("GFE returned incomplete app: "+app.getAppId()+" "+app.getAppName());
-                i.remove();
-            }
-        }
-        
+
         return appList;
     }
     
@@ -952,7 +1403,7 @@ public class NvHTTP {
         }
         else {
             try (final ResponseBody resp = openHttpConnection(httpClientLongConnectTimeout, getHttpsUrl(true), "applist")) {
-                return getAppListByReader(new InputStreamReader(resp.byteStream()));
+                return getAppListByReader(new StringReader(readResponseBodyString(resp, MAX_HTTP_RESPONSE_BYTES)));
             }
         }
     }
@@ -962,7 +1413,12 @@ public class NvHTTP {
     }
     
     public InputStream getBoxArt(NvApp app) throws IOException {
-        ResponseBody resp = openHttpConnection(httpClientLongConnectTimeout, getHttpsUrl(true), "appasset", "appid=" + app.getAppId() + "&AssetType=2&AssetIdx=0");
+        HttpUrl url = createUrlBuilder(getHttpsUrl(true), "appasset")
+                .addQueryParameter("appid", Integer.toString(app.getAppId()))
+                .addQueryParameter("AssetType", "2")
+                .addQueryParameter("AssetIdx", "0")
+                .build();
+        ResponseBody resp = openHttpConnection(httpClientLongConnectTimeout, url, (byte[]) null, null);
         return resp.byteStream();
     }
     
@@ -972,16 +1428,17 @@ public class NvHTTP {
     
     public int[] getServerAppVersionQuad(String serverInfo) throws XmlPullParserException, IOException {
         String serverVersion = getServerVersion(serverInfo);
-        if (serverVersion == null) {
-            throw new IllegalArgumentException("Missing server version field");
-        }
         String[] serverVersionSplit = serverVersion.split("\\.");
         if (serverVersionSplit.length != 4) {
-            throw new IllegalArgumentException("Malformed server version field: "+serverVersion);
+            throw new XmlPullParserException("Malformed server version field: " + serverVersion);
         }
         int[] ret = new int[serverVersionSplit.length];
         for (int i = 0; i < ret.length; i++) {
-            ret[i] = Integer.parseInt(serverVersionSplit[i]);
+            try {
+                ret[i] = Integer.parseInt(serverVersionSplit[i]);
+            } catch (NumberFormatException e) {
+                throw new XmlPullParserException("Malformed server version field: " + serverVersion);
+            }
         }
         return ret;
     }
@@ -1002,39 +1459,42 @@ public class NvHTTP {
     // choice (an explicit virtualDisplay=0 makes Vibeshine override its own per-client policy).
     // As Moonlight Qt and iOS (rule VD-1), virtualDisplay=1 is only sent while the host's driver is
     // ready; forcing it would fail, so the host policy (its default display) applies instead.
-    private static String getVirtualDisplayQueryParameters(ConnectionContext context) {
+    private static void addVirtualDisplayParameters(HttpUrl.Builder url, ConnectionContext context) {
         if (!context.hostVirtualDisplayCapable) {
-            return "";
+            return;
         }
-
-        StringBuilder sb = new StringBuilder();
         int mode = context.streamConfig.getVirtualDisplayMode();
         if ((mode == StreamConfiguration.VIRTUAL_DISPLAY_ON && context.hostVirtualDisplayDriverReady) ||
                 mode == StreamConfiguration.VIRTUAL_DISPLAY_OFF) {
-            sb.append("&virtualDisplay=").append(mode);
+            url.addQueryParameter("virtualDisplay", Integer.toString(mode));
         }
         int scaleFactor = context.streamConfig.getResolutionScaleFactor();
         if (scaleFactor > 0 && scaleFactor != 100) {
-            sb.append("&scaleFactor=").append(scaleFactor);
+            url.addQueryParameter("scaleFactor", Integer.toString(scaleFactor));
         }
-        return sb.toString();
     }
 
     // clientName (Apollo/Vibeshine) names this device in the host's session and virtual display
     // UI. Other hosts ignore unknown launch parameters, so it is always sent when known.
-    private static String getClientNameQueryParameter(ConnectionContext context) {
+    static void addClientParameters(HttpUrl.Builder url, ConnectionContext context) {
+        addVirtualDisplayParameters(url, context);
         String clientName = context.streamConfig.getClientName();
-        if (clientName == null || clientName.trim().isEmpty()) {
-            return "";
+        if (clientName != null) {
+            clientName = clientName.replaceAll("[\\p{Cntrl}]", "").trim();
+            if (clientName.length() > 64) {
+                clientName = clientName.substring(0, 64).trim();
+            }
+            if (!clientName.isEmpty()) {
+                url.addQueryParameter("clientName", clientName);
+            }
         }
-
-        // The query string is canonicalized (but not split-aware) by OkHttp, so strip the
-        // characters that would break parameter parsing instead of percent-encoding them.
-        clientName = clientName.replaceAll("[&=#%+?\\p{Cntrl}]", "").trim();
-        if (clientName.length() > 64) {
-            clientName = clientName.substring(0, 64).trim();
+        if (context.streamConfig.getClientVrrRequested()) {
+            url.addQueryParameter("clientVrrRequested", "1");
         }
-        return clientName.isEmpty() ? "" : "&clientName=" + clientName;
+        int psmap = context.streamConfig.getAttachedPlayStationGamepadMask();
+        if (psmap != 0) {
+            url.addQueryParameter("psmap", Integer.toString(psmap));
+        }
     }
 
     public boolean launchApp(ConnectionContext context, String verb, int appId, boolean enableHdr) throws IOException, XmlPullParserException {
@@ -1060,27 +1520,41 @@ public class NvHTTP {
             }
         }
 
-        String xmlStr = openHttpConnectionToString(httpClientLongConnectNoReadTimeout, getHttpsUrl(true), verb,
-            "appid=" + appId +
-            "&mode=" + context.negotiatedWidth + "x" + context.negotiatedHeight + "x" + fps +
-            "&additionalStates=1&sops=" + (enableSops ? 1 : 0) +
-            "&rikey="+bytesToHex(context.riKey.getEncoded()) +
-            "&rikeyid="+context.riKeyId +
-            (!enableHdr ? "" : "&hdrMode=1&clientHdrCapVersion=0&clientHdrCapSupportedFlagsInUint32=0&clientHdrCapMetaDataId=NV_STATIC_METADATA_TYPE_1&clientHdrCapDisplayData=0x0x0x0x0x0x0x0x0x0x0") +
-            getVirtualDisplayQueryParameters(context) +
-            getClientNameQueryParameter(context) +
-            // Tells VRR-aware hosts (Vibeshine) to capture with minimal queueing / precise frame
-            // timing on its virtual display. Other hosts ignore unknown launch parameters.
-            (context.streamConfig.getClientVrrRequested() ? "&clientVrrRequested=1" : "") +
-            "&localAudioPlayMode=" + (context.streamConfig.getPlayLocalAudio() ? 1 : 0) +
-            "&surroundAudioInfo=" + context.streamConfig.getAudioConfiguration().getSurroundAudioInfo() +
-            "&remoteControllersBitmap=" + context.streamConfig.getAttachedGamepadMask() +
-            "&gcmap=" + context.streamConfig.getAttachedGamepadMask() +
-            "&gcpersist="+(context.streamConfig.getPersistGamepadsAfterDisconnect() ? 1 : 0) +
-            // PlayStation-controller hint (Vibeshine); ignored by other hosts
-            (context.streamConfig.getAttachedPlayStationGamepadMask() != 0 ?
-                    "&psmap=" + context.streamConfig.getAttachedPlayStationGamepadMask() : "") +
-            MoonBridge.getLaunchUrlQueryParameters());
+        HttpUrl.Builder launchUrlBuilder = createUrlBuilder(getHttpsUrl(true), verb)
+                .addQueryParameter("appid", Integer.toString(appId))
+                .addQueryParameter("mode", context.negotiatedWidth + "x" + context.negotiatedHeight + "x" + fps)
+                .addQueryParameter("additionalStates", "1")
+                .addQueryParameter("sops", enableSops ? "1" : "0")
+                .addQueryParameter("rikey", bytesToHex(context.riKey.getEncoded()))
+                .addQueryParameter("rikeyid", Integer.toString(context.riKeyId));
+        if (enableHdr) {
+            launchUrlBuilder
+                    .addQueryParameter("hdrMode", "1")
+                    .addQueryParameter("clientHdrCapVersion", "0")
+                    .addQueryParameter("clientHdrCapSupportedFlagsInUint32", "0")
+                    .addQueryParameter("clientHdrCapMetaDataId", "NV_STATIC_METADATA_TYPE_1")
+                    .addQueryParameter("clientHdrCapDisplayData", "0x0x0x0x0x0x0x0x0x0x0");
+        }
+        launchUrlBuilder
+                .addQueryParameter("localAudioPlayMode", context.streamConfig.getPlayLocalAudio() ? "1" : "0")
+                .addQueryParameter("surroundAudioInfo", Integer.toString(context.streamConfig.getAudioConfiguration().getSurroundAudioInfo()))
+                .addQueryParameter("remoteControllersBitmap", Integer.toString(context.streamConfig.getAttachedGamepadMask()))
+                .addQueryParameter("gcmap", Integer.toString(context.streamConfig.getAttachedGamepadMask()))
+                .addQueryParameter("gcpersist", context.streamConfig.getPersistGamepadsAfterDisconnect() ? "1" : "0");
+
+        addClientParameters(launchUrlBuilder, context);
+        String extraQueryParams = MoonBridge.getLaunchUrlQueryParameters();
+        if (extraQueryParams != null && !extraQueryParams.isEmpty()) {
+            String baseQuery = launchUrlBuilder.build().encodedQuery();
+            if (baseQuery != null && !baseQuery.isEmpty()) {
+                launchUrlBuilder.encodedQuery(baseQuery + (extraQueryParams.startsWith("&") ? extraQueryParams : "&" + extraQueryParams));
+            }
+            else {
+                launchUrlBuilder.encodedQuery(extraQueryParams.startsWith("&") ? extraQueryParams.substring(1) : extraQueryParams);
+            }
+        }
+
+        String xmlStr = openHttpConnectionToString(httpClientLongConnectNoReadTimeout, launchUrlBuilder.build());
         if ((verb.equals("launch") && !getXmlString(xmlStr, "gamesession", true).equals("0") ||
                 (verb.equals("resume") && !getXmlString(xmlStr, "resume", true).equals("0")))) {
             // sessionUrl0 will be missing for older GFE versions
@@ -1110,12 +1584,15 @@ public class NvHTTP {
         byte[] riKey = new byte[16];
         random.nextBytes(riKey);
 
-        String xmlStr = openHttpConnectionToString(httpClientLongConnectNoReadTimeout, getHttpsUrl(true), "launch",
-                "appid=" + app.getAppId() +
-                (app.getUuid() != null ? "&appuuid=" + app.getUuid() : "") +
-                "&rikey=" + bytesToHex(riKey) +
-                "&rikeyid=" + (random.nextInt(Integer.MAX_VALUE - 1) + 1) +
-                "&localAudioPlayMode=0");
+        HttpUrl.Builder action = createUrlBuilder(getHttpsUrl(true), "launch")
+                .addQueryParameter("appid", Integer.toString(app.getAppId()))
+                .addQueryParameter("rikey", bytesToHex(riKey))
+                .addQueryParameter("rikeyid", Integer.toString(random.nextInt(Integer.MAX_VALUE - 1) + 1))
+                .addQueryParameter("localAudioPlayMode", "0");
+        if (app.getUuid() != null) {
+            action.addQueryParameter("appuuid", app.getUuid());
+        }
+        String xmlStr = openHttpConnectionToString(httpClientLongConnectNoReadTimeout, action.build());
         try {
             getXmlString(xmlStr, "gamesession", false);
         } catch (HostHttpResponseException e) {
@@ -1202,8 +1679,9 @@ public class NvHTTP {
      * configured maximum). Throws HostHttpResponseException if the host refused.
      */
     public int setRuntimeBitrate(int bitrateKbps) throws IOException, XmlPullParserException {
-        String xmlStr = openHttpConnectionToString(httpClientLongConnectTimeout, getHttpsUrl(true),
-                "bitrate", "bitrate=" + bitrateKbps);
+        String xmlStr = openHttpConnectionToString(httpClientLongConnectTimeout,
+                createUrlBuilder(getHttpsUrl(true), "bitrate")
+                        .addQueryParameter("bitrate", Integer.toString(bitrateKbps)).build());
         int applied = parseXmlInt(getXmlString(xmlStr, "bitrate", true));
         if (applied <= 0) {
             throw new HostHttpResponseException(500, "Host did not report the applied bitrate");
@@ -1337,7 +1815,9 @@ public class NvHTTP {
             throw new IOException("A paired HTTPS host is required for PyroWave calibration");
         }
         HttpUrl base = getHttpsUrl(true).newBuilder().host(addressLiteral).build();
-        Request request = new Request.Builder().url(getCompleteUrl(base, "pyrowave-udp-probe", query)).get().build();
+        HttpUrl.Builder probe = createUrlBuilder(base, "pyrowave-udp-probe");
+        probe.encodedQuery(probe.build().encodedQuery() + "&" + query);
+        Request request = new Request.Builder().url(probe.build()).get().build();
         OkHttpClient client = httpClientLongConnectTimeout.newBuilder()
                 .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
