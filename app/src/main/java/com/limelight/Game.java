@@ -255,6 +255,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // Reapply the same source mask on every attach, including reattachment.
             View.OnAttachStateChangeListener unbuffered = new View.OnAttachStateChangeListener() {
                 @Override
+                @TargetApi(Build.VERSION_CODES.R)
                 public void onViewAttachedToWindow(View view) {
                     view.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_NONE);
                     view.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_BUTTON |
