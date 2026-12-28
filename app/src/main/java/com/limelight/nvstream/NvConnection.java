@@ -189,6 +189,30 @@ public class NvConnection {
     private int detectServerConnectionType() {
         ConnectivityManager connMgr = (ConnectivityManager) appContext.getSystemService(Context.CONNECTIVITY_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                InetAddress host = InetAddress.getByName(context.serverAddress.address);
+                HostRoute.Path path = HostRoute.to(host, context.serverAddress.port);
+                if (path != null) {
+                    int mtu = path.device.getMTU();
+                    boolean remote = HostRoute.isTunnelName(path.device.getName()) || path.device.isPointToPoint();
+                    for (Network network : connMgr.getAllNetworks()) {
+                        LinkProperties link = connMgr.getLinkProperties(network);
+                        if (link == null || !path.device.getName().equals(link.getInterfaceName())) continue;
+                        NetworkCapabilities caps = connMgr.getNetworkCapabilities(network);
+                        remote |= caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN));
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            IpPrefix nat64 = link.getNat64Prefix();
+                            remote |= nat64 != null && nat64.contains(host);
+                        }
+                        break;
+                    }
+                    return HostRoute.location(host, true, mtu, remote, path.isOnLink(host));
+                }
+            } catch (IOException | SecurityException ignored) {
+                // Keep the existing active-network decision when route lookup is unavailable.
+            }
             Network activeNetwork = connMgr.getActiveNetwork();
             if (activeNetwork != null) {
                 NetworkCapabilities netCaps = connMgr.getNetworkCapabilities(activeNetwork);
@@ -451,9 +475,7 @@ public class NvConnection {
         // We will perform some connection type detection if the caller asked for it
         if (context.streamConfig.getRemote() == StreamConfiguration.STREAM_CFG_AUTO) {
             context.negotiatedRemoteStreaming = detectServerConnectionType();
-            context.negotiatedPacketSize =
-                    context.negotiatedRemoteStreaming == StreamConfiguration.STREAM_CFG_REMOTE ?
-                            1024 : context.streamConfig.getMaxPacketSize();
+            context.negotiatedPacketSize = HostRoute.packetSize(context.negotiatedRemoteStreaming, context.streamConfig.getMaxPacketSize());
         }
         else {
             context.negotiatedRemoteStreaming = context.streamConfig.getRemote();
