@@ -52,6 +52,9 @@ public class XboxOneController extends AbstractXboxController {
             new InitPacket(0x045e, 0x0b13, SERIES_S_INIT),
             new InitPacket(0x0e6f, 0x0000, PDP_INIT1),
             new InitPacket(0x0e6f, 0x0000, PDP_INIT2),
+            // 8BitDo wireless receivers may withhold input until the LED and auth messages.
+            new InitPacket(0x2dc8, 0x0000, PDP_INIT1),
+            new InitPacket(0x2dc8, 0x0000, PDP_INIT2),
             new InitPacket(0x24c6, 0x541a, RUMBLE_INIT1),
             new InitPacket(0x24c6, 0x542a, RUMBLE_INIT1),
             new InitPacket(0x24c6, 0x543a, RUMBLE_INIT1),
@@ -60,6 +63,7 @@ public class XboxOneController extends AbstractXboxController {
             new InitPacket(0x24c6, 0x543a, RUMBLE_INIT2),
     };
 
+    private final ReceiverBattery receiverBattery = new ReceiverBattery();
     private byte seqNum = 0;
     private short lowFreqMotor = 0;
     private short highFreqMotor = 0;
@@ -69,6 +73,35 @@ public class XboxOneController extends AbstractXboxController {
     public XboxOneController(UsbDevice device, UsbDeviceConnection connection, int deviceId, UsbDriverListener listener) {
         super(device, connection, deviceId, listener);
         capabilities |= MoonBridge.LI_CCAP_TRIGGER_RUMBLE;
+        if (getVendorId() == 0x2dc8) {
+            capabilities |= MoonBridge.LI_CCAP_BATTERY_STATE;
+        }
+    }
+
+    // Status packets carry four charge steps, not a continuous percentage.
+    static final class ReceiverBattery {
+        private static final byte[] PERCENT = {10, 40, 70, 100};
+        private int last = -1;
+
+        byte percentage;
+        byte state;
+
+        boolean update(int vendor, ByteBuffer report) {
+            // Command byte was consumed. The remaining header is options, sequence, length.
+            if (vendor != 0x2dc8 || report.remaining() < 4) return false;
+            int start = report.position();
+            int length = report.get(start + 2) & 0xff;
+            if (length == 0 || length > report.remaining() - 3) return false;
+            int status = report.get(start + 3) & 0xff;
+            if (status == last) return false;
+            last = status;
+            // A disconnected pad has stale state. A wired pad has no battery.
+            if ((status & 0x80) == 0 || (status & 0x0c) == 0) return false;
+            state = (status & 0x30) == 0x10 ? MoonBridge.LI_BATTERY_STATE_CHARGING :
+                    MoonBridge.LI_BATTERY_STATE_DISCHARGING;
+            percentage = PERCENT[status & 3];
+            return true;
+        }
     }
 
     private void processButtons(ByteBuffer buffer) {
@@ -123,6 +156,12 @@ public class XboxOneController extends AbstractXboxController {
                 buffer.position(buffer.position()+3);
                 processButtons(buffer);
                 return true;
+
+            case 0x03:
+                if (receiverBattery.update(getVendorId(), buffer)) {
+                    reportBattery(receiverBattery.state, receiverBattery.percentage);
+                }
+                return false;
 
             case 0x07:
                 if (buffer.remaining() < 4) {
@@ -181,6 +220,10 @@ public class XboxOneController extends AbstractXboxController {
             int res = connection.bulkTransfer(outEndpt, data, data.length, 3000);
             if (res != data.length) {
                 LimeLog.warning("Initialization transfer failed: "+res);
+                // Older devices from this vendor already worked without these optional messages.
+                if (pkt.vendorId == 0x2dc8) {
+                    continue;
+                }
                 return false;
             }
         }
