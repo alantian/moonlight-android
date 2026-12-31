@@ -54,6 +54,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - "Adaptive audio buffer" (off by default): fewer audio crackles when Wi-Fi delivers audio in bursts, at the cost of some audio latency after a network stall; works with AudioTrack and AAudio, same setting as our Qt client — from [Aixile/moonlight-ios PR #1](https://github.com/alantian/moonlight-ios/pull/1) ([how to use](adds-doc.md#adaptive-audio-buffer))
 
 **Video**
+- Avoid decoder hangs and lost HDR changes during consecutive recoveries ([trexx](https://github.com/trexx/moonlight-android/commit/97f3d6993510f07f739d279711a26692d3f86e5f)).
 - On Android 13 and later a confirmed Wi-Fi 7 connection keeps the high-performance lock and skips the low-latency lock to avoid link interruptions (Delos).
 - A late codec restart during shutdown no longer waits for an exited renderer (reported by Moonlight V+).
 - Display selection keeps the current resolution when it fits the stream and supports the selected refresh rate and HDR mode, including on portrait phones (Moonlight X).
