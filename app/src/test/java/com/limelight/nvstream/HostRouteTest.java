@@ -54,4 +54,16 @@ public class HostRouteTest {
         assertEquals(STREAM_CFG_AUTO, HostRoute.location(host, true, 0, false, false));
         assertEquals(1392, HostRoute.packetSize(STREAM_CFG_AUTO, 1392));
     }
+
+    @Test public void calibrationMirrorsCommonCAutomaticAddressCaps() throws Exception {
+        assertEquals(1392, HostRoute.probePacketSize(ip("192.168.1.7"), STREAM_CFG_AUTO));
+        assertEquals(1392, HostRoute.probePacketSize(ip("fd00::3"), STREAM_CFG_AUTO));
+        assertEquals(1392, HostRoute.probePacketSize(ip("fe80::3"), STREAM_CFG_AUTO));
+        assertEquals(1392, HostRoute.probePacketSize(ip("2001:db8::a"), STREAM_CFG_LOCAL));
+        assertEquals(1184, HostRoute.probePacketSize(ip("2001:db8::a"), STREAM_CFG_AUTO));
+        assertEquals(1024, HostRoute.probePacketSize(ip("192.0.2.3"), STREAM_CFG_AUTO));
+        assertEquals(1024, HostRoute.probePacketSize(ip("64:ff9b::c000:221"), STREAM_CFG_AUTO));
+        assertEquals(1024, HostRoute.probePacketSize(ip("10.0.0.1"), STREAM_CFG_REMOTE));
+        assertEquals(1392, HostRoute.probePacketSize(null, STREAM_CFG_AUTO));
+    }
 }

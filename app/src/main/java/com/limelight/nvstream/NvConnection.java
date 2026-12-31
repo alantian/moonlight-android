@@ -166,6 +166,7 @@ public class NvConnection {
     private InetAddress resolveServerAddress() throws IOException {
         // Try to find an address that works for this host
         InetAddress[] addrs = InetAddress.getAllByName(context.serverAddress.address);
+        if (addrs.length == 1) return addrs[0];
         for (InetAddress addr : addrs) {
             try (Socket s = new Socket()) {
                 s.setSoLinger(true, 0);
@@ -188,31 +189,18 @@ public class NvConnection {
 
     private int detectServerConnectionType() {
         ConnectivityManager connMgr = (ConnectivityManager) appContext.getSystemService(Context.CONNECTIVITY_SERVICE);
+        InetAddress serverAddress;
+        try {
+            serverAddress = resolveServerAddress();
+        } catch (IOException ignored) {
+            serverAddress = null;
+        }
+        if (serverAddress != null) {
+            Integer selected = HostRoute.selectedLocation(connMgr, serverAddress, context.serverAddress.port);
+            if (selected != null) return selected;
+        }
+        if (connMgr == null) return StreamConfiguration.STREAM_CFG_AUTO;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            try {
-                InetAddress host = InetAddress.getByName(context.serverAddress.address);
-                HostRoute.Path path = HostRoute.to(host, context.serverAddress.port);
-                if (path != null) {
-                    int mtu = path.device.getMTU();
-                    boolean remote = HostRoute.isTunnelName(path.device.getName()) || path.device.isPointToPoint();
-                    for (Network network : connMgr.getAllNetworks()) {
-                        LinkProperties link = connMgr.getLinkProperties(network);
-                        if (link == null || !path.device.getName().equals(link.getInterfaceName())) continue;
-                        NetworkCapabilities caps = connMgr.getNetworkCapabilities(network);
-                        remote |= caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
-                                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
-                                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN));
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            IpPrefix nat64 = link.getNat64Prefix();
-                            remote |= nat64 != null && nat64.contains(host);
-                        }
-                        break;
-                    }
-                    return HostRoute.location(host, true, mtu, remote, path.isOnLink(host));
-                }
-            } catch (IOException | SecurityException ignored) {
-                // Keep the existing active-network decision when route lookup is unavailable.
-            }
             Network activeNetwork = connMgr.getActiveNetwork();
             if (activeNetwork != null) {
                 NetworkCapabilities netCaps = connMgr.getNetworkCapabilities(activeNetwork);
@@ -231,17 +219,7 @@ public class NvConnection {
 
                 // Check if the server address is on-link
                 LinkProperties linkProperties = connMgr.getLinkProperties(activeNetwork);
-                if (linkProperties != null) {
-                    InetAddress serverAddress;
-                    try {
-                        serverAddress = resolveServerAddress();
-                    } catch (IOException e) {
-                        e.printStackTrace();
-
-                        // We can't decide without being able to resolve the server address
-                        return StreamConfiguration.STREAM_CFG_AUTO;
-                    }
-
+                if (linkProperties != null && serverAddress != null) {
                     // If the address is in the NAT64 prefix, always treat it as remote
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         IpPrefix nat64Prefix = linkProperties.getNat64Prefix();

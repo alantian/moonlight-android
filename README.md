@@ -55,6 +55,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - "Adaptive audio buffer" (off by default): fewer audio crackles when Wi-Fi delivers audio in bursts, at the cost of some audio latency after a network stall; works with AudioTrack and AAudio, same setting as our Qt client — from [Aixile/moonlight-ios PR #1](https://github.com/alantian/moonlight-ios/pull/1) ([how to use](adds-doc.md#adaptive-audio-buffer))
 
 **Video**
+- Size stream and PyroWave calibration packets for the route to the PC. A split VPN leaves direct LAN traffic at full size ([Delos](https://github.com/DELOS-STREAM/DELOS-android/commit/222c03672e)).
 - Release the display mode request as the stream closes to avoid extra TV refresh rate switches ([trexx](https://github.com/trexx/moonlight-android/commit/5b286b27b627289418fb4a4d3d231daa7aba49d3)).
 - Avoid decoder hangs and lost HDR changes during consecutive recoveries ([trexx](https://github.com/trexx/moonlight-android/commit/97f3d6993510f07f739d279711a26692d3f86e5f)).
 - On Android 13 and later a confirmed Wi-Fi 7 connection keeps the high-performance lock and skips the low-latency lock to avoid link interruptions (Delos).
