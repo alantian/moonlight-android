@@ -1,4 +1,6 @@
-import com.limelight.binding.audio.Ac3WriteLoop;
+package com.limelight.binding.audio;
+
+import org.junit.Test;
 import java.nio.ByteBuffer;
 
 public class WriteLoopTest {
@@ -49,7 +51,20 @@ public class WriteLoopTest {
             check(clock.t == 0, "no idle after cancellation");
         } finally { Thread.interrupted(); }
     }
-    public static void main(String[] args) {
+    @Test public void stopDuringPartialWriteCancelsWithoutThreadInterrupt() {
+        Clock clock = new Clock() {
+            @Override public boolean stopping() { return t > 0; }
+        };
+        ByteBuffer frame = ByteBuffer.allocate(100);
+        IllegalStateException stopped = failure(() -> Ac3WriteLoop.writeFully(frame, data -> {
+            clock.t++;
+            return advance(data, 10);
+        }, clock, 150));
+        check(stopped instanceof Ac3WriteLoop.CancelledException && frame.position() == 10,
+                "stop after a partial write");
+    }
+
+    @Test public void transport() {
         ByteBuffer b = ByteBuffer.allocate(2560);
         Clock clock = new Clock(); int[] count = {0};
         Ac3WriteLoop.writeFully(b, data -> count[0]++ % 3 == 0 ? 0 : advance(data, 73), clock, 150);

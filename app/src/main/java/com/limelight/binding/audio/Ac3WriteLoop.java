@@ -5,7 +5,11 @@ import java.nio.ByteBuffer;
 /** Bounded transport for one coded frame. Writer calls must be nonblocking. */
 public final class Ac3WriteLoop {
     public interface Writer { int write(ByteBuffer data); }
-    public interface Clock { long millis(); void idle(); }
+    public interface Clock {
+        long millis();
+        void idle();
+        default boolean stopping() { return false; }
+    }
 
     /** Keep intentional shutdown separate from a broken output track. */
     public static final class CancelledException extends IllegalStateException {
@@ -33,7 +37,7 @@ public final class Ac3WriteLoop {
     }
 
     private static void checkActive(Clock clock, long started, long timeoutMs) {
-        if (Thread.currentThread().isInterrupted()) throw new CancelledException();
+        if (clock.stopping() || Thread.currentThread().isInterrupted()) throw new CancelledException();
         // Subtraction avoids overflowing an absolute deadline in clock tests.
         if (clock.millis() - started >= timeoutMs) {
             throw new IllegalStateException("AudioTrack write deadline exceeded");

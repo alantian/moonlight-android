@@ -17,6 +17,7 @@ import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.utils.DebugLogs;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 
 public class AndroidAudioRenderer implements AudioRenderer {
@@ -26,6 +27,13 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     private AudioTrack track;
     private boolean passthrough;
+    private volatile boolean encodedStopping;
+    private boolean encodedOutputFailed;
+    private final Ac3WriteLoop.Clock encodedClock = new Ac3WriteLoop.Clock() {
+        @Override public long millis() { return SystemClock.elapsedRealtime(); }
+        @Override public void idle() { SystemClock.sleep(1); }
+        @Override public boolean stopping() { return encodedStopping; }
+    };
 
     // Settings > Audio Settings > "Adaptive audio buffer" (PCM only). Null when off: the PCM path
     // is then exactly the stock one (decoder thread writes straight into the track, 40 ms rule).
@@ -446,6 +454,8 @@ public class AndroidAudioRenderer implements AudioRenderer {
             return -2;
         }
 
+        encodedOutputFailed = false;
+        encodedStopping = false;
         passthrough = true;
         LimeLog.info("Audio passthrough: " + (audioCodec == MoonBridge.AUDIO_CODEC_EAC3 ? "E-AC-3" : "AC-3") +
                 ", " + audioConfiguration.channelCount + " channels, buffer " + bufferSize);
@@ -460,7 +470,30 @@ public class AndroidAudioRenderer implements AudioRenderer {
             return;
         }
         if (MoonBridge.getPendingAudioDuration() < 96) {
-            track.write(frame, 0, length, AudioTrack.WRITE_BLOCKING);
+            if (encodedStopping || encodedOutputFailed) return;
+            ByteBuffer data = ByteBuffer.wrap(frame, 0, length);
+            try {
+                // One deadline for the entire frame, including partial writes. The native
+                // audio decoder owns the byte array until this callback returns.
+                Ac3WriteLoop.writeFully(data,
+                        b -> track.write(b, b.remaining(), AudioTrack.WRITE_NON_BLOCKING),
+                        encodedClock, 150);
+            } catch (Ac3WriteLoop.CancelledException ignored) {
+                // stop() runs before common-c joins the decoder and releases the track.
+            } catch (IllegalStateException failure) {
+                LimeLog.warning("Dolby output failed: " + failure.getMessage());
+                if (!encodedStopping && data.position() > 0 && data.hasRemaining()) {
+                    // Never append a new frame to an incomplete encoded access unit.
+                    try {
+                        track.pause();
+                        track.flush();
+                        track.play();
+                    } catch (IllegalStateException resetFailure) {
+                        encodedOutputFailed = true;
+                        LimeLog.severe("Dolby output reset failed: " + resetFailure.getMessage());
+                    }
+                }
+            }
         }
         else {
             LimeLog.info("Too much pending audio data: " + MoonBridge.getPendingAudioDuration() +" ms");
@@ -538,6 +571,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
 
     @Override
     public void stop() {
+        encodedStopping = true;
         if (enableAudioFx && !passthrough) {
             // Close our audio effect control session when we're stopping
             Intent i = new Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);

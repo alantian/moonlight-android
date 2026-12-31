@@ -46,6 +46,7 @@ Sunshine and GFE (every addition is feature-detected and falls back to upstream 
 - "Bitrate" and "PyroWave frames with missing packets" lines in the performance overlay, as our Qt/iOS clients ([how to use](adds-doc.md#performance-overlay-host-metrics-and-latency))
 
 **Audio**
+- AC-3 and E-AC-3 passthrough handles partial audio writes with a per-frame deadline and stops promptly on disconnect ([sherwingm](https://github.com/sherwingm/moonlight-android/commit/500522bc372f192326e2111f0807dc6006e9890e)).
 - With adaptive buffering enabled, AudioTrack and AAudio blend away sustained PCM backlog above the refill target (Delos) ([how to use](adds-doc.md#adaptive-audio-buffer)).
 - "Auto" surround sound choice (Stereo stays the default): each stream asks for 7.1, 5.1 or stereo depending on the current output's channels and Android 13+ spatial audio; the setting shows what Auto gives now — from [Delos](https://github.com/DELOS-STREAM/DELOS-android) ([how to use](adds-doc.md#surround-sound-auto))
 - Dolby AC-3 / E-AC-3 passthrough to receivers (off by default, Android 10+) ([how to use](adds-doc.md#dolby-audio-passthrough))
