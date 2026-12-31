@@ -10,6 +10,8 @@ import android.os.Handler;
 import android.os.Looper;
 
 import com.limelight.LimeLog;
+import com.limelight.nvstream.HostRoute;
+import com.limelight.nvstream.StreamConfiguration;
 import com.limelight.nvstream.WiredLinkSpeed;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.LimelightCryptoProvider;
@@ -222,14 +224,21 @@ public class PyroWaveLinkCalibrator {
                 hostLinkMbps = 0;
             }
         }
+        // The probe prefers IPv4. Use exactly that destination for every sample, the
+        // packet size decision and the link hint, retaining the host name for TLS.
+        InetAddress target = PyroWaveUdpProbe.resolve(http.getHostName(), cancelled);
+        ConnectivityManager manager = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+        Integer location = HostRoute.selectedLocation(manager, target, http.getHttpsPort());
+        if (location == null) {
+            location = activeNetworkIsVpn() ? StreamConfiguration.STREAM_CFG_REMOTE : StreamConfiguration.STREAM_CFG_AUTO;
+        }
+        int packetSize = HostRoute.probePacketSize(target, location);
         int localLinkMbps;
         try {
-            localLinkMbps = WiredLinkSpeed.routedWiredLinkMbps(context, InetAddress.getByName(http.getHostName()));
+            localLinkMbps = WiredLinkSpeed.routedWiredLinkMbps(context, target);
         } catch (Exception e) {
             localLinkMbps = 0;
         }
-        // 1392-byte packets, 1024 over a VPN (as iOS; NvConnection also uses 1024 for other remote paths)
-        final int packetSize = activeNetworkIsVpn() ? 1024 : 1392;
 
         int capKbps = PyroWaveLinkPolicy.MAXIMUM_KBPS;
         if (hostLinkMbps > 0) capKbps = Math.min(capKbps, Math.min(hostLinkMbps, 3000) * 1000);
@@ -246,7 +255,7 @@ public class PyroWaveLinkCalibrator {
             public PyroWaveLinkPolicy.Result probe(int kbps) throws Exception {
                 report.report(String.format(Locale.US,
                         "Testing %d Mbps including FEC: measuring throughput, loss and delivery timing…", kbps / 1000));
-                PyroWaveLinkPolicy.Result result = PyroWaveUdpProbe.probe(http, kbps, packetSize, cancelled, udpHandshake, 0, 0);
+                PyroWaveLinkPolicy.Result result = PyroWaveUdpProbe.probe(http, target, kbps, packetSize, cancelled, udpHandshake, 0, 0);
                 LimeLog.info(String.format(Locale.US,
                         "PyroWave UDP probe: %d kbps, sent %d/%d, received %d, loss %.3f%%, worst 100ms %.3f%%, " +
                         "delay p99 %.2f ms, growth %.2f ms, host duration %.2f ms, " +
@@ -296,7 +305,7 @@ public class PyroWaveLinkCalibrator {
                 report.report(String.format(Locale.US,
                         "Testing frame pacing at %d Mbps: sending %d Mbps as whole frames and measuring packet loss…",
                         paceKbps / 1000, budgetKbps / 1000));
-                PyroWaveLinkPolicy.Result result = PyroWaveUdpProbe.probe(http, budgetKbps, packetSize, cancelled,
+                PyroWaveLinkPolicy.Result result = PyroWaveUdpProbe.probe(http, target, budgetKbps, packetSize, cancelled,
                         udpHandshake, burstFps, Math.max(paceKbps, budgetKbps));
                 LimeLog.info(String.format(Locale.US,
                         "PyroWave pace probe: %d kbps as %d FPS frames paced at %d kbps: sent %d/%d, received %d, " +

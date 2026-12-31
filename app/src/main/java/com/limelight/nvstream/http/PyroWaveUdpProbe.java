@@ -59,7 +59,7 @@ public final class PyroWaveUdpProbe {
      * sends the same packets as frames paced at paceKbps; only loss is meaningful then.
      * Blocking (about 2-6 s); never call on the main thread.
      */
-    public static PyroWaveLinkPolicy.Result probe(NvHTTP http, int kbps, int packetSize, AtomicBoolean cancelled,
+    public static PyroWaveLinkPolicy.Result probe(NvHTTP http, InetAddress host, int kbps, int packetSize, AtomicBoolean cancelled,
                                                   boolean useHandshake, int burstFps, int paceKbps)
             throws ProbeException, IOException {
         if (!http.hasHttpsIdentity() || kbps < PyroWaveLinkPolicy.MINIMUM_KBPS || kbps > PyroWaveLinkPolicy.MAXIMUM_KBPS ||
@@ -67,7 +67,7 @@ public final class PyroWaveUdpProbe {
                 (burstFps != 0 && (burstFps < 10 || burstFps > 500 || paceKbps < kbps || paceKbps > 9999999))) {
             throw new ProbeException("Invalid or unauthenticated PyroWave UDP probe");
         }
-        final InetAddress host = resolve(http.getHostName(), cancelled);
+        if (cancelled.get()) throw new ProbeException("Calibration stopped.");
         // 32 lowercase hex characters, as the host requires
         byte[] tokenBytes = new byte[16];
         random.nextBytes(tokenBytes);
@@ -212,7 +212,7 @@ public final class PyroWaveUdpProbe {
 
     // Prefer IPv4 for a dual-stack name, keeping literal IPv6 and IPv6-only hosts.
     // The HTTPS request is pinned to this same address so both agree on the family.
-    private static InetAddress resolve(String hostname, AtomicBoolean cancelled) throws ProbeException {
+    public static InetAddress resolve(String hostname, AtomicBoolean cancelled) throws ProbeException {
         if (cancelled.get()) {
             throw new ProbeException("Calibration stopped.");
         }
