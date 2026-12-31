@@ -50,8 +50,32 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private final ArrayList<byte[]> spsBuffers = new ArrayList<>();
     private final ArrayList<byte[]> ppsBuffers = new ArrayList<>();
     private boolean submittedCsd;
-    private final Object hdrMetadataLock = new Object();
-    private byte[] currentHdrMetadata;
+    // The control callback must not wait for a potentially slow MediaCodec stop or reset.
+    // Arrays are replaced, never modified. A change after the decoder's snapshot needs
+    // another restart, even if the in-flight recovery clears the request.
+    static final class HdrState {
+        private byte[] current;
+        private boolean changed;
+
+        synchronized boolean update(boolean enabled, byte[] metadata) {
+            byte[] next = enabled ? metadata : null;
+            if (Arrays.equals(current, next)) return false;
+            current = next == null ? null : next.clone();
+            changed = true;
+            return true;
+        }
+
+        synchronized byte[] snapshot(boolean configuringCodec) {
+            if (configuringCodec) changed = false;
+            return current;
+        }
+
+        synchronized boolean needsRestart() {
+            return changed;
+        }
+    }
+
+    private final HdrState hdrState = new HdrState();
 
     private int nextInputBufferIndex = -1;
     private ByteBuffer nextInputBuffer;
@@ -649,6 +673,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 getPacerTraceDirectory(), prefs.pyrowaveGpuBoost);
         if (renderer != null) {
             LimeLog.info("Using Vulkan renderer");
+            byte[] currentHdrMetadata = hdrState.snapshot(false);
             if (currentHdrMetadata != null) {
                 renderer.setHdrMode(true, currentHdrMetadata);
             }
@@ -659,10 +684,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private void configureAndStartDecoder(MediaFormat format) {
         // Set HDR metadata if present
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            byte[] currentHdr;
-            synchronized (hdrMetadataLock) {
-                currentHdr = currentHdrMetadata;
-            }
+            byte[] currentHdr = hdrState.snapshot(true);
             if (currentHdr != null) {
                 ByteBuffer hdrStaticInfo = ByteBuffer.allocate(25).order(ByteOrder.LITTLE_ENDIAN);
                 ByteBuffer hdrMetadata = ByteBuffer.wrap(currentHdr).order(ByteOrder.LITTLE_ENDIAN);
@@ -948,6 +970,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         return !stopping && type != CR_RECOVERY_TYPE_NONE;
     }
 
+    static boolean awaitingRecovery(boolean stopping, int type, int flags, int thread) {
+        return recoveryPending(stopping, type) && (flags & thread) != 0;
+    }
+
     // All threads that interact with the MediaCodec instance must call this function regularly!
     private boolean doCodecRecoveryIfRequired(int quiescenceFlag) {
         // prepareForStop() wakes all waiting threads. An in-flight decoder error or
@@ -1106,6 +1132,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     }
                 }
 
+                if (!stopping && hdrState.needsRestart()) {
+                    codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART);
+                }
+
                 // Wake all quiesced threads and allow them to begin work again
                 codecRecoveryThreadQuiescedFlags = 0;
                 codecRecoveryMonitor.notifyAll();
@@ -1113,7 +1143,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             else {
                 // If we haven't quiesced all threads yet, wait to be signalled after recovery.
                 // The final thread to be quiesced will handle the codec recovery.
-                while (recoveryPending(stopping, codecRecoveryType.get())) {
+                // A new recovery can start before this waiter wakes. The previous recovery
+                // cleared our flag, so return and let this thread quiesce again for the new one.
+                while (awaitingRecovery(stopping, codecRecoveryType.get(),
+                        codecRecoveryThreadQuiescedFlags, quiescenceFlag)) {
                     try {
                         LimeLog.info("Waiting to quiesce decoder threads: "+codecRecoveryThreadQuiescedFlags);
                         codecRecoveryMonitor.wait(1000);
@@ -1727,29 +1760,16 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // HDR metadata is only supported in Android 7.0 and later, so don't bother
         // restarting the codec on anything earlier than that.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            synchronized (hdrMetadataLock) {
-                if (currentHdrMetadata != null && (!enabled || hdrMetadata == null)) {
-                    currentHdrMetadata = null;
-                }
-                else if (enabled && hdrMetadata != null && !Arrays.equals(currentHdrMetadata, hdrMetadata)) {
-                    currentHdrMetadata = hdrMetadata.clone();
-                }
-                else {
-                    // Nothing to do
+            synchronized (hdrState) {
+                if (stopping || !hdrState.update(enabled, hdrMetadata)) {
                     return;
                 }
-            }
 
-            // If we reach this point, we need to restart the MediaCodec instance to
-            // pick up the HDR metadata change. This will happen on the next input
-            // or output buffer.
-
-            // HACK: Reset codec recovery attempt counter, since this is an expected "recovery"
-            codecRecoveryAttempts = 0;
-
-            // Promote None/Flush to Restart and leave Reset alone
-            if (!codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART)) {
-                codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_FLUSH, CR_RECOVERY_TYPE_RESTART);
+                // Promote None/Flush to Restart and leave stronger requests alone.
+                codecRecoveryAttempts = 0;
+                if (!codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART)) {
+                    codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_FLUSH, CR_RECOVERY_TYPE_RESTART);
+                }
             }
         }
     }
