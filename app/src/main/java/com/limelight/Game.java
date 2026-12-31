@@ -1103,7 +1103,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             // window is hidden, so a TV whose home screen runs in another mode went 59.94 -> 60
             // -> 59.94 on the way out, freezing the screen for about 0.6 s each time (Shield TV).
             WindowManager.LayoutParams windowLayoutParams = getWindow().getAttributes();
-            if (windowLayoutParams.preferredDisplayModeId != 0) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && windowLayoutParams.preferredDisplayModeId != 0) {
                 windowLayoutParams.preferredDisplayModeId = 0;
                 getWindow().setAttributes(windowLayoutParams);
             }
