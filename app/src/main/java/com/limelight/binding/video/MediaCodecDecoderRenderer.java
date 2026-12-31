@@ -1113,7 +1113,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             else {
                 // If we haven't quiesced all threads yet, wait to be signalled after recovery.
                 // The final thread to be quiesced will handle the codec recovery.
-                while (recoveryPending(stopping, codecRecoveryType.get())) {
+                // A new recovery can start before this waiter wakes. The previous recovery
+                // cleared our flag, so return and let this thread quiesce again for the new one.
+                while (recoveryPending(stopping, codecRecoveryType.get()) &&
+                        (codecRecoveryThreadQuiescedFlags & quiescenceFlag) != 0) {
                     try {
                         LimeLog.info("Waiting to quiesce decoder threads: "+codecRecoveryThreadQuiescedFlags);
                         codecRecoveryMonitor.wait(1000);
@@ -1727,29 +1730,36 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // HDR metadata is only supported in Android 7.0 and later, so don't bother
         // restarting the codec on anything earlier than that.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            synchronized (hdrMetadataLock) {
-                if (currentHdrMetadata != null && (!enabled || hdrMetadata == null)) {
-                    currentHdrMetadata = null;
-                }
-                else if (enabled && hdrMetadata != null && !Arrays.equals(currentHdrMetadata, hdrMetadata)) {
-                    currentHdrMetadata = hdrMetadata.clone();
-                }
-                else {
-                    // Nothing to do
+            // An ongoing recovery may already have read the old metadata. Wait until it
+            // clears its request so our new restart cannot be lost.
+            synchronized (codecRecoveryMonitor) {
+                if (stopping) {
                     return;
                 }
-            }
+                synchronized (hdrMetadataLock) {
+                    if (currentHdrMetadata != null && (!enabled || hdrMetadata == null)) {
+                        currentHdrMetadata = null;
+                    }
+                    else if (enabled && hdrMetadata != null && !Arrays.equals(currentHdrMetadata, hdrMetadata)) {
+                        currentHdrMetadata = hdrMetadata.clone();
+                    }
+                    else {
+                        // Nothing to do
+                        return;
+                    }
+                }
 
-            // If we reach this point, we need to restart the MediaCodec instance to
-            // pick up the HDR metadata change. This will happen on the next input
-            // or output buffer.
+                // If we reach this point, we need to restart the MediaCodec instance to
+                // pick up the HDR metadata change. This will happen on the next input
+                // or output buffer.
 
-            // HACK: Reset codec recovery attempt counter, since this is an expected "recovery"
-            codecRecoveryAttempts = 0;
+                // HACK: Reset codec recovery attempt counter, since this is an expected "recovery"
+                codecRecoveryAttempts = 0;
 
-            // Promote None/Flush to Restart and leave Reset alone
-            if (!codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART)) {
-                codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_FLUSH, CR_RECOVERY_TYPE_RESTART);
+                // Promote None/Flush to Restart and leave Reset alone
+                if (!codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART)) {
+                    codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_FLUSH, CR_RECOVERY_TYPE_RESTART);
+                }
             }
         }
     }
