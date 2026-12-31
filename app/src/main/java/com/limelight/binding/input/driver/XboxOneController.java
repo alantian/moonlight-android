@@ -52,6 +52,9 @@ public class XboxOneController extends AbstractXboxController {
             new InitPacket(0x045e, 0x0b13, SERIES_S_INIT),
             new InitPacket(0x0e6f, 0x0000, PDP_INIT1),
             new InitPacket(0x0e6f, 0x0000, PDP_INIT2),
+            // 8BitDo wireless receivers may withhold input until the LED and auth messages.
+            new InitPacket(0x2dc8, 0x0000, PDP_INIT1),
+            new InitPacket(0x2dc8, 0x0000, PDP_INIT2),
             new InitPacket(0x24c6, 0x541a, RUMBLE_INIT1),
             new InitPacket(0x24c6, 0x542a, RUMBLE_INIT1),
             new InitPacket(0x24c6, 0x543a, RUMBLE_INIT1),
@@ -181,6 +184,10 @@ public class XboxOneController extends AbstractXboxController {
             int res = connection.bulkTransfer(outEndpt, data, data.length, 3000);
             if (res != data.length) {
                 LimeLog.warning("Initialization transfer failed: "+res);
+                // Older devices from this vendor already worked without these optional messages.
+                if (pkt.vendorId == 0x2dc8) {
+                    continue;
+                }
                 return false;
             }
         }
