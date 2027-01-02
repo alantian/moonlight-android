@@ -8,6 +8,9 @@ import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 
+import com.limelight.binding.input.ControllerHandler;
+import com.limelight.nvstream.jni.MoonBridge;
+
 
 // We extend AndroidPointerIconCaptureProvider because we want to also get the
 // pointer icon hiding behavior over our stream view just in case pointer capture
@@ -17,6 +20,7 @@ public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptu
     private final InputManager inputManager;
     private final View targetView;
     private final PointerCaptureRetry retry;
+    private boolean requestedRawContacts;
 
     public AndroidNativePointerCaptureProvider(Activity activity, View targetView) {
         super(activity, targetView);
@@ -25,7 +29,7 @@ public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptu
         retry = new PointerCaptureRetry(attempt -> {
             if (isCapturing && !isCursorVisible && targetView.hasWindowFocus() &&
                     !targetView.hasPointerCapture() && hasCaptureCompatibleInputDevice()) {
-                targetView.requestPointerCapture();
+                requestPointerCapture();
             }
         });
     }
@@ -53,7 +57,9 @@ public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptu
             // Only skip on non ChromeOS devices cause the ChromeOS pointer else
             // gets disabled removing relative mouse capabilities
             // on Chromebooks with touchscreens
-            if (device.supportsSource(InputDevice.SOURCE_TOUCHSCREEN) && !targetView.getContext().getPackageManager().hasSystemFeature("org.chromium.arc.device_management")) {
+            if (device.supportsSource(InputDevice.SOURCE_TOUCHSCREEN) &&
+                    !(Build.VERSION.SDK_INT >= 37 && TouchpadCapture.isKeyboardTouchpad(device.getSources())) &&
+                    !targetView.getContext().getPackageManager().hasSystemFeature("org.chromium.arc.device_management")) {
                 continue;
             }
 
@@ -65,6 +71,33 @@ public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptu
         }
 
         return false;
+    }
+
+    private void requestPointerCapture() {
+        if (Build.VERSION.SDK_INT < 37) {
+            targetView.requestPointerCapture();
+            return;
+        }
+
+        // Let Android recognize taps, secondary clicks and scrolling on physical
+        // touchpads. Keep raw contacts for controller touchpad forwarding.
+        boolean rawContacts = false;
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device != null && TouchpadCapture.needsRawContacts(device.getSources(),
+                    ControllerHandler.hasJoystickAxes(device), device.getVendorId() != 0 &&
+                    MoonBridge.guessControllerType(device.getVendorId(), device.getProductId()) == MoonBridge.LI_CTYPE_PS)) {
+                rawContacts = true;
+                break;
+            }
+        }
+
+        // Switching modes may trigger onInputDeviceChanged() itself.
+        if (!targetView.hasPointerCapture() || rawContacts != requestedRawContacts) {
+            requestedRawContacts = rawContacts;
+            targetView.requestPointerCapture(rawContacts ?
+                    View.POINTER_CAPTURE_MODE_ABSOLUTE : View.POINTER_CAPTURE_MODE_RELATIVE);
+        }
     }
 
     @Override
@@ -116,9 +149,8 @@ public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptu
         // SOURCE_MOUSE_RELATIVE is how SOURCE_MOUSE appears when our view has pointer capture.
         // SOURCE_TOUCHPAD will have relative axes populated iff our view has pointer capture.
         // See https://developer.android.com/reference/android/view/View#requestPointerCapture()
-        int eventSource = event.getSource();
-        return (eventSource == InputDevice.SOURCE_MOUSE_RELATIVE && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) ||
-                (eventSource == InputDevice.SOURCE_TOUCHPAD && targetView.hasPointerCapture());
+        return TouchpadCapture.hasRelativeAxes(Build.VERSION.SDK_INT, event.getSource(),
+                event.getToolType(0), targetView.hasPointerCapture());
     }
 
     @Override
@@ -147,16 +179,21 @@ public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptu
     public void onInputDeviceAdded(int deviceId) {
         // Check if we've added a capture-compatible device
         if (isCapturing && !isCursorVisible && targetView.hasWindowFocus() &&
-                !targetView.hasPointerCapture() && hasCaptureCompatibleInputDevice()) {
-            targetView.requestPointerCapture();
+                (Build.VERSION.SDK_INT >= 37 || !targetView.hasPointerCapture()) && hasCaptureCompatibleInputDevice()) {
+            requestPointerCapture();
         }
     }
 
     @Override
     public void onInputDeviceRemoved(int deviceId) {
         // Check if the capture-compatible device was removed
-        if (targetView.hasPointerCapture() && !hasCaptureCompatibleInputDevice()) {
-            targetView.releasePointerCapture();
+        if (targetView.hasPointerCapture()) {
+            if (!hasCaptureCompatibleInputDevice()) {
+                targetView.releasePointerCapture();
+            }
+            else if (Build.VERSION.SDK_INT >= 37 && isCapturing && !isCursorVisible && targetView.hasWindowFocus()) {
+                requestPointerCapture();
+            }
         }
     }
 
