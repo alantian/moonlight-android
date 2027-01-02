@@ -20,10 +20,11 @@ final class TouchpadCapture {
     static boolean needsRawContacts(int sources, boolean hasStick, boolean playStation) {
         // Before capture, a controller touchpad can appear as a mouse. Some
         // PlayStation controllers expose it as a separate input device.
-        return (supports(sources, InputDevice.SOURCE_TOUCHPAD) ||
-                supports(sources, InputDevice.SOURCE_MOUSE) ||
-                supports(sources, InputDevice.SOURCE_MOUSE_RELATIVE)) &&
-                (supports(sources, InputDevice.SOURCE_GAMEPAD) || hasStick || playStation);
+        if (supports(sources, InputDevice.SOURCE_TOUCHPAD)) {
+            return supports(sources, InputDevice.SOURCE_GAMEPAD) || hasStick || playStation;
+        }
+        return playStation && (supports(sources, InputDevice.SOURCE_MOUSE) ||
+                supports(sources, InputDevice.SOURCE_MOUSE_RELATIVE));
     }
 
     static boolean hasRelativeAxes(int sdk, int source, int tool, boolean captured) {
